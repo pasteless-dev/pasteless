@@ -38,10 +38,10 @@ synonyms for these terms.
 | **Device** | One approval UI of one user on one machine. A device belongs to one user, and has a device key. |
 | **Requester** | The agent side that sends requests: `couldyou` in a sandbox. A requester belongs to one user and acts for that user. It has a requester key. |
 | **User keyring** | The signed list of the devices and requesters of one user. |
-| **Organization keyring** | The signed list of the members, admins and runners of one organization. |
+| **Organization keyring** | The signed list of the members of one organization, with their roles, and of its runners. |
 | **Policy** | The signed rules of one environment: roles, modes, approvals. |
 | **Request** | A message from a requester: "run this command, in this environment, with this mode". |
-| **Mode** | What a request declares that the command does: `read` (the default), `write` or `irreversible`. A declaration can only make the outcome stricter: a wrong declaration gets the request denied. |
+| **Mode** | What a request declares that the command does: `read` (the default), `write` or `irreversible`. A declaration can only make the outcome stricter: a clearly wrong declaration gets the request denied. |
 | **Approval UI mode** | The setting of an approval UI for one environment that says what it may auto-accept: `read` or `write` (section 6.11). |
 | **Fact** | A statement about a request that the runner computes with code. A fact never comes from a model, and never comes from text of the agent. |
 | **Advisor** | The program that the runner starts to get a recommendation for a request. Usually it calls a model service. |
@@ -256,9 +256,9 @@ In order of importance:
 6. **A decision is for one review only.** It names the hash of the
    review. The review names the environment, the command, the mode and
    the snapshot. A runner refuses a decision for another review.
-   If a command ran in the environment after the review, the runner
-   makes a new review, and the old decisions are not valid
-   (section 6.2).
+   If a command ran in the environment, or the directory changed,
+   after the review, the runner makes a new review, and the old
+   decisions are not valid (section 6.2).
 7. **A replayed request does not run twice.** A runner keeps the hash of
    each request that it received. When the same bytes come again, it
    answers with the existing request, and never queues it a second
@@ -350,8 +350,9 @@ Pasteless does not prepare sandboxes. The user chooses the sandbox and
 installs `couldyou` in it. Pasteless is safe only if the sandbox does
 these things:
 
-- It mounts the directory of the socket read-only. Otherwise the agent
-  can replace the socket with its own.
+- It mounts the directory of the sockets read-only, at
+  `/run/pasteless/` by default (section 4.11). Otherwise the agent can
+  replace a socket with its own.
 - It gives no other way to the host: no container runtime socket, no
   host process namespace, no SSH agent.
 - It mounts read-only the files that the host runs without review:
@@ -508,16 +509,16 @@ package, with test vectors.
  "request": "sha256:5891…",
  "to": ["ed25519:<device key>", "ed25519:<device key>"],
  "requester": {"key": "ed25519:7c21…", "name": "laptop sandbox",
-               "user": "sha256:<pin>", "name": "alice", "roles": ["sre"]},
+               "user": "sha256:<pin>", "user_name": "alice", "roles": ["sre"]},
  "env": "prod",
  "command": "kubectl get pods -n web",
  "mode": "read",
  "facts": [ … ],
- "eligible": false,
- "reasons": ["secret exposed: ~/.kube"],
+ "eligible": true,
+ "reasons": [],
  "diff": {"snapshot": "4b825dc…", "base": "9a1f…", "blob": "sha256:…", "bytes": 4210},
  "advisor": {"name": "qwen3-8b, prompt v4", "verdict": "accept", "strength": "strong",
-             "mode_correct": true, "explanation": "…"},
+             "mode_correct": true, "mode_strength": "strong", "explanation": "…"},
  "history": {"blob": "sha256:…"},
  "policy": 7, "org": {"pin": "sha256:…", "version": 31},
  "after_record": 1042,
@@ -557,8 +558,9 @@ or
 
 - An approval names a review. Only the review at the head of a queue
   can be approved.
-- A decline names a request. A device can decline any request in any
-  queue, at any time.
+- A decline names a request. It can decline any request in any queue,
+  at any time. It must come from a device of a member who may approve,
+  or of the user of the requester (section 6.10).
 - A decision approves or declines one request only. There are no
   batches.
 - A decision does not say if a user or an automatic setting made it.
@@ -610,16 +612,17 @@ agent what to do next, then the output.
 
 | Link | Transport | Connection credential | Messages |
 |---|---|---|---|
-| `couldyou` to a local runner | The socket of the runner | None: the sandbox reaches the socket | All, sealed |
-| Approval UI to a local runner | The same socket | None | All, sealed |
-| `couldyou` to pasteless.dev | HTTPS | A signature of the requester key over a challenge | All, sealed |
-| Runner to pasteless.dev | WebSocket over HTTPS, opened by the runner | A signature of the runner key over a challenge | All, sealed |
-| Approval UI to pasteless.dev | WebSocket over HTTPS | A signature of the device key over a challenge | All, sealed |
+| `couldyou` to a local runner | The socket of the runner | None: the sandbox reaches the socket | All |
+| Approval UI to a local runner | The same socket | None | All |
+| `couldyou` to pasteless.dev | HTTPS | A signature of the requester key over a challenge | All |
+| Runner to pasteless.dev | WebSocket over HTTPS, opened by the runner | A signature of the runner key over a challenge | All |
+| Approval UI to pasteless.dev | WebSocket over HTTPS | A signature of the device key over a challenge | All |
 | Web chat to pasteless.dev (later) | MCP over HTTPS | OAuth, as the chat provider requires | Sealed envelopes that the Skill makes |
 
-- The socket and pasteless.dev carry the same sealed envelopes. On the
-  socket too, reviews are encrypted for the devices and statuses for
-  the requester.
+- The socket and pasteless.dev carry the same messages. On every link,
+  requests, reviews, statuses, blobs and history records are sealed.
+  Decisions, keyrings, policies and `join` messages are signed, not
+  encrypted (section 4.5).
 - Runners open no port. They connect out to pasteless.dev.
 - pasteless.dev keeps no request for a runner that is not connected. It
   answers `rejected (environment offline)`.
@@ -631,7 +634,8 @@ agent what to do next, then the output.
 
 - The account, the environment, the key ids of senders and recipients.
 - The type of each message, its size and its time.
-- Keyrings, policies and decisions, which contain no content.
+- Keyrings, policies and decisions, which contain no content, and
+  `join` messages: public keys and the name of the new key.
 - It does not see commands, diffs, facts, verdicts, outputs or history.
 
 ### 4.11 The `couldyou` command
@@ -649,10 +653,15 @@ couldyou --environments
 couldyou --help
 ```
 
-- Without `--on`, the request goes to the runner on the socket
-  (`PASTELESS_SOCKET`). With `--on`, it goes to pasteless.dev
-  (`PASTELESS_URL`), unless the runner on the socket serves that
-  environment.
+- **The sockets in the sandbox.** The sandbox mounts the directory of
+  the sockets of the host (`$XDG_RUNTIME_DIR/pasteless/`) at
+  `/run/pasteless/`, read-only. `PASTELESS_SOCKET_DIR` names another
+  place. `couldyou` finds the socket of an environment in this
+  directory by its name.
+- Without `--on`, the request goes to the environment that the invite
+  named when the requester joined. With `--on`, it goes to the socket
+  of that environment if the directory has one, else to pasteless.dev
+  (`PASTELESS_URL`).
 - Without a mode option, the mode is `read`.
 - `--secret` names a secret file or an agent socket that the command
   needs (section 6.4). Without it, all of them are hidden, in every
@@ -873,9 +882,11 @@ The procedure:
    - the pin of the keyring to join;
    - the kind of key and, for a runner, the environment;
    - a one-time secret;
-   - the route to the approval UI: the socket of a local runner, which
-     forwards the `join` to the approval UI that is connected to it, or
-     an account on pasteless.dev;
+   - the route to the approval UI: the name of a local environment,
+     whose runner forwards the `join` to the approval UI that is
+     connected to it, or an account on pasteless.dev. A name, not a
+     path: the path of a socket on the host is not its path in the
+     sandbox;
    - an expiry, 10 minutes by default.
 2. The user moves the string to the sandbox, the server or the other
    machine, by their own means: a copy, a paste, a setup script.
@@ -1083,8 +1094,9 @@ users.
 - **One command at a time.** A runner runs one command at a time, in
   the order in which approvals become complete. Two commands never run
   at the same time in one environment.
-- **A device can decline any request** in any queue, at any time. A user
-  can decline the requests of their own agents to free their queue.
+- **A request can be declined** in any queue, at any time, by a member
+  who may approve, or by the user of the requester. Thus a user can
+  decline the requests of their own agents to free their queue.
 - **There are no batches.**
 
 **The review and the state.** A command of another user can run between
@@ -1101,10 +1113,10 @@ old state. The runner uses this rule:
    does this with no action from the user.
 4. Else, the command runs.
 
-Records that do not count: a declined request, a withheld request that
-did not run, and a `read` request whose mode is fully enforced (file
-system read-only and remote writes enforced). These cannot change the
-state.
+Records that do not count: a declined or rejected request, and a
+`read` request whose mode is fully enforced (file system read-only and
+remote writes enforced). These cannot change the state. A withheld
+request counts: it ran, and only its output was held.
 
 The runner uses the same rule when the directory changed after the
 review (section 6.5).
@@ -1135,12 +1147,16 @@ except the ones that the request declares (section 6.4).
    find a write in a `read` request, or an irreversible change in a
    `write` request, the runner rejects the request at once, with no
    approver: `rejected ID (declared read, but kubectl delete writes)`.
-2. **The advisor.** It judges what the rules cannot classify. When its
-   verdict says that the declaration is wrong (`mode_correct: false`),
-   the approval UI declines the request. It does this always, also when
-   auto-accept is off: a decline cannot make a command run. The runner
-   adds the judgment of the advisor to the status:
-   `declined ID (the advisor judges this command irreversible)`.
+2. **The advisor.** It judges what the rules cannot classify. Its
+   judgment of the declaration has a strength, as the verdict:
+   - **strong** (`mode_correct: false`, `mode_strength: strong`): the
+     approval UI declines the request. It does this always, also when
+     auto-accept is off: a decline cannot make a command run. The
+     runner adds the judgment of the advisor to the status:
+     `declined ID (the advisor judges this command irreversible)`;
+   - **weak**: the request is not denied. The boundary between modes is
+     not always clear. The review shows a note, the approval UI does
+     not auto-accept the request, and the user decides.
 
 The message says what is wrong. It does not tell the agent to declare
 `irreversible`. A request declared `irreversible` always waits for a
@@ -1232,12 +1248,13 @@ configures. The agent never chooses these commands.
 ### 6.7 The advisor
 
 - The runner starts the advisor for the request at the head of each
-  queue. The advisor is a command in the configuration of the runner.
+  queue. The advisor is a command that a flag of `pasteless serve`
+  names.
   Usually it calls a model service.
 - The advisor gets the request, the facts, the diff and the history.
 - It answers: accept or reject, strong or weak; whether the declared
-  mode is correct (for `write`: whether the change can be undone); and
-  an explanation. The explanation says what the user must
+  mode is correct (for `write`: whether the change can be undone),
+  strong or weak; and an explanation. The explanation says what the user must
   look at.
 - The runner puts the verdict in the review as the advisor gave it. The
   runner never changes the verdict.
@@ -1264,8 +1281,10 @@ A review is **not eligible** when one of these facts is true:
 - a tripwire or a canary value matched;
 - the mode is `irreversible`.
 
-A request whose declaration is wrong is not in this list: the runner
-or the approval UI denies it (section 6.3).
+A request whose declaration is clearly wrong is not in this list: the
+runner or the approval UI denies it (section 6.3). A weak doubt of the
+advisor about the declaration stops auto-accept in the approval UI
+(section 6.11).
 
 The review gives `eligible` and the `reasons`.
 
@@ -1309,8 +1328,8 @@ The default policy for personal use:
 - the history readers are all the devices of the user and all the
   runners of the personal organization.
 
-The owner of the host can add a local policy file to a runner. It can
-only make the policy narrower.
+The owner of the host can give a runner a local policy file, with a
+flag of `pasteless serve`. It can only make the policy narrower.
 
 The runner applies a request like this:
 
@@ -1341,15 +1360,16 @@ The runner applies a decision like this:
   It is off by default. When it is on, the approval UI has a mode for
   that environment:
   - **`read`:** it approves a review of a request declared `read`, with
-    a strong accept, that is eligible. All other requests wait for the
-    user.
-  - **`write`:** it also approves a review of a request declared
-    `write`, with a strong accept, that is eligible.
+    a strong accept, that is eligible, and whose declaration the
+    advisor judges correct with no doubt. All other requests wait for
+    the user.
+  - **`write`:** it also approves the same kind of review for a request
+    declared `write`.
   - In both modes, a request declared `irreversible` waits for the user.
 - Always, also with auto-accept off, the approval UI declines a request
-  whose declaration the advisor judges wrong (section 6.3). For a
-  `write` request, this includes a change that the advisor judges
-  irreversible.
+  whose declaration the advisor judges wrong with a strong judgment
+  (section 6.3). For a `write` request, this includes a change that the
+  advisor strongly judges irreversible.
 - A user who expects many writes switches the approval UI to `write`.
 - With auto-decline on, the approval UI signs a decline for a strong
   reject. Eligibility is not necessary for a decline: a decline cannot
@@ -1429,8 +1449,8 @@ Ideas for later, from the scenario of a new VPS:
 
 - a diff always since the last approved snapshot, whoever made the
   change;
-- directories that the runner watches, added by configuration or by
-  `couldyou --watch DIR`;
+- directories that the runner watches, added by a flag of `pasteless
+  serve` or by `couldyou --watch DIR`;
 - the snapshot mounted at the real path, only for directories that a
   sandbox shares;
 - files sent as files (`couldyou --put PATH`), with a diff against the
@@ -1598,8 +1618,9 @@ declared secrets.
 
 ### 7.17 Accurate declarations (later)
 
-In version 1, only a declaration that asks for too little is denied
-(section 6.3). A declaration that asks for too much is accepted:
+In version 1, only a declaration that asks for too little is denied,
+and only when the verb rules or a strong judgment of the advisor find
+it (section 6.3). A declaration that asks for too much is accepted:
 
 - **`write` for a command that only reads.** The command runs without
   the read-only file system. It gets more access than it needs.
@@ -1619,7 +1640,7 @@ The proposal:
 1. **A strong misdeclaration is denied, in both directions.** Strong
    means: the verb rules are certain (`write` for a command whose verbs
    all only read), or the advisor judges the declaration wrong with a
-   strong verdict (`irreversible` for `ls -la`).
+   strong judgment (`irreversible` for `ls -la`).
 2. **A weak misdeclaration is not denied.** The boundary between modes
    is not always clear: is `git push` to a feature branch reversible?
    The review shows a note, for example "declared irreversible; the
