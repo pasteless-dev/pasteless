@@ -1,0 +1,295 @@
+package protocol
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/ed25519"
+	"io"
+	"strings"
+	"testing"
+	"time"
+)
+
+func h(c string) Hash { return Hash("sha256:" + strings.Repeat(c, 64)) }
+
+func kid(seed string) KeyID { return NewKeyID(testKey(seed).Public().(ed25519.PublicKey)) }
+
+func ref() KeyringRef { return KeyringRef{Pin: h("a"), Version: 9} }
+
+func goodRequest() *Request {
+	return &Request{To: kid("runner"), Env: "prod", Command: "kubectl get pods -n web",
+		Mode: ModeRead, Secrets: []string{}, Label: "fix login",
+		Nonce: strings.Repeat("b1", 16), User: ref()}
+}
+
+func goodReview() *Review {
+	return &Review{ID: "prod:42", Request: h("5"), To: []KeyID{kid("dev")},
+		Requester: ReviewRequester{Key: kid("req"), Name: "laptop sandbox", User: h("a"),
+			UserName: "alice", Roles: []string{"sre"}},
+		Env: "prod", Command: "kubectl get pods -n web", Mode: ModeRead,
+		Facts: []Fact{{"location", "host", "laptop"}}, Eligible: true, Reasons: []string{},
+		Policy: 7, Org: ref(), AfterRecord: 1042,
+		Expires: time.Date(2026, 11, 26, 11, 0, 0, 0, time.UTC)}
+}
+
+func TestRoundTrips(t *testing.T) {
+	k := testKey("signer")
+	exit := 0
+	approve := h("c")
+	for _, m := range []Message{
+		goodRequest(),
+		goodReview(),
+		&Decision{Approve: &approve, User: ref(), Org: ref(),
+			At: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)},
+		&Status{ID: "prod:42", Request: h("5"), To: kid("req"), Status: StatusDone, Exit: &exit,
+			Flags: []string{"redacted"}, Output: &BlobRef{Blob: h("d"), Bytes: 12}, Org: ref()},
+		&Record{Env: "prod", Seq: 1042, ID: "prod:42", Request: h("5"), Review: &approve,
+			Command: "ls", Mode: ModeRead, Secrets: []string{}, Requester: kid("req"), User: h("a"),
+			DecidedBy: []KeyID{kid("dev")}, Verdict: "accept strong", Status: StatusDone, Exit: &exit,
+			OutputBytes: 12, Org: ref()},
+	} {
+		env, err := SignMessage(m, k)
+		if err != nil {
+			t.Fatalf("%T: %v", m, err)
+		}
+		got := newLike(m)
+		if _, err := env.Open(got, lookupFor(k)); err != nil {
+			t.Fatalf("%T: %v", m, err)
+		}
+		a, _ := Marshal(m)
+		b, _ := Marshal(got)
+		if !bytes.Equal(a, b) {
+			t.Errorf("%T: round trip differs:\n%s\n%s", m, a, b)
+		}
+	}
+}
+
+func newLike(m Message) Message {
+	switch m.(type) {
+	case *Request:
+		return &Request{}
+	case *Review:
+		return &Review{}
+	case *Decision:
+		return &Decision{}
+	case *Status:
+		return &Status{}
+	}
+	return &Record{}
+}
+
+func TestRequestRefusals(t *testing.T) {
+	cases := map[string]func(*Request){
+		"empty command":    func(r *Request) { r.Command = "" },
+		"newline":          func(r *Request) { r.Command = "ls\nrm -rf /" },
+		"escape":           func(r *Request) { r.Command = "ls \x1b[2J" },
+		"too long":         func(r *Request) { r.Command = strings.Repeat("a", MaxCommand+1) },
+		"bad mode":         func(r *Request) { r.Mode = "Read" },
+		"empty mode":       func(r *Request) { r.Mode = "" },
+		"label too long":   func(r *Request) { r.Label = strings.Repeat("a", MaxLabel+1) },
+		"label control":    func(r *Request) { r.Label = "a\tb" },
+		"short nonce":      func(r *Request) { r.Nonce = "ab" },
+		"upper nonce":      func(r *Request) { r.Nonce = strings.Repeat("B1", 16) },
+		"bad runner key":   func(r *Request) { r.To = "ed25519:00" },
+		"empty env":        func(r *Request) { r.Env = "" },
+		"bad pin":          func(r *Request) { r.User.Pin = "sha256:zz" },
+		"version zero":     func(r *Request) { r.User.Version = 0 },
+		"empty secret":     func(r *Request) { r.Secrets = []string{""} },
+		"too many secrets": func(r *Request) { r.Secrets = make([]string, MaxSecrets+1) },
+	}
+	for name, mutate := range cases {
+		r := goodRequest()
+		mutate(r)
+		if _, err := Marshal(r); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// The limit is in characters, not bytes.
+	r := goodRequest()
+	r.Command = strings.Repeat("é", MaxCommand)
+	if _, err := Marshal(r); err != nil {
+		t.Errorf("2000 characters refused: %v", err)
+	}
+}
+
+func TestRequestUnmarshalStrict(t *testing.T) {
+	good, _ := Marshal(goodRequest())
+	if err := Unmarshal(good, &Request{}); err != nil {
+		t.Fatal(err)
+	}
+	extra := strings.Replace(string(good), `"mode"`, `"admin":true,"mode"`, 1)
+	if Unmarshal([]byte(extra), &Request{}) == nil {
+		t.Error("unknown field accepted")
+	}
+	dup := strings.Replace(string(good), `"mode":"read"`, `"mode":"read","mode":"write"`, 1)
+	if Unmarshal([]byte(dup), &Request{}) == nil {
+		t.Error("duplicate key accepted")
+	}
+	missing := strings.Replace(string(good), `"mode":"read",`, ``, 1)
+	if Unmarshal([]byte(missing), &Request{}) == nil {
+		t.Error("missing mode accepted")
+	}
+}
+
+func TestReviewRefusals(t *testing.T) {
+	cases := map[string]func(*Review){
+		"id for another env":    func(r *Review) { r.ID = "staging:42" },
+		"id zero":               func(r *Review) { r.ID = "prod:0" },
+		"id leading zero":       func(r *Review) { r.ID = "prod:042" },
+		"id no number":          func(r *Review) { r.ID = "prod:" },
+		"no recipient":          func(r *Review) { r.To = nil },
+		"eligible with reasons": func(r *Review) { r.Reasons = []string{"sudo"} },
+		"local time":            func(r *Review) { r.Expires = r.Expires.In(time.FixedZone("x", 3600)) },
+		"zero time":             func(r *Review) { r.Expires = time.Time{} },
+		"bad verdict": func(r *Review) {
+			r.Advisor = &Advisor{Name: "m", Verdict: "yes", Strength: "strong", ModeStrength: "weak"}
+		},
+		"bad diff": func(r *Review) { r.Diff = &Diff{Blob: "x"} },
+	}
+	for name, mutate := range cases {
+		r := goodReview()
+		mutate(r)
+		if _, err := Marshal(r); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	r := goodReview()
+	r.Diff, r.Advisor = nil, nil
+	b, err := Marshal(r)
+	if err != nil || !strings.Contains(string(b), `"diff":null`) || !strings.Contains(string(b), `"advisor":null`) {
+		t.Errorf("null diff and advisor: %v %s", err, b)
+	}
+}
+
+func TestDecisionExactlyOne(t *testing.T) {
+	x := h("c")
+	d := Decision{User: ref(), Org: ref(), At: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	if d.Validate() == nil {
+		t.Error("neither approve nor decline accepted")
+	}
+	d.Approve, d.Decline = &x, &x
+	if d.Validate() == nil {
+		t.Error("both accepted")
+	}
+	d.Decline = nil
+	if d.Validate() != nil {
+		t.Error("approve refused")
+	}
+	b, _ := Marshal(&d)
+	if strings.Contains(string(b), "decline") {
+		t.Errorf("decline written: %s", b)
+	}
+	// A time with an offset is refused when read.
+	bad := strings.Replace(string(b), "2026-01-01T00:00:00Z", "2026-01-01T01:00:00+01:00", 1)
+	if Unmarshal([]byte(bad), &Decision{}) == nil {
+		t.Error("non UTC time accepted")
+	}
+}
+
+func TestStatusExit(t *testing.T) {
+	zero := 0
+	s := Status{ID: "prod:1", Request: h("5"), To: kid("req"), Status: StatusDeclined, Org: ref()}
+	if s.Validate() != nil {
+		t.Error("declined without exit refused")
+	}
+	s.Exit = &zero
+	if s.Validate() == nil {
+		t.Error("declined with exit accepted")
+	}
+	s.Status = StatusDone
+	if s.Validate() != nil {
+		t.Error("done with exit refused")
+	}
+	s.Exit = nil
+	if s.Validate() == nil {
+		t.Error("done without exit accepted")
+	}
+}
+
+func TestReadLine(t *testing.T) {
+	in := "one\ntwo\n\n" + strings.Repeat("a", MaxLine) + "\n" + strings.Repeat("b", MaxLine+1) + "\n"
+	r := bufio.NewReaderSize(strings.NewReader(in), 16) // small buffer: lines span reads
+	for _, want := range []string{"one", "two", "", strings.Repeat("a", MaxLine)} {
+		got, err := ReadLine(r)
+		if err != nil || string(got) != want {
+			t.Fatalf("got %q, %v; want %q", got[:min(len(got), 20)], err, want[:min(len(want), 20)])
+		}
+	}
+	if _, err := ReadLine(r); err != ErrLineTooLong {
+		t.Fatalf("err = %v", err)
+	}
+	r = bufio.NewReader(strings.NewReader("a\nb"))
+	if _, err := ReadLine(r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadLine(r); err != io.ErrUnexpectedEOF {
+		t.Fatalf("cut line: %v", err)
+	}
+	if _, err := ReadLine(r); err != io.EOF {
+		t.Fatalf("end: %v", err)
+	}
+}
+
+func TestWriteLine(t *testing.T) {
+	var b bytes.Buffer
+	if err := WriteLine(&b, []byte("x")); err != nil || b.String() != "x\n" {
+		t.Fatal(b.String(), err)
+	}
+	if WriteLine(&b, []byte("a\nb")) == nil {
+		t.Error("newline accepted")
+	}
+	if WriteLine(&b, make([]byte, MaxLine+1)) == nil {
+		t.Error("long line accepted")
+	}
+}
+
+func TestHello(t *testing.T) {
+	ok := []Hello{
+		{Protocol: []int{1}, Role: RoleRunner, Env: "prod"},
+		{Protocol: []int{1, 2}, Role: RoleDevice, Keys: []KeyID{kid("d")}, Keyrings: []KeyringRef{ref()}},
+		{Protocol: []int{1}, Role: RoleRequester},
+	}
+	for _, x := range ok {
+		if err := x.Validate(); err != nil {
+			t.Errorf("%+v: %v", x, err)
+		}
+	}
+	bad := []Hello{
+		{Role: RoleRunner, Env: "prod"},
+		{Protocol: []int{1}, Role: RoleRunner},
+		{Protocol: []int{1}, Role: RoleDevice, Env: "prod"},
+		{Protocol: []int{1}, Role: RoleRequester, Keys: []KeyID{kid("d")}},
+		{Protocol: []int{1}, Role: "admin"},
+		{Protocol: []int{0}, Role: RoleRequester},
+	}
+	for _, x := range bad {
+		if x.Validate() == nil {
+			t.Errorf("accepted %+v", x)
+		}
+	}
+	if v, ok := Negotiate([]int{1, 2, 3}, []int{2, 3, 4}); !ok || v != 3 {
+		t.Error(v, ok)
+	}
+	if _, ok := Negotiate([]int{1}, []int{2}); ok {
+		t.Error("no common version, yet one was found")
+	}
+}
+
+func FuzzUnmarshalRequest(f *testing.F) {
+	b, _ := Marshal(goodRequest())
+	f.Add(b)
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var r Request
+		if Unmarshal(data, &r) == nil {
+			// What we read, we can write, and read again the same.
+			out, err := Marshal(&r)
+			if err != nil {
+				t.Fatalf("read but cannot write: %v", err)
+			}
+			var r2 Request
+			if err := Unmarshal(out, &r2); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}

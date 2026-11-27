@@ -1,0 +1,587 @@
+package protocol
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Payload types of the messages with authority (design 4.5).
+const (
+	TypeRequest  = "application/vnd.pasteless.request.v1+json"
+	TypeReview   = "application/vnd.pasteless.review.v1+json"
+	TypeDecision = "application/vnd.pasteless.decision.v1+json"
+	TypeStatus   = "application/vnd.pasteless.status.v1+json"
+	TypeRecord   = "application/vnd.pasteless.record.v1+json"
+)
+
+// Limits (design 4.7). Each reader enforces them.
+const (
+	MaxCommand  = 2000 // characters
+	MaxLabel    = 64   // characters
+	MaxEnv      = 128  // bytes
+	MaxName     = 128  // bytes
+	MaxSecrets  = 32
+	MaxSecret   = 256 // bytes
+	MaxFacts    = 256
+	MaxText     = 4096 // bytes, for one fact value or one explanation
+	MaxApprover = 1024 // devices in the `to` of a review
+)
+
+// Mode is what a request declares that the command does (design 6.3).
+type Mode string
+
+const (
+	ModeRead         Mode = "read"
+	ModeWrite        Mode = "write"
+	ModeIrreversible Mode = "irreversible"
+)
+
+func (m Mode) valid() bool { return m == ModeRead || m == ModeWrite || m == ModeIrreversible }
+
+// KeyringRef names a keyring by its pin and the latest version that the
+// signer knows (design 4.1, rule 7).
+type KeyringRef struct {
+	Pin     Hash `json:"pin"`
+	Version int  `json:"version"`
+}
+
+func (r KeyringRef) validate(what string) error {
+	if !r.Pin.valid() {
+		return fmt.Errorf("%s: bad pin", what)
+	}
+	if r.Version < 1 {
+		return fmt.Errorf("%s: bad version", what)
+	}
+	return nil
+}
+
+// BlobRef names a blob by hash (design 4.5, `blob`).
+type BlobRef struct {
+	Blob  Hash `json:"blob"`
+	Bytes int  `json:"bytes"`
+}
+
+// Message is a message with authority. It is signed with Sign, and is
+// always read with Unmarshal, which is strict and validates.
+type Message interface {
+	PayloadType() string
+	Validate() error
+}
+
+// Marshal validates m, then writes it as JSON, with no HTML escaping.
+func Marshal(m Message) ([]byte, error) {
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(m); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// Unmarshal reads data strictly into m, then validates it.
+func Unmarshal(data []byte, m Message) error {
+	if err := Decode(data, m); err != nil {
+		return err
+	}
+	return m.Validate()
+}
+
+// SignMessage validates and signs m.
+func SignMessage(m Message, priv ed25519.PrivateKey) (Envelope, error) {
+	b, err := Marshal(m)
+	if err != nil {
+		return Envelope{}, err
+	}
+	return Sign(m.PayloadType(), b, priv), nil
+}
+
+// Open verifies the envelope and reads its message into m. It returns the
+// signers. It does not decide whether the signers have authority.
+func (e *Envelope) Open(m Message, lookup KeyLookup) ([]KeyID, error) {
+	payload, signers, err := e.Verify(m.PayloadType(), lookup)
+	if err != nil {
+		return nil, err
+	}
+	if err := Unmarshal(payload, m); err != nil {
+		return nil, err
+	}
+	return signers, nil
+}
+
+// ---- Request ----
+
+// Request: "run this command, in this environment, with this mode".
+type Request struct {
+	To      KeyID      `json:"to"`
+	Env     string     `json:"env"`
+	Command string     `json:"command"`
+	Mode    Mode       `json:"mode"`
+	Secrets []string   `json:"secrets"`
+	Label   string     `json:"label"`
+	Nonce   string     `json:"nonce"` // 32 lowercase hex digits
+	User    KeyringRef `json:"user"`
+}
+
+func (*Request) PayloadType() string { return TypeRequest }
+
+func (r *Request) Validate() error {
+	if _, err := r.To.PublicKey(); err != nil {
+		return fmt.Errorf("request: to: %w", err)
+	}
+	if err := checkName("request: env", r.Env, MaxEnv); err != nil {
+		return err
+	}
+	if r.Command == "" {
+		return errors.New("request: empty command")
+	}
+	if err := checkText("request: command", r.Command, MaxCommand, true); err != nil {
+		return err
+	}
+	if !r.Mode.valid() {
+		return fmt.Errorf("request: bad mode %q", string(r.Mode))
+	}
+	if len(r.Secrets) > MaxSecrets {
+		return errors.New("request: too many secrets")
+	}
+	for _, s := range r.Secrets {
+		if s == "" {
+			return errors.New("request: empty secret name")
+		}
+		if err := checkText("request: secret", s, MaxSecret, false); err != nil {
+			return err
+		}
+	}
+	if err := checkText("request: label", r.Label, MaxLabel, true); err != nil {
+		return err
+	}
+	if !isHex(r.Nonce, 32) {
+		return errors.New("request: nonce must be 32 lowercase hex digits")
+	}
+	return r.User.validate("request: user")
+}
+
+// ---- Review ----
+
+// Fact is a statement about a request that the runner computed with code
+// (design 6.6). The group and the names are defined by the runner; a
+// device shows them as they are.
+type Fact struct {
+	Group string `json:"group"`
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// ReviewRequester is the requester as the review shows it.
+type ReviewRequester struct {
+	Key      KeyID    `json:"key"`
+	Name     string   `json:"name"`
+	User     Hash     `json:"user"`
+	UserName string   `json:"user_name"`
+	Roles    []string `json:"roles"`
+}
+
+// Diff describes the diff since the last approved snapshot (design 6.5).
+type Diff struct {
+	Snapshot string `json:"snapshot"`
+	Base     string `json:"base"`
+	Blob     Hash   `json:"blob"`
+	Bytes    int    `json:"bytes"`
+}
+
+// Advisor is the verdict, as the advisor gave it (design 6.7).
+type Advisor struct {
+	Name         string `json:"name"`
+	Verdict      string `json:"verdict"`       // accept | reject
+	Strength     string `json:"strength"`      // strong | weak
+	ModeCorrect  bool   `json:"mode_correct"`  //
+	ModeStrength string `json:"mode_strength"` // strong | weak
+	Explanation  string `json:"explanation"`
+}
+
+// HistoryRef names the blob with the history that the advisor got.
+type HistoryRef struct {
+	Blob Hash `json:"blob"`
+}
+
+// Review: "this is request ID, with these facts, this diff and this verdict".
+type Review struct {
+	ID          string          `json:"id"`
+	Request     Hash            `json:"request"`
+	To          []KeyID         `json:"to"`
+	Requester   ReviewRequester `json:"requester"`
+	Env         string          `json:"env"`
+	Command     string          `json:"command"`
+	Mode        Mode            `json:"mode"`
+	Facts       []Fact          `json:"facts"`
+	Eligible    bool            `json:"eligible"`
+	Reasons     []string        `json:"reasons"`
+	Diff        *Diff           `json:"diff"`    // null: no git repository
+	Advisor     *Advisor        `json:"advisor"` // null: no verdict
+	History     *HistoryRef     `json:"history"`
+	Policy      int             `json:"policy"`
+	Org         KeyringRef      `json:"org"`
+	AfterRecord int64           `json:"after_record"`
+	Expires     time.Time       `json:"expires"`
+}
+
+func (*Review) PayloadType() string { return TypeReview }
+
+func (r *Review) Validate() error {
+	if err := checkID("review", r.ID); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(r.ID, r.Env+":") {
+		return errors.New("review: id does not belong to env")
+	}
+	if !r.Request.valid() {
+		return errors.New("review: bad request hash")
+	}
+	if len(r.To) == 0 || len(r.To) > MaxApprover {
+		return errors.New("review: bad number of recipients")
+	}
+	for _, k := range r.To {
+		if _, err := k.PublicKey(); err != nil {
+			return fmt.Errorf("review: to: %w", err)
+		}
+	}
+	if _, err := r.Requester.Key.PublicKey(); err != nil {
+		return fmt.Errorf("review: requester: %w", err)
+	}
+	if !r.Requester.User.valid() {
+		return errors.New("review: requester: bad user pin")
+	}
+	for _, s := range []string{r.Requester.Name, r.Requester.UserName} {
+		if err := checkName("review: requester name", s, MaxName); err != nil {
+			return err
+		}
+	}
+	if err := checkNames("review: role", r.Requester.Roles, MaxName); err != nil {
+		return err
+	}
+	if err := checkName("review: env", r.Env, MaxEnv); err != nil {
+		return err
+	}
+	if r.Command == "" {
+		return errors.New("review: empty command")
+	}
+	if err := checkText("review: command", r.Command, MaxCommand, true); err != nil {
+		return err
+	}
+	if !r.Mode.valid() {
+		return fmt.Errorf("review: bad mode %q", string(r.Mode))
+	}
+	if len(r.Facts) > MaxFacts {
+		return errors.New("review: too many facts")
+	}
+	for _, f := range r.Facts {
+		for _, s := range []string{f.Group, f.Name} {
+			if err := checkName("review: fact", s, MaxName); err != nil {
+				return err
+			}
+		}
+		if err := checkText("review: fact value", f.Value, MaxText, false); err != nil {
+			return err
+		}
+	}
+	if len(r.Reasons) > MaxFacts {
+		return errors.New("review: too many reasons")
+	}
+	for _, s := range r.Reasons {
+		if err := checkText("review: reason", s, MaxText, false); err != nil {
+			return err
+		}
+	}
+	if r.Eligible && len(r.Reasons) > 0 {
+		return errors.New("review: eligible, but reasons are given")
+	}
+	if d := r.Diff; d != nil {
+		if !d.Blob.valid() || d.Bytes < 0 || d.Snapshot == "" || d.Base == "" {
+			return errors.New("review: bad diff")
+		}
+	}
+	if a := r.Advisor; a != nil {
+		if !oneOf(a.Verdict, "accept", "reject") || !oneOf(a.Strength, "strong", "weak") ||
+			!oneOf(a.ModeStrength, "strong", "weak") {
+			return errors.New("review: bad advisor verdict")
+		}
+		if err := checkText("review: advisor name", a.Name, MaxName, true); err != nil {
+			return err
+		}
+		if err := checkText("review: advisor explanation", a.Explanation, MaxText, false); err != nil {
+			return err
+		}
+	}
+	if h := r.History; h != nil && !h.Blob.valid() {
+		return errors.New("review: bad history blob")
+	}
+	if r.Policy < 0 || r.AfterRecord < 0 {
+		return errors.New("review: negative number")
+	}
+	if err := r.Org.validate("review: org"); err != nil {
+		return err
+	}
+	return checkUTC("review: expires", r.Expires)
+}
+
+// ---- Decision ----
+
+// Decision: "approve this review", or "decline this request". It has no
+// content, and is not encrypted. Exactly one of Approve and Decline is set.
+type Decision struct {
+	Approve *Hash      `json:"approve,omitempty"` // hash of a review
+	Decline *Hash      `json:"decline,omitempty"` // hash of a request
+	User    KeyringRef `json:"user"`
+	Org     KeyringRef `json:"org"`
+	At      time.Time  `json:"at"`
+}
+
+func (*Decision) PayloadType() string { return TypeDecision }
+
+func (d *Decision) Validate() error {
+	if (d.Approve == nil) == (d.Decline == nil) {
+		return errors.New("decision: exactly one of approve and decline")
+	}
+	if d.Approve != nil && !d.Approve.valid() || d.Decline != nil && !d.Decline.valid() {
+		return errors.New("decision: bad hash")
+	}
+	if err := d.User.validate("decision: user"); err != nil {
+		return err
+	}
+	if err := d.Org.validate("decision: org"); err != nil {
+		return err
+	}
+	return checkUTC("decision: at", d.At)
+}
+
+// ---- Status ----
+
+// Status values (design 4.8). `pending` is not here: it is made by the
+// client when it stops waiting, and nobody signs it.
+const (
+	StatusDone     = "done"
+	StatusWithheld = "withheld"
+	StatusDeclined = "declined"
+	StatusRejected = "rejected"
+	StatusIgnored  = "ignored"
+)
+
+// Status: "this is what happened to request ID".
+type Status struct {
+	ID      string     `json:"id"`
+	Request Hash       `json:"request"`
+	To      KeyID      `json:"to"`
+	Status  string     `json:"status"`
+	Exit    *int       `json:"exit"`   // null when nothing ran
+	Reason  string     `json:"reason"` // "" when there is none
+	Flags   []string   `json:"flags"`
+	Output  *BlobRef   `json:"output"` // null when there is no output
+	Org     KeyringRef `json:"org"`
+}
+
+func (*Status) PayloadType() string { return TypeStatus }
+
+func (s *Status) Validate() error {
+	if err := checkID("status", s.ID); err != nil {
+		return err
+	}
+	if !s.Request.valid() {
+		return errors.New("status: bad request hash")
+	}
+	if _, err := s.To.PublicKey(); err != nil {
+		return fmt.Errorf("status: to: %w", err)
+	}
+	if !oneOf(s.Status, StatusDone, StatusWithheld, StatusDeclined, StatusRejected, StatusIgnored) {
+		return fmt.Errorf("status: bad status %q", s.Status)
+	}
+	ran := s.Status == StatusDone || s.Status == StatusWithheld
+	if ran != (s.Exit != nil) {
+		return errors.New("status: exit is set exactly when the command ran")
+	}
+	if err := checkText("status: reason", s.Reason, MaxText, false); err != nil {
+		return err
+	}
+	if err := checkNames("status: flag", s.Flags, MaxName); err != nil {
+		return err
+	}
+	if o := s.Output; o != nil && (!o.Blob.valid() || o.Bytes < 0) {
+		return errors.New("status: bad output")
+	}
+	return s.Org.validate("status: org")
+}
+
+// ---- Record ----
+
+// Record is the history record of a settled request (design 4.7).
+type Record struct {
+	Env         string     `json:"env"`
+	Seq         int64      `json:"seq"`
+	ID          string     `json:"id"`
+	Request     Hash       `json:"request"`
+	Review      *Hash      `json:"review"` // null when there was no review
+	Command     string     `json:"command"`
+	Mode        Mode       `json:"mode"`
+	Secrets     []string   `json:"secrets"`
+	Requester   KeyID      `json:"requester"`
+	User        Hash       `json:"user"`
+	DecidedBy   []KeyID    `json:"decided_by"`
+	Verdict     string     `json:"verdict"` // "accept strong", ... or "none"
+	Status      string     `json:"status"`
+	Exit        *int       `json:"exit"`
+	OutputBytes int        `json:"output_bytes"`
+	Org         KeyringRef `json:"org"`
+}
+
+func (*Record) PayloadType() string { return TypeRecord }
+
+func (r *Record) Validate() error {
+	if err := checkName("record: env", r.Env, MaxEnv); err != nil {
+		return err
+	}
+	if r.Seq < 1 {
+		return errors.New("record: seq starts at 1")
+	}
+	if err := checkID("record", r.ID); err != nil {
+		return err
+	}
+	if !r.Request.valid() || r.Review != nil && !r.Review.valid() || !r.User.valid() {
+		return errors.New("record: bad hash")
+	}
+	if r.Command == "" {
+		return errors.New("record: empty command")
+	}
+	if err := checkText("record: command", r.Command, MaxCommand, true); err != nil {
+		return err
+	}
+	if !r.Mode.valid() {
+		return fmt.Errorf("record: bad mode %q", string(r.Mode))
+	}
+	if len(r.Secrets) > MaxSecrets {
+		return errors.New("record: too many secrets")
+	}
+	if _, err := r.Requester.PublicKey(); err != nil {
+		return fmt.Errorf("record: requester: %w", err)
+	}
+	if len(r.DecidedBy) > MaxApprover {
+		return errors.New("record: too many deciders")
+	}
+	for _, k := range r.DecidedBy {
+		if _, err := k.PublicKey(); err != nil {
+			return fmt.Errorf("record: decided_by: %w", err)
+		}
+	}
+	if err := checkText("record: verdict", r.Verdict, MaxName, true); err != nil {
+		return err
+	}
+	if !oneOf(r.Status, StatusDone, StatusWithheld, StatusDeclined, StatusRejected, StatusIgnored) {
+		return fmt.Errorf("record: bad status %q", r.Status)
+	}
+	if r.OutputBytes < 0 {
+		return errors.New("record: negative output size")
+	}
+	return r.Org.validate("record: org")
+}
+
+// ---- helpers ----
+
+func (h Hash) valid() bool {
+	s, ok := strings.CutPrefix(string(h), "sha256:")
+	return ok && isHex(s, 64)
+}
+
+func isHex(s string, n int) bool {
+	if len(s) != n {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func oneOf(s string, options ...string) bool {
+	for _, o := range options {
+		if s == o {
+			return true
+		}
+	}
+	return false
+}
+
+// checkText refuses control characters, and text that is too long (in
+// characters when chars is true, else in bytes).
+func checkText(what, s string, max int, chars bool) error {
+	n := len(s)
+	if chars {
+		n = utf8.RuneCountInString(s)
+	}
+	if n > max {
+		return fmt.Errorf("%s: too long", what)
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("%s: control characters", what)
+		}
+	}
+	return nil
+}
+
+func checkName(what, s string, max int) error {
+	if s == "" {
+		return fmt.Errorf("%s: empty", what)
+	}
+	return checkText(what, s, max, false)
+}
+
+func checkNames(what string, l []string, max int) error {
+	if len(l) > MaxFacts {
+		return fmt.Errorf("%s: too many", what)
+	}
+	for _, s := range l {
+		if err := checkName(what, s, max); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkID checks an id "ENV:N": the environment, a colon, a decimal number
+// with no leading zero (design 4.7).
+func checkID(what, id string) error {
+	i := strings.LastIndexByte(id, ':')
+	if i < 1 || i == len(id)-1 {
+		return fmt.Errorf("%s: bad id %q", what, id)
+	}
+	if err := checkName(what+": id", id[:i], MaxEnv); err != nil {
+		return err
+	}
+	n := id[i+1:]
+	v, err := strconv.ParseUint(n, 10, 63)
+	if err != nil || v == 0 || n[0] == '0' || n[0] == '+' {
+		return fmt.Errorf("%s: bad id %q", what, id)
+	}
+	return nil
+}
+
+// checkUTC requires a time that was read as UTC ("Z"), so that one instant
+// has one spelling.
+func checkUTC(what string, t time.Time) error {
+	if t.IsZero() || t.Location() != time.UTC {
+		return fmt.Errorf("%s: must be a UTC time, written with Z", what)
+	}
+	return nil
+}
