@@ -9,4 +9,5 @@ The rows with status `proposed` are the open questions.
 | [0002](0002-encryption-format.md) | Encryption format: HPKE, one encapsulation per recipient | accepted |
 | [0003](0003-dsse-envelope.md) | Signing envelope: DSSE | accepted |
 | [0004](0004-review-expiry.md) | Review expiry: 60 minutes, runner clock only | accepted |
-| [0005](0005-message-schema-details.md) | Message schema details that the design left open | proposed |
+| [0005](0005-message-schema-details.md) | Message schema details that the design left open | accepted |
+| [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | proposed |

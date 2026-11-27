@@ -881,7 +881,7 @@ A version:
  "first": "sha256:<pin>",
  "changes": [
    {"add": "requester", "key": "ed25519:…", "x25519": "…",
-    "name": "nas sandbox", "expires": "2026-12-03"},
+    "name": "nas sandbox", "expires": "2026-12-03T12:00:00Z"},
    {"remove": "device", "key": "ed25519:…"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
@@ -892,7 +892,7 @@ The state that the changes give:
 {"name": "alice",
  "devices":    [{"key": "ed25519:…", "x25519": "…", "name": "laptop"}],
  "requesters": [{"key": "ed25519:…", "x25519": "…", "name": "nas sandbox",
-                 "expires": "2026-12-03"}],
+                 "expires": "2026-12-03T12:00:00Z"}],
  "orgs":       [{"pin": "sha256:…", "name": "acme"}]}
 ```
 
@@ -901,6 +901,8 @@ The state that the changes give:
   the approval UI use these pins to verify runner keys.
 - Each version is signed by a device in the state of the previous
   version.
+- The exact formats of the changes, the rules that a chain must keep and
+  the encoding of the state hash are in ADR 0006.
 
 ### 5.5 The organization keyring
 
@@ -910,10 +912,11 @@ A version:
 {"version": 31,
  "previous": "sha256:<hash of version 30>",
  "first": "sha256:<pin>",
+ "signer": {"pin": "sha256:<pin of the user keyring of the admin>", "version": 9},
  "changes": [
    {"add": "member", "user": "sha256:<pin of a user keyring>",
     "name": "alice", "roles": ["sre"]},
-   {"roles": "sha256:<pin of bob>", "set": ["sre", "admin"]},
+   {"set": "roles", "user": "sha256:<pin of bob>", "roles": ["admin", "sre"]},
    {"add": "runner", "key": "ed25519:…", "x25519": "…", "env": "prod"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
@@ -930,7 +933,11 @@ The state that the changes give:
 - A member is the pin of a user keyring, with roles. The organization
   keyring does not copy the devices and requesters of its members.
 - `admin` is a role. Each version is signed by a device of a member who
-  has the `admin` role in the state of the previous version.
+  has the `admin` role in the state of the previous version. `signer`
+  names the user keyring of that member and the version of it that the
+  signer knew (section 4.1, rule 7). A holder checks the signature against
+  the devices of that version, so that the history of the chain stays
+  valid when a device is removed later.
 - One version can contain many changes. An admin signs a set of
   changes with one gesture.
 - `excluded` is the list of keys of this member that the organization

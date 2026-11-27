@@ -1,5 +1,5 @@
 # 0005. Message schema details that the design left open
-Status: proposed
+Status: accepted
 Date: 2026-11-27
 
 ## Context
