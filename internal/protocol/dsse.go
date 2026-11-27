@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"crypto"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
@@ -76,15 +77,33 @@ func HashOf(payloadType string, payload []byte) Hash {
 
 // Sign makes an envelope that carries payload, signed by priv.
 func Sign(payloadType string, payload []byte, priv ed25519.PrivateKey) Envelope {
-	sig := ed25519.Sign(priv, PAE(payloadType, payload))
+	env, err := SignWith(payloadType, payload, priv)
+	if err != nil {
+		panic(err) // an in-memory Ed25519 key cannot fail
+	}
+	return env
+}
+
+// SignWith makes an envelope that carries payload, signed by signer. The
+// signer holds an Ed25519 key: a key in memory, or a key in an OS keyring or
+// a hardware key (ADR 0010).
+func SignWith(payloadType string, payload []byte, signer crypto.Signer) (Envelope, error) {
+	pub, ok := signer.Public().(ed25519.PublicKey)
+	if !ok {
+		return Envelope{}, errors.New("protocol: the signer does not hold an Ed25519 key")
+	}
+	sig, err := signer.Sign(nil, PAE(payloadType, payload), crypto.Hash(0))
+	if err != nil {
+		return Envelope{}, fmt.Errorf("protocol: sign: %w", err)
+	}
 	return Envelope{
 		PayloadType: payloadType,
 		Payload:     base64.StdEncoding.EncodeToString(payload),
 		Signatures: []Signature{{
-			KeyID: NewKeyID(priv.Public().(ed25519.PublicKey)),
+			KeyID: NewKeyID(pub),
 			Sig:   base64.StdEncoding.EncodeToString(sig),
 		}},
-	}
+	}, nil
 }
 
 // Bytes returns the decoded payload. It refuses base64 that is not in the

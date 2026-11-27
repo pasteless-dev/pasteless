@@ -1,6 +1,7 @@
 package keyring
 
 import (
+	"crypto"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"errors"
@@ -506,7 +507,7 @@ func userDevice(key ed25519.PublicKey, x *ecdh.PublicKey, name string) UserChang
 
 // NewUserKeyring makes version 1 of a keyring for a user, with the signer
 // as its only device.
-func NewUserKeyring(signer ed25519.PrivateKey, x *ecdh.PublicKey, userName, deviceName string) (protocol.Envelope, error) {
+func NewUserKeyring(signer crypto.Signer, x *ecdh.PublicKey, userName, deviceName string) (protocol.Envelope, error) {
 	v := UserVersion{Version: 1, Changes: []UserChange{
 		{Set: "name", Name: userName},
 		userDevice(signer.Public().(ed25519.PublicKey), x, deviceName)}}
@@ -530,7 +531,7 @@ func NewUserKeyring(signer ed25519.PrivateKey, x *ecdh.PublicKey, userName, devi
 // Propose makes the next version, with these changes, signed by signer. It
 // does not add it to the chain: use Append, after the other holders can
 // get it.
-func (c *UserChain) Propose(signer ed25519.PrivateKey, changes ...UserChange) (protocol.Envelope, error) {
+func (c *UserChain) Propose(signer crypto.Signer, changes ...UserChange) (protocol.Envelope, error) {
 	prev, first := c.hashes[len(c.hashes)-1], c.Pin()
 	v := UserVersion{Version: c.Version() + 1, Previous: &prev, First: &first, Changes: changes}
 	w := newUserWork(c.Latest(), c.removed)
@@ -550,7 +551,7 @@ func (c *UserChain) Propose(signer ed25519.PrivateKey, changes ...UserChange) (p
 	return signVersion(&v, signer)
 }
 
-func signVersion(m protocol.Message, signer ed25519.PrivateKey) (protocol.Envelope, error) {
+func signVersion(m protocol.Message, signer crypto.Signer) (protocol.Envelope, error) {
 	env, err := protocol.SignMessage(m, signer)
 	if err != nil {
 		return env, err

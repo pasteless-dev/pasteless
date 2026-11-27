@@ -2,7 +2,7 @@ package protocol
 
 import (
 	"bytes"
-	"crypto/ed25519"
+	"crypto"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,12 +106,12 @@ func Unmarshal(data []byte, m Message) error {
 }
 
 // SignMessage validates and signs m.
-func SignMessage(m Message, priv ed25519.PrivateKey) (Envelope, error) {
+func SignMessage(m Message, signer crypto.Signer) (Envelope, error) {
 	b, err := Marshal(m)
 	if err != nil {
 		return Envelope{}, err
 	}
-	return Sign(m.PayloadType(), b, priv), nil
+	return SignWith(m.PayloadType(), b, signer)
 }
 
 // Open verifies the envelope and reads its message into m. It returns the

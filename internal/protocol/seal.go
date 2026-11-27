@@ -245,7 +245,7 @@ var ErrNotForYou = errors.New("protocol: not a recipient of this envelope")
 
 // Open decrypts the message with the key of one recipient. It returns the
 // message: it does not verify any signature inside.
-func (s *Sealed) Open(priv *ecdh.PrivateKey) ([]byte, error) {
+func (s *Sealed) Open(priv ecdh.KeyExchanger) ([]byte, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}

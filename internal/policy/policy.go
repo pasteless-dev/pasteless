@@ -4,6 +4,7 @@
 package policy
 
 import (
+	"crypto"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
@@ -390,7 +391,7 @@ func Default(env string, signer, org protocol.KeyringRef) *Policy {
 
 // Sign validates and signs a policy. The key must be a device of the user
 // that p.Signer names.
-func Sign(p *Policy, key ed25519.PrivateKey) (protocol.Envelope, error) {
+func Sign(p *Policy, key crypto.Signer) (protocol.Envelope, error) {
 	env, err := protocol.SignMessage(p, key)
 	if err != nil {
 		return env, err

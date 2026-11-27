@@ -1,6 +1,7 @@
 package keyring
 
 import (
+	"crypto"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
@@ -530,7 +531,7 @@ func (c *OrgChain) Envelopes() []protocol.Envelope {
 // NewOrgKeyring makes version 1 of an organization keyring. The signer is a
 // device of the user whose keyring is `user`; that user is the first member
 // and has the admin role.
-func NewOrgKeyring(signer ed25519.PrivateKey, user protocol.KeyringRef, orgName, memberName string) (protocol.Envelope, error) {
+func NewOrgKeyring(signer crypto.Signer, user protocol.KeyringRef, orgName, memberName string) (protocol.Envelope, error) {
 	v := OrgVersion{Version: 1, Signer: user, Changes: []OrgChange{
 		{Set: "name", Name: orgName},
 		{Add: "member", User: user.Pin, Name: memberName, Roles: []string{RoleAdmin}}}}
@@ -553,7 +554,7 @@ func NewOrgKeyring(signer ed25519.PrivateKey, user protocol.KeyringRef, orgName,
 
 // Propose makes the next version, with these changes, signed by a device of
 // the user named by `user`.
-func (c *OrgChain) Propose(signer ed25519.PrivateKey, user protocol.KeyringRef, changes ...OrgChange) (protocol.Envelope, error) {
+func (c *OrgChain) Propose(signer crypto.Signer, user protocol.KeyringRef, changes ...OrgChange) (protocol.Envelope, error) {
 	prev, first := c.hashes[len(c.hashes)-1], c.Pin()
 	v := OrgVersion{Version: c.Version() + 1, Previous: &prev, First: &first, Signer: user, Changes: changes}
 	w := newOrgWork(c.Latest(), c.removed)
