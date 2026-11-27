@@ -35,7 +35,7 @@ synonyms for these terms.
 | **Runner** | The pasteless process that runs commands in one environment. One environment has exactly one runner. A runner belongs to the organization of its environment. |
 | **Queue** | The list of requests of one user in one environment, in arrival order. A runner has one queue for each user who sends it requests. |
 | **Approval UI** | The pasteless process that shows queues to a user and sends decisions. It is always a different process from the runner. |
-| **Bridge** | The local pasteless process that forwards messages between the sandboxes, the runners and the approval UI of one user on one machine. It is a local pasteless.dev: it trusts nobody, and nobody trusts it. |
+| **Relay** | The local pasteless process that forwards messages between the sandboxes, the runners and the approval UI of one user on one machine. It is a local pasteless.dev: it trusts nobody, and nobody trusts it. |
 | **Device** | One approval UI of one user on one machine. A device belongs to one user, and has a device key. |
 | **Requester** | The agent side that sends requests: `couldyou` in a sandbox. A requester belongs to one user and acts for that user. It has a requester key. |
 | **User keyring** | The signed list of the devices and requesters of one user. |
@@ -62,10 +62,10 @@ synonyms for these terms.
   - the **runner** (`pasteless serve`). It reviews the request at the
     head of each queue, and runs the approved requests in its
     environment. It never has a terminal, and it listens on no socket:
-    it connects to the bridge and to pasteless.dev.
+    it connects to the relay and to pasteless.dev.
   - the **approval UI** (`pasteless`). It shows the queues and sends
     decisions. It holds the device key.
-  - the **bridge** (`pasteless bridge`). It forwards messages on one
+  - the **relay** (`pasteless relay`). It forwards messages on one
     machine (section 2.4).
 - **couldyou**, open source. The client of the agent. Agents use it as
   they use `ssh`: `couldyou COMMAND`.
@@ -97,14 +97,14 @@ directory:
 pasteless
 ```
 
-The approval UI finds the local runners through the bridge, with no
+The approval UI finds the local runners through the relay, with no
 configuration. It finds remote runners in the organization keyrings,
 through pasteless.dev.
 
-When `pasteless` starts, it starts the bridge if no bridge runs. Then:
+When `pasteless` starts, it starts the relay if no relay runs. Then:
 
 1. **If one or more local runners run,** it connects to them through
-   the bridge, and starts no runner. It shows which runners, for example
+   the relay, and starts no runner. It shows which runners, for example
    `connected to the runner in ~/code/a`.
 2. **If no local runner runs,** it shows:
    `No runner detected, starting one in ~/code/b. Use pasteless
@@ -135,8 +135,8 @@ If a runner of another directory runs, `pasteless` starts no runner
 of each runner, so that the user sees this case.
 
 `pasteless serve [NAME]` starts a runner that does not depend on an
-approval UI. When `$XDG_RUNTIME_DIR` exists, it connects to the bridge,
-and starts the bridge if no bridge runs. When it does not exist, for
+approval UI. When `$XDG_RUNTIME_DIR` exists, it connects to the relay,
+and starts the relay if no relay runs. When it does not exist, for
 example for a systemd system service, the runner connects only to
 pasteless.dev. A sandbox on that machine then reaches it through
 pasteless.dev too.
@@ -147,7 +147,7 @@ pasteless.dev too.
 - **One runner for each name on a machine.** The runner locks the state
   of its name. A second `pasteless serve bar` for the same unix user on
   the same machine does not start, and says: "`bar` is already running
-  (pid 1234)". The bridge also refuses a second runner with the same
+  (pid 1234)". The relay also refuses a second runner with the same
   name. In an organization, the keyring keeps names unique (section
   5.8).
 - **The launcher is the configuration.** Pasteless has no file format
@@ -186,7 +186,7 @@ pasteless.dev. pasteless.dev only adds the link between machines.
 │ agent        │     │        │     │ runner (one environment) │
 │  │           │     │        ├────▶│  1 verify, queue         │
 │  ▼           │     │        │     │  2 facts, diff, advisor  │
-│ couldyou ────┼────▶│ bridge │◀────┤  4 verify decision, run  │
+│ couldyou ────┼────▶│ relay  │◀────┤  4 verify decision, run  │
 │  (requester  │◀────┤        │     │  5 status, history       │
 │   key)       │     │        │     └──────────────────────────┘
 └──────────────┘     │        │     ┌──────────────────────────┐
@@ -194,10 +194,10 @@ pasteless.dev. pasteless.dev only adds the link between machines.
                      └────────┘     │  3 show, decide          │
                                     └──────────────────────────┘
 
- Between machines, pasteless.dev takes the place of the bridge.
+ Between machines, pasteless.dev takes the place of the relay.
 ```
 
-On one machine, all links go through the bridge. Between machines, the
+On one machine, all links go through the relay. Between machines, the
 same messages go through pasteless.dev.
 
 1. The requester signs the request, encrypts it for the runner, and
@@ -212,20 +212,20 @@ same messages go through pasteless.dev.
 5. The runner signs the status, encrypts it for the requester, and
    writes a history record.
 
-### 2.4 The bridge
+### 2.4 The relay
 
-The bridge does on one machine what pasteless.dev does between
+The relay does on one machine what pasteless.dev does between
 machines: it forwards messages that it cannot read, make or change.
 
 ```
                           ┌────────────────────────────────┐
  sandbox A ── couldyou ──▶│ couldyou.sock     runners.sock │◀── runner chmd@laptop:code/a
  sandbox B ── couldyou ──▶│                                │◀── runner chmd@laptop:code/b
-                          │     bridge          ui.sock    │◀── approval UI
+                          │     relay           ui.sock    │◀── approval UI
                           └────────────────────────────────┘
 ```
 
-- **One bridge for each user on each machine.** It keeps nothing on
+- **One relay for each user on each machine.** It keeps nothing on
   disk. In memory, it keeps only:
   - the table of connections: the environment of each runner and the
     keys of each approval UI, from their `hello`;
@@ -246,7 +246,7 @@ machines: it forwards messages that it cannot read, make or change.
   - `$XDG_RUNTIME_DIR/pasteless/runners.sock` is for runners.
   - `$XDG_RUNTIME_DIR/pasteless/ui.sock` is for approval UIs.
   Each client sends the same `hello` as to pasteless.dev, with its
-  role. The bridge refuses a `hello` whose role is not the role of the
+  role. The relay refuses a `hello` whose role is not the role of the
   socket. Sandboxes never see `runners.sock` and `ui.sock`, and the
   bwrap sandbox of each command hides them (section 5.14). Thus an
   agent cannot connect as a runner and take the name of an
@@ -269,8 +269,8 @@ machines: it forwards messages that it cannot read, make or change.
 - **It keeps copies of keyrings, as pasteless.dev does.** Keyrings are
   public and signed. When an approval UI or a runner connects, it sends
   the keyring chains that it has. When an approval UI signs a new
-  version, or gets one from pasteless.dev, it sends it to the bridge
-  too. The bridge keeps the newest version of each chain, and answers
+  version, or gets one from pasteless.dev, it sends it to the relay
+  too. The relay keeps the newest version of each chain, and answers
   the `keyring` question from its copies. Clients send their chains to
   pasteless.dev in the same way.
 - **It verifies no signature.** It does not verify the `hello` of a
@@ -278,13 +278,13 @@ machines: it forwards messages that it cannot read, make or change.
   reader verifies a chain from its own pin, and the endpoints verify
   everything that gives authority. A wrong `hello` or a wrong copy can
   only send a message to the wrong place.
-- **What a broken bridge can do:** delay, drop or send a message to the
+- **What a broken relay can do:** delay, drop or send a message to the
   wrong place, as pasteless.dev can. Only a process of the same user
   can replace it, and that process already has the shell of the user.
 - **Runners of other unix users** on the same machine (for example a
-  runner as `deploy` on a laptop) cannot reach the bridge of the user.
+  runner as `deploy` on a laptop) cannot reach the relay of the user.
   In version 1, they connect to pasteless.dev.
-- **The bridge is local only** in version 1. Runners and approval UIs
+- **The relay is local only** in version 1. Runners and approval UIs
   connect to pasteless.dev themselves.
 
 ## 3. Threat model
@@ -347,7 +347,7 @@ In order of importance:
    answers with the existing request, and never queues it a second
    time.
 8. **The agent cannot read reviews.** Reviews are encrypted for the
-   devices, also through the bridge. Thus the agent cannot test
+   devices, also through the relay. Thus the agent cannot test
    variations of a command against the advisor.
 9. **A command cannot read the keys of Pasteless.** The runner runs every
    command in a bwrap sandbox. The sandbox hides the state directory of
@@ -358,9 +358,9 @@ In order of importance:
 11. **An admin cannot act as a member.** An admin cannot add a device
     or a requester to the user keyring of a member. An admin can only
     narrow what a member can do.
-12. **The bridge cannot run, approve or read anything,** for the same
+12. **The relay cannot run, approve or read anything,** for the same
     reasons as pasteless.dev (items 1 to 5). An agent cannot connect to
-    the bridge as a runner or an approval UI: sandboxes see only
+    the relay as a runner or an approval UI: sandboxes see only
     `couldyou.sock` (section 2.4).
 
 ### 3.4 What Pasteless does not prevent
@@ -425,7 +425,7 @@ In order of importance:
     a runner to another machine gets a second runner with the same key.
     No signature can tell the two apart. Two checks make it visible:
     pasteless.dev refuses a second connection with a runner key that is
-    already connected, and tells the admins (the bridge refuses a
+    already connected, and tells the admins (the relay refuses a
     second runner with the same name); and the two runners write
     history records with the same `seq`, which every reader sees as a
     conflict. The first check is not a security guarantee, because
@@ -457,7 +457,7 @@ The documentation gives examples for common sandboxes.
 
 ### 4.1 Rules
 
-1. **One protocol everywhere.** The links through the bridge and the
+1. **One protocol everywhere.** The links through the relay and the
    links through pasteless.dev carry the same messages. Only the
    transport changes. Version 1 has no MCP. Web chats come later
    (section 4.12).
@@ -510,7 +510,7 @@ recipients:
 ```
 
 - `to`, `type`, `env` and `bytes` are in clear, for routing. They are
-  the metadata that pasteless.dev and the bridge see.
+  the metadata that pasteless.dev and the relay see.
 - The encryption format is open question 7.1. It must encrypt one
   message for several recipients.
 - Inside the signed message, `to` names each recipient by its Ed25519
@@ -556,7 +556,7 @@ make a command run.
 | `wait` | "Send me the `status` of request ID when there is one, or after N seconds." |
 | `get` | "Send me the blob with this hash." |
 | `keyring` | "Send me the versions of the keyring with this pin, after version N." |
-| `watch` | "Send me the reviews of this runner." Only an approval UI may ask it: the bridge refuses it on `couldyou.sock`, and pasteless.dev refuses it from a requester. |
+| `watch` | "Send me the reviews of this runner." Only an approval UI may ask it: the relay refuses it on `couldyou.sock`, and pasteless.dev refuses it from a requester. |
 | `environments` | "Which environments can I use?" |
 | `error` | "I refused your message for this reason." |
 
@@ -705,19 +705,19 @@ agent what to do next, then the output.
 
 | Link | Transport | Connection credential | Messages |
 |---|---|---|---|
-| `couldyou` to the bridge | `couldyou.sock` | None: the sandbox reaches the socket | Requests, `join`, questions |
-| Runner to the bridge | `runners.sock` | None: only processes of the user reach the socket | All |
-| Approval UI to the bridge | `ui.sock` | None: only processes of the user reach the socket | All |
+| `couldyou` to the relay | `couldyou.sock` | None: the sandbox reaches the socket | Requests, `join`, questions |
+| Runner to the relay | `runners.sock` | None: only processes of the user reach the socket | All |
+| Approval UI to the relay | `ui.sock` | None: only processes of the user reach the socket | All |
 | `couldyou` to pasteless.dev | HTTPS | A signature of the requester key over a challenge | All |
 | Runner to pasteless.dev | WebSocket over HTTPS, opened by the runner | A signature of the runner key over a challenge | All |
 | Approval UI to pasteless.dev | WebSocket over HTTPS | A signature of the device key over a challenge | All |
 | Web chat to pasteless.dev (later) | MCP over HTTPS | OAuth, as the chat provider requires | Sealed envelopes that the Skill makes |
 
-- The bridge and pasteless.dev carry the same messages. On every link,
+- The relay and pasteless.dev carry the same messages. On every link,
   requests, reviews, statuses, blobs and history records are sealed.
   Decisions, keyrings, policies and `join` messages are signed, not
   encrypted (section 4.5).
-- Runners open no port and no socket. They connect out to the bridge
+- Runners open no port and no socket. They connect out to the relay
   and to pasteless.dev.
 - pasteless.dev keeps no request for a runner that is not connected. It
   answers `rejected (environment offline)`.
@@ -750,11 +750,11 @@ couldyou --help
 
 - **The socket in the sandbox.** `couldyou` connects to
   `/run/pasteless/couldyou.sock`, where the sandbox mounts
-  `couldyou.sock` of the bridge (section 3.5). `PASTELESS_SOCKET` names
+  `couldyou.sock` of the relay (section 3.5). `PASTELESS_SOCKET` names
   another path.
 - Without `--on`, the request goes to the environment that the invite
   named when the requester joined. With `--on`, it goes through the
-  bridge if that environment is connected to it, else to pasteless.dev
+  relay if that environment is connected to it, else to pasteless.dev
   (`PASTELESS_URL`).
 - Without a mode option, the mode is `read`.
 - `--secret` names a secret file or an agent socket that the command
@@ -942,7 +942,7 @@ When a request or a decision comes:
 2. The runner finds a member with this pin in the organization keyring.
    If there is none: `rejected (not a member)`.
 3. If the runner does not have this user keyring, it gets it, through
-   pasteless.dev or through the bridge. It verifies the chain from the pin,
+   pasteless.dev or through the relay. It verifies the chain from the pin,
    and keeps it.
 4. The key must be in the user keyring, and must not be in `excluded`.
    A requester key must not be expired: else `rejected (expired key)`.
@@ -976,7 +976,7 @@ The procedure:
    - the pin of the keyring to join;
    - the kind of key and, for a runner, the environment;
    - a one-time secret;
-   - the route to the approval UI: the local bridge, which forwards
+   - the route to the approval UI: the local relay, which forwards
      the `join` to the approval UI that is connected to it, or an
      account on pasteless.dev;
    - for a requester, the environment that its requests go to when
@@ -1045,9 +1045,9 @@ A local runner joins the personal organization with no invite:
   the user.
 - **A runner that `pasteless serve` started** says that its key is in
   no keyring, and waits. When the approval UI finds, through the
-  bridge, a runner that is not in a keyring, it asks the user: "add
+  relay, a runner that is not in a keyring, it asks the user: "add
   runner `chmd@laptop:code/b` to your environments?". If the user
-  agrees, the approval UI gets the runner key through the bridge and
+  agrees, the approval UI gets the runner key through the relay and
   signs a new version of the personal organization keyring. No invite
   is necessary: the runner came on `runners.sock`, which only
   processes of this user reach, and which sandboxes and commands never
@@ -1098,7 +1098,7 @@ pasteless.dev.
   version 1 the field exists, but the approval UI cannot set it yet
   (open question 7.10).
 - **Every removal is signed.** A runner never accepts an unsigned
-  removal, from pasteless.dev or from the bridge.
+  removal, from pasteless.dev or from the relay.
 - **pasteless.dev can block a key at once,** for example for a
   departure or a lost laptop, before anybody signs a removal. It
   refuses to forward the messages of that key. Remote runners then get
@@ -1106,7 +1106,7 @@ pasteless.dev.
   compromised pasteless.dev can block keys, as it can drop any
   message, but when it is repaired, the blocks stop, and there is
   nothing to recover on the runners. A block does not reach a local
-  runner, which gets messages through the bridge.
+  runner, which gets messages through the relay.
 - A removed key never comes back. Make a new key.
 - A requester key expires 7 days after it joined, whether it is used
   or not. Use does not make the key live longer: a thief who uses a
@@ -1786,7 +1786,7 @@ it now.
 - **Encryption of outputs only.** The command, the diff and the facts
   are as sensitive as the output: they contain source code, host
   names, and sometimes values. Thus everything is encrypted end to end,
-  also through the bridge, with one code path.
+  also through the relay, with one code path.
 
 ### 8.2 Approval
 
@@ -1856,12 +1856,12 @@ it now.
   More is in open question 7.6.
 - **One socket for each runner.** The approval UI and `couldyou` would
   have to find each socket, and a runner would listen on a socket and
-  connect to pasteless.dev: two transports. With the bridge, runners
+  connect to pasteless.dev: two transports. With the relay, runners
   only connect out, as to pasteless.dev, and sandboxes see one socket.
-- **A bridge that verifies keys.** The endpoints already verify
+- **A relay that verifies keys.** The endpoints already verify
   everything that gives authority. Verification in a forwarder would be
   code with no benefit. The roles come from the three sockets, and the
-  bridge only keeps copies of keyrings, as pasteless.dev does.
+  relay only keeps copies of keyrings, as pasteless.dev does.
 - **A file format for environments.** The launcher (systemd, or
   `pasteless`) already gives the user, the directory and the process
   environment.
