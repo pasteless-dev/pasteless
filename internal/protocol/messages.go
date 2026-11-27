@@ -585,3 +585,9 @@ func checkUTC(what string, t time.Time) error {
 	}
 	return nil
 }
+
+// Valid reports whether h is "sha256:" and 64 lowercase hex digits.
+func (h Hash) Valid() bool { return h.valid() }
+
+// Check refuses a reference with a bad pin or a version below 1.
+func (r KeyringRef) Check() error { return r.validate("keyring ref") }

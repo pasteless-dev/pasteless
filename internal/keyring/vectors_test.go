@@ -1,0 +1,264 @@
+package keyring
+
+import (
+	"encoding/json"
+	"flag"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+)
+
+var update = flag.Bool("update", false, "rewrite testdata/vectors/keyring.json")
+
+const vectorFile = "../../testdata/vectors/keyring.json"
+
+// A case is a chain to verify. `users` are the user chains that the lookup
+// knows, by name, each verified before. An org case needs them.
+type vectorCase struct {
+	Name   string                         `json:"name"`
+	Kind   string                         `json:"kind"` // user | org
+	Users  map[string][]protocol.Envelope `json:"users,omitempty"`
+	Chain  []protocol.Envelope            `json:"chain"`
+	Expect string                         `json:"expect"` // ok | refused
+	// For ok cases:
+	Pin       protocol.Hash `json:"pin,omitempty"`
+	Version   int           `json:"version,omitempty"`
+	StateHash protocol.Hash `json:"latest_state_hash,omitempty"`
+}
+
+type keyringVectors struct {
+	Comment string `json:"comment"`
+	Seeds   struct {
+		Ed25519 string `json:"ed25519_seed_of_key_X"`
+	} `json:"seeds"`
+	Cases []vectorCase `json:"cases"`
+}
+
+func envs(es ...protocol.Envelope) []protocol.Envelope { return es }
+
+// craftUser makes a version that is not made by Propose, so that tests and
+// vectors can have wrong versions that are correctly signed.
+func craftUser(c *UserChain, signer string, mutate func(*UserVersion), changes ...UserChange) protocol.Envelope {
+	prev, first := c.hashes[len(c.hashes)-1], c.Pin()
+	v := UserVersion{Version: c.Version() + 1, Previous: &prev, First: &first, Changes: changes}
+	w := newUserWork(c.Latest(), c.removed)
+	for i := range changes {
+		if err := w.apply(&changes[i]); err != nil {
+			// A change that cannot be applied: keep the state of the version before.
+			break
+		}
+	}
+	if st, err := w.state(); err == nil {
+		v.State = st.Hash()
+	} else {
+		v.State = c.Latest().Hash()
+	}
+	if mutate != nil {
+		mutate(&v)
+	}
+	return must(protocol.SignMessage(&v, ed(signer)))
+}
+
+func vectorCases(t *testing.T) []vectorCase {
+	exp := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	var cases []vectorCase
+	okUser := func(name string, c *UserChain) {
+		cases = append(cases, vectorCase{Name: name, Kind: "user", Chain: c.Envelopes(), Expect: "ok",
+			Pin: c.Pin(), Version: c.Version(), StateHash: c.Latest().Hash()})
+	}
+	bad := func(name, kind string, users map[string][]protocol.Envelope, chain []protocol.Envelope) {
+		cases = append(cases, vectorCase{Name: name, Kind: kind, Users: users, Chain: chain, Expect: "refused"})
+	}
+
+	// A valid user chain of 3 versions.
+	alice, _ := newUser(t, "alice")
+	must0(alice.Append(must(alice.Propose(ed("alice-laptop"), addDevice("alice-phone"), addRequester("sandbox", exp)))))
+	must0(alice.Append(must(alice.Propose(ed("alice-phone"), UserChange{Remove: "device", Key: kid("alice-laptop")},
+		UserChange{Add: "org", Pin: h("a"), Name: "acme"}))))
+	okUser("user chain, 3 versions", alice)
+
+	// Wrong user chains, each from a valid first version.
+	base, _ := newUser(t, "base")
+	v1 := base.Envelopes()[0]
+	bad("user: version 2 signed by a key that is not a device", "user",
+		nil, envs(v1, craftUser(base, "mallory", nil, addDevice("x1"))))
+	bad("user: wrong state hash", "user", nil,
+		envs(v1, craftUser(base, "base-laptop", func(v *UserVersion) { v.State = h("0") }, addDevice("x1"))))
+	bad("user: wrong previous", "user", nil,
+		envs(v1, craftUser(base, "base-laptop", func(v *UserVersion) { p := h("0"); v.Previous = &p }, addDevice("x1"))))
+	bad("user: wrong first", "user", nil,
+		envs(v1, craftUser(base, "base-laptop", func(v *UserVersion) { p := h("0"); v.First = &p }, addDevice("x1"))))
+	bad("user: version 3 after version 1", "user", nil,
+		envs(v1, craftUser(base, "base-laptop", func(v *UserVersion) { v.Version = 3 }, addDevice("x1"))))
+	bad("user: version 2 twice", "user", nil, func() []protocol.Envelope {
+		c, _ := VerifyUserChain(envs(v1))
+		v2 := must(c.Propose(ed("base-laptop"), addDevice("x1")))
+		return envs(v1, v2, v2)
+	}())
+	bad("user: the last device removed", "user", nil,
+		envs(v1, craftUser(base, "base-laptop", nil, UserChange{Remove: "device", Key: kid("base-laptop")})))
+	bad("user: a removed key comes back", "user", nil, func() []protocol.Envelope {
+		c, _ := VerifyUserChain(envs(v1))
+		a := must(c.Propose(ed("base-laptop"), addDevice("x1")))
+		must0(c.Append(a))
+		b := must(c.Propose(ed("base-laptop"), UserChange{Remove: "device", Key: kid("x1")}))
+		must0(c.Append(b))
+		return envs(v1, a, b, craftUser(c, "base-laptop", nil, addDevice("x1")))
+	}())
+	bad("user: version 1 signed by a key that it does not add", "user", nil,
+		func() []protocol.Envelope {
+			var v UserVersion
+			payload, _ := v1.Bytes()
+			must0(protocol.Unmarshal(payload, &v))
+			return envs(must(protocol.SignMessage(&v, ed("mallory"))))
+		}())
+	bad("user: an empty chain", "user", nil, nil)
+
+	// Org chains.
+	bob, _ := newUser(t, "bob")
+	users := map[string][]protocol.Envelope{"alice": alice.Envelopes()[:1], "bob": bob.Envelopes()}
+	aliceV1 := alice.Envelopes()[:1]
+	aliceUser1, _ := VerifyUserChain(aliceV1)
+	w := &world{users: map[protocol.Hash]*UserChain{aliceUser1.Pin(): aliceUser1, bob.Pin(): bob}}
+	org, err := NewOrgChain(must(NewOrgKeyring(ed("alice-laptop"), ref(aliceUser1), "acme", "alice")), w.lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
+		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}},
+		OrgChange{Add: "runner", Key: kid("prod-runner"), X25519: xid("prod-runner"), Env: "prod"})), w.lookup))
+	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
+		OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"admin", "sre"}})), w.lookup))
+	must0(org.Append(must(org.Propose(ed("bob-laptop"), ref(bob),
+		OrgChange{Add: "exclusion", User: aliceUser1.Pin(), Key: kid("stolen")})), w.lookup))
+	cases = append(cases, vectorCase{Name: "org chain, 4 versions, signed by two admins", Kind: "org", Users: users,
+		Chain: org.Envelopes(), Expect: "ok", Pin: org.Pin(), Version: org.Version(), StateHash: org.Latest().Hash()})
+
+	craftOrg := func(signer string, user protocol.KeyringRef, mutate func(*OrgVersion), changes ...OrgChange) protocol.Envelope {
+		prev, first := org.hashes[len(org.hashes)-1], org.Pin()
+		v := OrgVersion{Version: org.Version() + 1, Previous: &prev, First: &first, Signer: user, Changes: changes}
+		ww := newOrgWork(org.Latest(), org.removed)
+		for i := range changes {
+			if err := ww.apply(&changes[i]); err != nil {
+				break
+			}
+		}
+		if st, err := ww.state(); err == nil {
+			v.State = st.Hash()
+		} else {
+			v.State = org.Latest().Hash()
+		}
+		if mutate != nil {
+			mutate(&v)
+		}
+		return must(protocol.SignMessage(&v, ed(signer)))
+	}
+	prefix := org.Envelopes()
+	with := func(e protocol.Envelope) []protocol.Envelope {
+		return append(append([]protocol.Envelope(nil), prefix...), e)
+	}
+	addRunner := OrgChange{Add: "runner", Key: kid("r2"), X25519: xid("r2"), Env: "staging"}
+	// A chain where bob has only the sre role:
+	org2, _ := NewOrgChain(org.Envelopes()[0], w.lookup)
+	must0(org2.Append(org.Envelopes()[1], w.lookup))
+	prefix2 := org2.Envelopes()
+	prev, first := org2.hashes[len(org2.hashes)-1], org2.Pin()
+	nv := OrgVersion{Version: 3, Previous: &prev, First: &first, Signer: ref(bob), Changes: []OrgChange{addRunner}}
+	ww := newOrgWork(org2.Latest(), org2.removed)
+	must0(ww.apply(&nv.Changes[0]))
+	st, _ := ww.state()
+	nv.State = st.Hash()
+	bad("org: signed by a member who is not an admin", "org", users,
+		append(append([]protocol.Envelope(nil), prefix2...), must(protocol.SignMessage(&nv, ed("bob-laptop")))))
+	bad("org: signed by a device of another user", "org", users,
+		with(craftOrg("bob-laptop", ref(aliceUser1), nil, addRunner)))
+	bad("org: wrong state hash", "org", users,
+		with(craftOrg("alice-laptop", ref(aliceUser1), func(v *OrgVersion) { v.State = h("0") }, addRunner)))
+	bad("org: the last admin removed", "org", users,
+		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
+			OrgChange{Set: "roles", User: aliceUser1.Pin(), Roles: []string{"sre"}},
+			OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"sre"}})))
+	bad("org: two runners for one environment", "org", users,
+		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
+			OrgChange{Add: "runner", Key: kid("r3"), X25519: xid("r3"), Env: "prod"})))
+	bad("org: signer's user keyring version is not known", "org", users,
+		with(craftOrg("alice-laptop", protocol.KeyringRef{Pin: aliceUser1.Pin(), Version: 2}, nil, addRunner)))
+	return cases
+}
+
+func TestKeyringVectors(t *testing.T) {
+	if *update {
+		var v keyringVectors
+		v.Comment = "Keyring chains of Pasteless (design section 5, ADR 0006). Each case is a chain to verify " +
+			"from version 1. `ok` cases must verify, and give the pin, the latest version and the hash of the " +
+			"latest state. `refused` cases must be refused as a whole. An org case also lists the user chains " +
+			"that the lookup of user keyrings knows: a user keyring is found by its pin, at the version that the " +
+			"org version names. Keys are Ed25519 and X25519 keys made from the SHA-256 of fixed labels " +
+			"(see keyring_test.go); signatures are deterministic."
+		v.Cases = vectorCases(t)
+		b, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(vectorFile, append(b, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(vectorFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v keyringVectors
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Cases) < 10 {
+		t.Fatal("too few cases")
+	}
+	for _, c := range v.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			var pin protocol.Hash
+			var version int
+			var state protocol.Hash
+			var err error
+			switch c.Kind {
+			case "user":
+				var ch *UserChain
+				if ch, err = VerifyUserChain(c.Chain); err == nil {
+					pin, version, state = ch.Pin(), ch.Version(), ch.Latest().Hash()
+				}
+			case "org":
+				w := &world{users: map[protocol.Hash]*UserChain{}}
+				for name, es := range c.Users {
+					uc, uerr := VerifyUserChain(es)
+					if uerr != nil {
+						t.Fatalf("user chain %s: %v", name, uerr)
+					}
+					w.add(uc)
+				}
+				var ch *OrgChain
+				if ch, err = VerifyOrgChain(c.Chain, w.lookup); err == nil {
+					pin, version, state = ch.Pin(), ch.Version(), ch.Latest().Hash()
+				}
+			default:
+				t.Fatal("kind")
+			}
+			switch c.Expect {
+			case "ok":
+				if err != nil {
+					t.Fatal(err)
+				}
+				if pin != c.Pin || version != c.Version || state != c.StateHash {
+					t.Errorf("got %s v%d %s", pin, version, state)
+				}
+			case "refused":
+				if err == nil {
+					t.Fatal("accepted")
+				}
+				t.Logf("refused: %v", err)
+			}
+		})
+	}
+}

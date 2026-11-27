@@ -148,3 +148,10 @@ func (e *Envelope) Verify(wantType string, lookup KeyLookup) (payload []byte, si
 	}
 	return payload, signers, nil
 }
+
+// HashBytes returns "sha256:<hex>" of data. It is used for hashes that are
+// not hashes of a message, for example the hash of a keyring state.
+func HashBytes(data []byte) Hash {
+	sum := sha256.Sum256(data)
+	return Hash("sha256:" + hex.EncodeToString(sum[:]))
+}

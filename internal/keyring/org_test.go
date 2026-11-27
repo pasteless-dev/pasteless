@@ -1,0 +1,234 @@
+package keyring
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+)
+
+// world holds user chains, and answers lookups as a runner would.
+type world struct{ users map[protocol.Hash]*UserChain }
+
+func (w *world) lookup(pin protocol.Hash, version int) (*UserState, error) {
+	c, ok := w.users[pin]
+	if !ok {
+		return nil, ErrUnknownUser
+	}
+	if s := c.State(version); s != nil {
+		return s, nil
+	}
+	return nil, ErrUnknownUser
+}
+
+func (w *world) add(c *UserChain) { w.users[c.Pin()] = c }
+
+func ref(c *UserChain) protocol.KeyringRef {
+	return protocol.KeyringRef{Pin: c.Pin(), Version: c.Version()}
+}
+
+func setup(t *testing.T) (*world, *OrgChain, *UserChain, *UserChain) {
+	t.Helper()
+	w := &world{users: map[protocol.Hash]*UserChain{}}
+	alice, _ := newUser(t, "alice")
+	bob, _ := newUser(t, "bob")
+	w.add(alice)
+	w.add(bob)
+	v1 := must(NewOrgKeyring(ed("alice-laptop"), ref(alice), "acme", "alice"))
+	org, err := NewOrgChain(v1, w.lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w, org, alice, bob
+}
+
+func TestOrgChain(t *testing.T) {
+	w, org, alice, bob := setup(t)
+	s := org.Latest()
+	if s.Name != "acme" || len(s.Members) != 1 || !s.Members[0].HasRole(RoleAdmin) {
+		t.Fatalf("%+v", s)
+	}
+	v2 := must(org.Propose(ed("alice-laptop"), ref(alice),
+		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}},
+		OrgChange{Add: "runner", Key: kid("prod-runner"), X25519: xid("prod-runner"), Env: "prod"}))
+	must0(org.Append(v2, w.lookup))
+	// Bob is not an admin yet. Alice makes him one.
+	v3 := must(org.Propose(ed("alice-laptop"), ref(alice),
+		OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"admin", "sre"}}))
+	must0(org.Append(v3, w.lookup))
+	// Bob signs the next version, with his device.
+	v4 := must(org.Propose(ed("bob-laptop"), ref(bob),
+		OrgChange{Add: "exclusion", User: alice.Pin(), Key: kid("stolen")}))
+	must0(org.Append(v4, w.lookup))
+
+	m, _ := org.Latest().Member(alice.Pin())
+	if m.KeyAllowed(kid("stolen")) || !m.KeyAllowed(kid("alice-laptop")) {
+		t.Error("exclusion")
+	}
+	if r, ok := org.Latest().RunnerFor("prod"); !ok || r.Key != kid("prod-runner") {
+		t.Error("runner")
+	}
+	// A new holder verifies the chain from its pin.
+	org2, err := VerifyOrgChain(org.Envelopes(), w.lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if org2.Pin() != org.Pin() || org2.Latest().Hash() != org.Latest().Hash() {
+		t.Error("holders differ")
+	}
+}
+
+func TestOrgChainRefusals(t *testing.T) {
+	w, org, alice, bob := setup(t)
+	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
+		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}})), w.lookup))
+
+	t.Run("a non admin signs", func(t *testing.T) {
+		bad := must(org.Propose(ed("bob-laptop"), ref(bob), OrgChange{Add: "runner", Key: kid("r"), X25519: xid("r"), Env: "e"}))
+		if err := org.Append(bad, w.lookup); err == nil {
+			t.Fatal("accepted")
+		}
+	})
+	t.Run("a device of another user signs for the admin", func(t *testing.T) {
+		bad := must(org.Propose(ed("bob-laptop"), ref(alice), OrgChange{Add: "runner", Key: kid("r"), X25519: xid("r"), Env: "e"}))
+		if err := org.Append(bad, w.lookup); err == nil {
+			t.Fatal("accepted")
+		}
+	})
+	t.Run("a user keyring version that the holder does not have", func(t *testing.T) {
+		bad := must(org.Propose(ed("alice-laptop"), protocol.KeyringRef{Pin: alice.Pin(), Version: 99},
+			OrgChange{Add: "runner", Key: kid("r"), X25519: xid("r"), Env: "e"}))
+		if err := org.Append(bad, w.lookup); !errors.Is(err, ErrUnknownUser) {
+			t.Fatal(err)
+		}
+	})
+	t.Run("not newer", func(t *testing.T) {
+		if err := org.Append(org.Envelopes()[1], w.lookup); !errors.Is(err, ErrNotNewer) {
+			t.Fatal(err)
+		}
+	})
+	t.Run("the last admin", func(t *testing.T) {
+		for name, ch := range map[string]OrgChange{
+			"removed": {Remove: "member", User: alice.Pin()},
+			"demoted": {Set: "roles", User: alice.Pin(), Roles: []string{"sre"}},
+		} {
+			if _, err := org.Propose(ed("alice-laptop"), ref(alice), ch); err == nil {
+				t.Errorf("%s: accepted", name)
+			}
+		}
+	})
+	t.Run("runners", func(t *testing.T) {
+		must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
+			OrgChange{Add: "runner", Key: kid("r1"), X25519: xid("r1"), Env: "prod"})), w.lookup))
+		if _, err := org.Propose(ed("alice-laptop"), ref(alice),
+			OrgChange{Add: "runner", Key: kid("r2"), X25519: xid("r2"), Env: "prod"}); err == nil {
+			t.Error("two runners for one environment")
+		}
+		if _, err := org.Propose(ed("alice-laptop"), ref(alice),
+			OrgChange{Add: "runner", Key: kid("r1"), X25519: xid("r1"), Env: "other"}); err == nil {
+			t.Error("a runner twice")
+		}
+		// Replace: remove and add in one version (design 5.8, --replace).
+		must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
+			OrgChange{Remove: "runner", Key: kid("r1")},
+			OrgChange{Add: "runner", Key: kid("r2"), X25519: xid("r2"), Env: "prod"})), w.lookup))
+		if _, err := org.Propose(ed("alice-laptop"), ref(alice),
+			OrgChange{Remove: "runner", Key: kid("r2")},
+			OrgChange{Add: "runner", Key: kid("r1"), X25519: xid("r1"), Env: "prod"}); err == nil {
+			t.Error("a removed runner key came back")
+		}
+	})
+	t.Run("members and roles", func(t *testing.T) {
+		for name, ch := range map[string]OrgChange{
+			"member twice":    {Add: "member", User: bob.Pin(), Roles: []string{"sre"}},
+			"unknown member":  {Set: "roles", User: h("c"), Roles: []string{"sre"}},
+			"unsorted roles":  {Set: "roles", User: bob.Pin(), Roles: []string{"sre", "admin"}},
+			"repeated roles":  {Set: "roles", User: bob.Pin(), Roles: []string{"sre", "sre"}},
+			"upper case role": {Set: "roles", User: bob.Pin(), Roles: []string{"SRE"}},
+			"no roles":        {Set: "roles", User: bob.Pin()},
+			"exclude unknown": {Add: "exclusion", User: h("c"), Key: kid("k")},
+			"member with key": {Add: "member", User: h("c"), Roles: []string{"sre"}, Key: kid("k")},
+		} {
+			if _, err := org.Propose(ed("alice-laptop"), ref(alice), ch); err == nil {
+				t.Errorf("%s: accepted", name)
+			}
+		}
+	})
+}
+
+// A signature stays valid after the device is removed from the user keyring:
+// the version names the version of the user keyring that it used.
+func TestHistoryStaysValidAfterDeviceRemoval(t *testing.T) {
+	w, org, alice, bob := setup(t)
+	signedAt := ref(alice) // alice v1: the laptop is a device
+	must0(org.Append(must(org.Propose(ed("alice-laptop"), signedAt,
+		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}})), w.lookup))
+
+	// Alice gets a phone, and removes the laptop.
+	must0(alice.Append(must(alice.Propose(ed("alice-laptop"), addDevice("alice-phone")))))
+	must0(alice.Append(must(alice.Propose(ed("alice-phone"), UserChange{Remove: "device", Key: kid("alice-laptop")}))))
+
+	// The old chain still verifies, from its pin.
+	if _, err := VerifyOrgChain(org.Envelopes(), w.lookup); err != nil {
+		t.Fatalf("history broke: %v", err)
+	}
+	// The removed laptop cannot sign a new version that names the new keyring.
+	bad := must(org.Propose(ed("alice-laptop"), ref(alice),
+		OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"sre", "sre2"}}))
+	if err := org.Append(bad, w.lookup); err == nil {
+		t.Fatal("a removed device signed")
+	}
+	// The laptop could name the old keyring version, which is a replay of its
+	// old power. A holder that knows the newer version refuses it (design 5.13):
+	// that check is made when messages are received, not by the chain.
+	good := must(org.Propose(ed("alice-phone"), ref(alice),
+		OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"sre", "sre2"}}))
+	must0(org.Append(good, w.lookup))
+}
+
+func TestExcludedKeyCannotSign(t *testing.T) {
+	w, org, alice, _ := setup(t)
+	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
+		OrgChange{Add: "exclusion", User: alice.Pin(), Key: kid("alice-laptop")})), w.lookup))
+	bad := must(org.Propose(ed("alice-laptop"), ref(alice), OrgChange{Set: "name", Name: "evil"}))
+	if err := org.Append(bad, w.lookup); err == nil {
+		t.Fatal("an excluded key signed")
+	}
+}
+
+func FuzzParseVersions(f *testing.F) {
+	c := must(NewUserKeyring(ed("a"), x("a"), "a", "l"))
+	b, _ := c.Bytes()
+	f.Add(b)
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var u UserVersion
+		_ = protocol.Unmarshal(data, &u)
+		var o OrgVersion
+		_ = protocol.Unmarshal(data, &o)
+	})
+}
+
+func FuzzVerifyUserChain(f *testing.F) {
+	k := ed("a")
+	v1 := must(NewUserKeyring(k, x("a"), "a", "l"))
+	c, _ := NewUserChain(v1)
+	v2 := must(c.Propose(k, addDevice("b")))
+	for _, e := range []protocol.Envelope{v1, v2} {
+		b, _ := jsonLine(e)
+		f.Add(b)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var e protocol.Envelope
+		if protocol.Decode(data, &e) != nil {
+			return
+		}
+		c, err := NewUserChain(v1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.Append(e) // must not panic
+	})
+}
+
+func h(c string) protocol.Hash { return protocol.Hash("sha256:" + strings.Repeat(c, 64)) }
