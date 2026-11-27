@@ -1596,6 +1596,54 @@ declared secrets.
   and only the third strike bans the requester: its key is removed.
 - **Recommendation:** later. Define the rule first, from real cases.
 
+### 7.17 Accurate declarations (later)
+
+In version 1, only a declaration that asks for too little is denied
+(section 6.3). A declaration that asks for too much is accepted:
+
+- **`write` for a command that only reads.** The command runs without
+  the read-only file system. It gets more access than it needs.
+- **`irreversible` for a command that can be undone.** The request
+  always waits for a user. An agent that does this often uses the
+  attention of the user. Then the user approves without reading, or
+  looks for a way to leave the loop.
+
+Thus the agent needs a reason to declare accurately. The principle: **a
+penalty costs the agent, never the attention of the user.** A penalty
+that sends more requests to the user, for example "no auto-accept for
+this requester", is not allowed. A denial costs the agent a retry and
+slows its work. That is the pressure that an agent feels.
+
+The proposal:
+
+1. **A strong misdeclaration is denied, in both directions.** Strong
+   means: the verb rules are certain (`write` for a command whose verbs
+   all only read), or the advisor judges the declaration wrong with a
+   strong verdict (`irreversible` for `ls -la`).
+2. **A weak misdeclaration is not denied.** The boundary between modes
+   is not always clear: is `git push` to a feature branch reversible?
+   The review shows a note, for example "declared irreversible; the
+   advisor thinks that it can be undone (weak)". The history counts it.
+3. **Each requester has an accuracy record,** from the history: how
+   many of its recent declarations the rules or the advisor judged
+   wrong, in both directions. The review shows it as a fact, for
+   example "this requester declared too much in 12 of its last 20
+   requests".
+4. **A low accuracy makes the check stricter for that requester.**
+   Below a limit, its weak misdeclarations are denied too, until its
+   record is good again. An inaccurate agent then gets more denials,
+   and the user gets no more requests.
+5. **The status tells the agent why:** `declined ID (declaration
+   judged wrong; many of your recent declarations were wrong, so the
+   check is stricter)`. An agent can only correct what it sees.
+
+The reward of accuracy is speed: an accurate agent gets fast
+auto-accepts and few denials. The checks after the run (open question
+7.16) can later count in the same record.
+
+- **Recommendation:** later. Define the limit and the length of the
+  record from real use.
+
 ## 8. Alternatives considered
 
 Each entry names an alternative, and says why this design does not use
