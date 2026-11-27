@@ -40,6 +40,41 @@ later.
 
 Only the user moves an ADR from `proposed` to `accepted`.
 
+## Writing style: Simplified Technical English
+
+All technical documents in this repository follow ASD-STE100 (Simplified
+Technical English) to about 80%. This includes `docs/design.md`, the ADRs,
+`README` files and code comments that explain more than one line. The aim
+is text that a reader who is not a native speaker understands the first
+time. It is not a strict check: clear text is more important than a rule.
+
+- **Short sentences.** At most 25 words in a description and 20 words in an
+  instruction. One idea in each sentence.
+- **Short paragraphs.** At most 6 sentences. Put a list or a table where the
+  text has many parallel items.
+- **Active voice** and the simple present tense. Write "The runner verifies
+  the signature", not "The signature is verified". Use the imperative for
+  instructions.
+- **One word, one meaning.** Use the same word for the same thing every
+  time, and the terms in section 1 of `docs/design.md`. Do not use synonyms
+  for variety.
+- **Simple words.** Write "use", not "utilize". Write "start", not
+  "initiate". Do not use idioms, phrasal verbs with many meanings, or
+  humour. A technical name (a key, a command, a field) is fine.
+- **Keep the articles** ("the", "a") and the "that" of a relative clause.
+  Do not drop them to be short.
+- **Be exact.** Give a number or a limit when there is one. Write what
+  happens when a rule is broken. Do not write "usually" or "should" when you
+  mean "always" or "must".
+- **Warnings and rules use "must" and "must not".** Use "can" for what is
+  possible and "may" for what is permitted.
+- **No long noun chains.** Write "the key of the runner", not "the runner
+  key state directory copy".
+- **Write dates as YYYY-MM-DD.**
+
+Where a decision needs a longer explanation, split it: one short sentence
+for the rule, then the reason in the next sentence.
+
 ## ADR format
 
 ```
