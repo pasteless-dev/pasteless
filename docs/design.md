@@ -851,6 +851,8 @@ requests must be signed with the pasteless Skill, and nothing more.
 - One device key for each user on each machine. The same device key
   serves all the organizations of the user.
 - One requester key for each sandbox.
+- The files, the format of a key file, the permissions and the locks are in
+  ADR 0010.
 
 ### 5.3 Chains of versions
 
@@ -1180,6 +1182,7 @@ the runner: a denial of service.
 - For stronger setups:
   - keep the device key in the OS keyring or in a hardware key;
   - run the runner as another unix user.
+- The exact list of the paths that the sandbox hides is in ADR 0010.
 - If bwrap does not work on the host, the runner does not start.
 
 ## 6. The review
