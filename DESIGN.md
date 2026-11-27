@@ -76,8 +76,9 @@ synonyms for these terms.
     signs in with email, GitHub or the SSO of their organization. Then
     pasteless.dev links the device key to the account. It uses this
     link to route messages and to accept connections.
-  - It keeps copies of the keyrings, to route messages and to verify
-    the signatures of connections.
+  - It keeps copies of the keyrings and of the policies, to route
+    messages, to verify the signatures of connections, and to answer
+    the `keyring` question.
   - For organizations: SSO decides who may sign in to the account of
     the organization. A change from SCIM becomes a proposal that an
     admin signs on a device. For a departure, pasteless.dev blocks the
@@ -229,7 +230,7 @@ machines: it forwards messages that it cannot read, make or change.
   disk. In memory, it keeps only:
   - the table of connections: the environment of each runner and the
     keys of each approval UI, from their `hello`;
-  - copies of keyrings (below);
+  - copies of keyrings and policies (below);
   - which `couldyou` connection sent each request in transit, so that
     the status goes back to it while the connection is open.
   It keeps no queue, status, output, review, decision or history: they
@@ -266,18 +267,21 @@ machines: it forwards messages that it cannot read, make or change.
   - a history record goes to its readers;
   - a `join` goes to all the connected approval UIs. Only the one that
     made the invite can verify its secret.
-- **It keeps copies of keyrings, as pasteless.dev does.** Keyrings are
-  public and signed. When an approval UI or a runner connects, it sends
-  the keyring chains that it has. When an approval UI signs a new
-  version, or gets one from pasteless.dev, it sends it to the relay
-  too. The relay keeps the newest version of each chain, and answers
-  the `keyring` question from its copies. Clients send their chains to
-  pasteless.dev in the same way.
+- **It keeps copies of keyrings and policies, as pasteless.dev does.**
+  They are public and signed. When an approval UI or a runner connects,
+  it sends the keyring chains and the policies that it has. When an
+  approval UI signs a new version or a new policy, or gets one from
+  pasteless.dev, it sends it to the relay too. The relay keeps each
+  whole chain, from version 1, because a reader verifies a chain from
+  its pin. For each environment, it keeps the newest policy. It answers
+  the `keyring` question from its copies. Clients send their chains and
+  policies to pasteless.dev in the same way.
 - **It verifies no signature.** It does not verify the `hello` of a
-  client, and it does not verify the keyrings that it keeps. Each
+  client, and it does not verify the keyrings and policies that it
+  keeps. Each
   reader verifies a chain from its own pin, and the endpoints verify
-  everything that gives authority. A wrong `hello` or a wrong copy can
-  only send a message to the wrong place.
+  everything that gives authority. A wrong `hello` can only send a
+  message to the wrong place. A wrong copy is refused by its reader.
 - **What a broken relay can do:** delay, drop or send a message to the
   wrong place, as pasteless.dev can. Only a process of the same user
   can replace it, and that process already has the shell of the user.
@@ -303,7 +307,7 @@ In order of importance:
 3. **The confidentiality of inputs and outputs.** The command, the
    mode, the names of the secret files, the label, the diff, the
    facts, the verdict and the output are encrypted end to end.
-   pasteless.dev sees only metadata (section 4.10).
+   pasteless.dev and the relay see only metadata (section 4.10).
 4. **The credentials and the hosts behind each runner.**
 
 ### 3.2 Actors
@@ -311,7 +315,7 @@ In order of importance:
 | Actor | Examples | What it can do |
 |---|---|---|
 | **The agent** | A model mistake. A prompt injection in a web page, an issue or a dependency. A compromised agent provider. | It can send any request with its requester key. It can read its requester key. It can write in the directories that its sandbox mounts. It can send many requests to learn from the results. |
-| **A third party who acts as the agent or as the user** | A process that reaches `couldyou.sock`. A key stolen from a sandbox or a host. | It can send messages to a runner or to pasteless.dev. |
+| **A third party who acts as the agent or as the user** | A process that reaches `couldyou.sock`. A key stolen from a sandbox or a host. | It can send messages to a runner, through the relay or pasteless.dev. |
 | **pasteless.dev, compromised** | A breach of its servers. A compromise of its operator. | It can delay, drop or replay any message between machines. It can give a wrong keyring version. It can try to give a wrong key. It sees metadata. |
 | **A stolen device** | A lost laptop with an unlocked approval UI. | It can sign decisions and changes to the user keyring of its user, until pasteless.dev blocks its key or a signed removal reaches the runners. |
 | **A modified approval UI** | A user who changes the code of their own approval UI. | It can sign any decision with its device key. It can say anything about how it decided. |
@@ -555,7 +559,7 @@ make a command run.
 | `hello` | "These are my versions and my role." A runner also names its environment, and an approval UI its keys. |
 | `wait` | "Send me the `status` of request ID when there is one, or after N seconds." |
 | `get` | "Send me the blob with this hash." |
-| `keyring` | "Send me the versions of the keyring with this pin, after version N." |
+| `keyring` | "Send me the versions of the keyring with this pin, after version N." For an organization, the answer also has the newest policy of each of its environments. |
 | `watch` | "Send me the reviews of this runner." Only an approval UI may ask it: the relay refuses it on `couldyou.sock`, and pasteless.dev refuses it from a requester. |
 | `environments` | "Which environments can I use?" |
 | `error` | "I refused your message for this reason." |
@@ -1030,7 +1034,8 @@ When an approval UI starts and finds no keyring:
 2. It signs version 1 of the user keyring, with this device only.
 3. It signs version 1 of the personal organization keyring. The user is
    the only member, with the `admin` role.
-4. It writes the default policy for personal use (section 6.10).
+4. It signs the default policy for personal use (section 6.10), and
+   publishes it with the keyrings.
 
 The personal organization uses the same format and the same checks as
 any organization. The approval UI does not show it as an organization.
@@ -1405,7 +1410,12 @@ The review gives `eligible` and the `reasons`.
 
 ### 6.10 Policy and decisions
 
-An admin signs the policy of each environment. The policy says:
+An admin signs the policy of each environment. The approval UI of the
+admin publishes it as it publishes keyring versions: the relay and
+pasteless.dev keep a copy, and the `keyring` question returns it. A
+runner verifies the signature of an admin with the organization
+keyring, and refuses a policy that is not newer than the one that it
+has. The policy says:
 
 - which roles may send requests, through their requesters, with which
   modes;
@@ -1861,7 +1871,8 @@ it now.
 - **A relay that verifies keys.** The endpoints already verify
   everything that gives authority. Verification in a forwarder would be
   code with no benefit. The roles come from the three sockets, and the
-  relay only keeps copies of keyrings, as pasteless.dev does.
+  relay only keeps copies of keyrings and policies, as pasteless.dev
+  does.
 - **A file format for environments.** The launcher (systemd, or
   `pasteless`) already gives the user, the directory and the process
   environment.
