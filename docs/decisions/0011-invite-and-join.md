@@ -40,7 +40,7 @@ object that follows ADR 0005:
 - The invite does **not** say how to reach the approval UI. The joiner uses
   the transport that its own settings give: `couldyou.sock` (or
   `PASTELESS_SOCKET`) in a sandbox, and `PASTELESS_URL` for pasteless.dev.
-  Each transport finds the approval UI from the `pin` in the `join` message.
+  Each transport finds the approval UI from the `pin` in the `join` frame.
   The relay sends a `join` to all approval UIs on the machine. pasteless.dev
   sends it to the approval UIs of the account that has the keyring with this
   pin (section 2.1 of the design). Version 1 of the code has only the relay.
@@ -90,6 +90,26 @@ A field that is `null` is the empty text. The user version is its decimal
 text, or the empty text. The encoding does not depend on the order of the
 keys in the JSON.
 
+### The `join` frame
+ADR 0007 defines the `join` frame with only the signed envelope. A server that
+routes joins must not open the signed payload. So the frame has one more
+field, `pin`, in clear:
+
+```json
+{"join": {"pin": "sha256:…", "envelope": {…}}}
+```
+
+- `pin` is a copy of the `pin` in the message. It is the pin of the keyring to
+  join.
+- The relay sends the frame to all approval UIs, and does not use `pin`.
+  pasteless.dev uses `pin` to find the account that has this keyring, and
+  sends the frame to the connected approval UIs of that account only.
+- The approval UI does not trust the `pin` of the frame. It checks that it is
+  equal to the `pin` in the signed message, and ignores the frame if not.
+
+This changes the `join` frame of ADR 0007. ADR 0007 stays as it is for the
+other frames. The index of the ADRs shows the change.
+
 ### What the approval UI checks
 The approval UI keeps the invites that it made in memory. A restart loses
 them: the user must make a new invite. For each `join` frame that it gets,
@@ -98,7 +118,8 @@ sends no answer. The sender cannot use it to test secrets.
 
 1. Find the invite with this `invite` id. Check that it is not used and not
    expired.
-2. Check that `kind`, `pin` and `env` are equal to the invite.
+2. Check that `kind`, `pin` and `env` are equal to the invite, and that the
+   `pin` of the frame is equal to the `pin` of the message.
 3. Check the HMAC in constant time.
 4. Verify the signature of the message with `key`.
 5. Check that `key` is not in the keyring already.

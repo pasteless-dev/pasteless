@@ -36,8 +36,11 @@ type DecisionFrame struct {
 	Envelope Envelope `json:"envelope"`
 }
 
-// JoinFrame carries a signed `join` message.
+// JoinFrame carries a signed `join` message. Pin is a copy of the pin in the
+// message, in clear, so that a server can route the frame without opening
+// the message (ADR 0011).
 type JoinFrame struct {
+	Pin      Hash     `json:"pin"`
 	Envelope Envelope `json:"envelope"`
 }
 
@@ -169,6 +172,9 @@ func (f *Frame) Validate() error {
 		}
 		return checkEnvelope(&f.Decision.Envelope)
 	case KindJoin:
+		if !f.Join.Pin.valid() {
+			return errors.New("join: bad pin")
+		}
 		return checkEnvelope(&f.Join.Envelope)
 	case KindPolicy:
 		return f.Policy.validate()

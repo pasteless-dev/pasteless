@@ -333,7 +333,7 @@ func TestOffline(t *testing.T) {
 	req.send(&protocol.Frame{Get: &protocol.GetFrame{Env: "nowhere", Blob: hash("d")}, Ref: u(3)})
 	req.expectError(protocol.ErrOffline)
 	// Join with no approval UI.
-	req.send(&protocol.Frame{Join: &protocol.JoinFrame{Envelope: signedDecision(t)}, Ref: u(4)})
+	req.send(&protocol.Frame{Join: &protocol.JoinFrame{Pin: hash("a"), Envelope: signedDecision(t)}, Ref: u(4)})
 	req.expectError(protocol.ErrOffline)
 	// A decision with no runner.
 	dev := dial(t, p.UI, deviceHello("dev"))
@@ -449,7 +449,7 @@ func TestJoinGoesToAllDevices(t *testing.T) {
 	d2 := dial(t, p.UI, deviceHello("d2"))
 	req := dial(t, p.Couldyou, requesterHello())
 	settle()
-	req.send(&protocol.Frame{Join: &protocol.JoinFrame{Envelope: signedDecision(t)}, Ref: u(1)})
+	req.send(&protocol.Frame{Join: &protocol.JoinFrame{Pin: hash("a"), Envelope: signedDecision(t)}, Ref: u(1)})
 	for _, d := range []*client{d1, d2} {
 		if f := d.recv(); f.Join == nil || f.Conn != nil {
 			t.Fatalf("%+v", f)
