@@ -11,3 +11,4 @@ The rows with status `proposed` are the open questions.
 | [0004](0004-review-expiry.md) | Review expiry: 60 minutes, runner clock only | accepted |
 | [0005](0005-message-schema-details.md) | Message schema details that the design left open | accepted |
 | [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | accepted |
+| [0007](0007-wire-frames.md) | Wire frames and questions | proposed |

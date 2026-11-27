@@ -246,7 +246,7 @@ func TestWriteLine(t *testing.T) {
 func TestHello(t *testing.T) {
 	ok := []Hello{
 		{Protocol: []int{1}, Role: RoleRunner, Env: "prod"},
-		{Protocol: []int{1, 2}, Role: RoleDevice, Keys: []KeyID{kid("d")}, Keyrings: []KeyringRef{ref()}},
+		{Protocol: []int{1, 2}, Role: RoleDevice, Keys: []X25519ID{NewX25519ID(xkey("d").PublicKey())}, Keyrings: []KeyringRef{ref()}},
 		{Protocol: []int{1}, Role: RoleRequester},
 	}
 	for _, x := range ok {
@@ -258,7 +258,7 @@ func TestHello(t *testing.T) {
 		{Role: RoleRunner, Env: "prod"},
 		{Protocol: []int{1}, Role: RoleRunner},
 		{Protocol: []int{1}, Role: RoleDevice, Env: "prod"},
-		{Protocol: []int{1}, Role: RoleRequester, Keys: []KeyID{kid("d")}},
+		{Protocol: []int{1}, Role: RoleRequester, Keys: []X25519ID{NewX25519ID(xkey("d").PublicKey())}},
 		{Protocol: []int{1}, Role: "admin"},
 		{Protocol: []int{0}, Role: RoleRequester},
 	}

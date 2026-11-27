@@ -231,8 +231,11 @@ machines: it forwards messages that it cannot read, make or change.
   - the table of connections: the environment of each runner and the
     keys of each approval UI, from their `hello`;
   - copies of keyrings and policies (below);
-  - which `couldyou` connection sent each request in transit, so that
-    the status goes back to it while the connection is open.
+  - the number of each connection (`conn`, ADR 0007). It adds it when it
+    forwards a request or a question to a runner. The runner copies it
+    into its answer, and the relay uses it to send the answer back to that
+    connection while it is open. Thus it keeps no list of requests in
+    transit.
   It keeps no queue, status, output, review, decision or history: they
   belong to the runner. When it restarts, nothing is lost. The runners
   and the approval UIs connect again and send their keyrings, and a
@@ -528,8 +531,13 @@ recipients:
 
 ### 4.4 On the wire
 
-- One envelope for each line, as JSON. Base64 has no line breaks.
-- At most 64 KiB for each envelope. Larger content goes in `blob`
+- One frame for each line, as JSON. Base64 has no line breaks. A frame
+  is an object with exactly one body key (`hello`, `sealed`, `decision`,
+  `join`, `policy`, `keyrings`, a question, `online` or `error`), and
+  the optional numbers `ref` (chosen by the asker) and `conn` (set by the
+  relay or the server, to send answers back). The fields, the answers,
+  the error codes and which role may send which frame are in ADR 0007.
+- At most 64 KiB for each frame. Larger content goes in `blob`
   messages.
 - Each connection starts with `hello`. Each side gives the protocol
   versions that it knows. The other side chooses one, or sends `error`
@@ -565,7 +573,7 @@ make a command run.
 | `get` | "Send me the blob with this hash." |
 | `keyring` | "Send me the versions of the keyring with this pin, after version N." For an organization, the answer also has the newest policy of each of its environments. |
 | `watch` | "Send me the reviews of this runner." Only an approval UI may ask it: the relay refuses it on `couldyou.sock`, and pasteless.dev refuses it from a requester. |
-| `environments` | "Which environments can I use?" |
+| `environments` | "Which environments can I use?" The answer is `online`: the names of the runners that are connected. |
 | `error` | "I refused your message for this reason." |
 
 ### 4.7 The fields

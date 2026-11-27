@@ -75,7 +75,7 @@ type Hello struct {
 	Protocol []int        `json:"protocol"`
 	Role     Role         `json:"role"`
 	Env      string       `json:"env,omitempty"`  // a runner: its environment
-	Keys     []KeyID      `json:"keys,omitempty"` // a device: its keys
+	Keys     []X25519ID   `json:"keys,omitempty"` // a device: its X25519 keys
 	Keyrings []KeyringRef `json:"keyrings"`       // what the sender knows
 }
 
