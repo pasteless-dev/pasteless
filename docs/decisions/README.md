@@ -15,4 +15,4 @@ The rows with status `proposed` are the open questions.
 | [0008](0008-relay-behavior.md) | Relay behavior | accepted |
 | [0009](0009-policy-message.md) | The policy message | accepted |
 | [0010](0010-key-and-state-storage.md) | Where keys and state are stored | accepted |
-| [0011](0011-invite-and-join.md) | The invite string and the `join` message | proposed |
+| [0011](0011-invite-and-join.md) | The invite string and the `join` message | accepted |

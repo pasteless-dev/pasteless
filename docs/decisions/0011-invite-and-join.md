@@ -1,5 +1,5 @@
 # 0011. The invite string and the `join` message
-Status: proposed
+Status: accepted
 Date: 2026-11-28
 
 ## Context
