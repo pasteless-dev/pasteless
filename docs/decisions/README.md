@@ -14,4 +14,4 @@ The rows with status `proposed` are the open questions.
 | [0007](0007-wire-frames.md) | Wire frames and questions | accepted |
 | [0008](0008-relay-behavior.md) | Relay behavior | accepted |
 | [0009](0009-policy-message.md) | The policy message | accepted |
-| [0010](0010-key-and-state-storage.md) | Where keys and state are stored | proposed |
+| [0010](0010-key-and-state-storage.md) | Where keys and state are stored | accepted |

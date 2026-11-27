@@ -1,5 +1,5 @@
 # 0010. Where keys and state are stored
-Status: proposed
+Status: accepted
 Date: 2026-11-28
 
 ## Context
