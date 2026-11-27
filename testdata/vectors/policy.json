@@ -1,0 +1,1215 @@
+{
+  "comment": "Policies (ADR 0009). `verify` cases: a policy envelope that is checked against the organization chain and the user chains of this file (the org chain is verified first, with the user chains), with the version of the policy when it is accepted. `narrow` cases: the rules that the runner applies when it has the signed rules and a local file. Keys come from the labels in policy_test.go.",
+  "user_chains": {
+    "alice": [
+      {
+        "payloadType": "application/vnd.pasteless.user-keyring.v1+json",
+        "payload": "eyJ2ZXJzaW9uIjoxLCJwcmV2aW91cyI6bnVsbCwiZmlyc3QiOm51bGwsImNoYW5nZXMiOlt7InNldCI6Im5hbWUiLCJuYW1lIjoiYWxpY2UifSx7ImFkZCI6ImRldmljZSIsImtleSI6ImVkMjU1MTk6MjI0YjJmZWViNzRkNmQ2Nzc4NjI1YjMyMGU5ZjRiOGRkZDBmZmU3MWFjOWJiZWExOTA2NWQwZDU3YWZiZGE5OSIsIngyNTUxOSI6IngyNTUxOToxYWZmNzc5OGQ0NGYzY2QwZTk3YjZhNWFhMzMyOTJhMTliYTY3ZGUyYjA4M2Q1NjkwNjkyMDFjMGY0YmVjNzEyIiwibmFtZSI6ImxhcHRvcCJ9XSwic3RhdGUiOiJzaGEyNTY6YjZjYTU3YjVmNzZhYjE3ZWE5NDA2ZjhlY2E5ODNmZDEyNzljNjVlYzQxYWZjZGExNTE0NzY2YTllOTkzNDFiOCJ9",
+        "signatures": [
+          {
+            "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
+            "sig": "fV04BNW96CBtLtB1M0D9/KpLtt1BC/HdzsgUmatlpzFyN/Bgl51Jj/f3e9dF6oNf4Cha+oTjPJno5SJpxa4dBg=="
+          }
+        ]
+      }
+    ],
+    "bob": [
+      {
+        "payloadType": "application/vnd.pasteless.user-keyring.v1+json",
+        "payload": "eyJ2ZXJzaW9uIjoxLCJwcmV2aW91cyI6bnVsbCwiZmlyc3QiOm51bGwsImNoYW5nZXMiOlt7InNldCI6Im5hbWUiLCJuYW1lIjoiYm9iIn0seyJhZGQiOiJkZXZpY2UiLCJrZXkiOiJlZDI1NTE5OmJjYzkzOGFiMzUyMjZjZGZiZGVhZThlODI1MmQzNGU2YzQ2Yjk0MTYwNDRmNTQyOWQ4NzA5YWY1NGQzN2FiODgiLCJ4MjU1MTkiOiJ4MjU1MTk6MzBmYWM1M2ZkZTIxZmUzNzk5MGMwNTRmYjhmYjg5N2VjYmIzMmQ1NTczZGZkYTFlMzZiMGI3MmU3YmM1YTYxMSIsIm5hbWUiOiJsYXB0b3AifV0sInN0YXRlIjoic2hhMjU2OmY4ZjM1ZTY2MjMzZDBlMWE3ZDJlMDczZGRkYmRlNWY5YTE5ZDAyMDBjNzgzYTQ4ZGFmNDg1ZGJmODEzZGQ1NGYifQ==",
+        "signatures": [
+          {
+            "keyid": "ed25519:bcc938ab35226cdfbdeae8e8252d34e6c46b9416044f5429d8709af54d37ab88",
+            "sig": "oaIzwLB7DXA/kuq8dcwe8X8q14YkeEQUU8diT4ByEY/ozeJkSBlNSXNACHEao1ZKnfpuyioIGiJv1IziUBkfBg=="
+          }
+        ]
+      }
+    ]
+  },
+  "org_chain": [
+    {
+      "payloadType": "application/vnd.pasteless.org-keyring.v1+json",
+      "payload": "eyJ2ZXJzaW9uIjoxLCJwcmV2aW91cyI6bnVsbCwiZmlyc3QiOm51bGwsInNpZ25lciI6eyJwaW4iOiJzaGEyNTY6ZjE0ZDE5YzQ5NWQ4MmQ4NDg0OTAzNTIyMTRmNTY1MTUzYjI4MDMzY2E1NDQwNjc1ZDI2MTY1ZGMyMjczMGEyNCIsInZlcnNpb24iOjF9LCJjaGFuZ2VzIjpbeyJzZXQiOiJuYW1lIiwibmFtZSI6ImFjbWUifSx7ImFkZCI6Im1lbWJlciIsInVzZXIiOiJzaGEyNTY6ZjE0ZDE5YzQ5NWQ4MmQ4NDg0OTAzNTIyMTRmNTY1MTUzYjI4MDMzY2E1NDQwNjc1ZDI2MTY1ZGMyMjczMGEyNCIsIm5hbWUiOiJhbGljZSIsInJvbGVzIjpbImFkbWluIl19XSwic3RhdGUiOiJzaGEyNTY6MTU4Y2FhYzc0ZjNkZGM2YjU1N2U5YmQwNjRmZjU5NzIzYjAyM2Y5MGNlMzYyNzE2YmJjOTA5NTNjYjZjMWY0ZiJ9",
+      "signatures": [
+        {
+          "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
+          "sig": "lR7H7xVHAS6KM4OgEank00thS+PHzRE/3Yow3CDX5sCfg56yJ4E4z1fKRBB4MQfSt2WHl5Vq4EflBdElj/YNCQ=="
+        }
+      ]
+    },
+    {
+      "payloadType": "application/vnd.pasteless.org-keyring.v1+json",
+      "payload": "eyJ2ZXJzaW9uIjoyLCJwcmV2aW91cyI6InNoYTI1Njo3MjM1YThhZDk5NjZkNDI5OTAwY2VjNzdjYmY0NTI0NTJiMTY4ZjFhNGVlZDNmMmMyYWJkZGQ0ODI3ZjIwYjgxIiwiZmlyc3QiOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInNpZ25lciI6eyJwaW4iOiJzaGEyNTY6ZjE0ZDE5YzQ5NWQ4MmQ4NDg0OTAzNTIyMTRmNTY1MTUzYjI4MDMzY2E1NDQwNjc1ZDI2MTY1ZGMyMjczMGEyNCIsInZlcnNpb24iOjF9LCJjaGFuZ2VzIjpbeyJhZGQiOiJtZW1iZXIiLCJ1c2VyIjoic2hhMjU2OjAxNWJjNWZiODNmN2U2NjVjNzFlYjkyMWVkNzdjNzNkNDQyY2NjNzc0OTQ0NjliZjUwZGRkZDgwMjU3ZGY1YzQiLCJuYW1lIjoiYm9iIiwicm9sZXMiOlsic3JlIl19XSwic3RhdGUiOiJzaGEyNTY6ZDk3YjJkZTg2Yzk0Zjg2MGY2OGI4MjQ1MGRkOWUwODFhOTRlZjdlZjczMTY1OGY0ODQ0YmUzMzljYzBkMDcyOCJ9",
+      "signatures": [
+        {
+          "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
+          "sig": "UNKxIwwvSy5GO+i5oiGqGHxcSFxqTh5/WGpAvBlUxKh6cU4C/04QJ5DbeQS+pm+o7HQGiJOH4kDtVwz9+vydBQ=="
+        }
+      ]
+    }
+  ],
+  "verify": [
+    {
+      "name": "a policy signed by an admin",
+      "envelope": {
+        "payloadType": "application/vnd.pasteless.policy.v1+json",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6Nywic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "signatures": [
+          {
+            "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
+            "sig": "kY55ihZL1mX1yk7bo+UE3K4LF0lTetdYrr9HbuvgDhCF3N0/fRZOQcdUGvpXZpHpjZ8J8HXTy2l728NWYJYLDw=="
+          }
+        ]
+      },
+      "expect": "ok",
+      "version": 7
+    },
+    {
+      "name": "the default policy for personal use",
+      "envelope": {
+        "payloadType": "application/vnd.pasteless.policy.v1+json",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJhZG1pbiJdLCJtb2RlcyI6WyJpcnJldmVyc2libGUiLCJyZWFkIiwid3JpdGUiXX1dLCJhcHByb3ZlIjp7InJlYWQiOnsicm9sZXMiOlsiYWRtaW4iXSwiY291bnQiOjF9LCJ3cml0ZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6MX19LCJhbHdheXNfYXNrIjpbXSwiaGlzdG9yeSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJydW5uZXJzIjpbIioiXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiKiJdfX0=",
+        "signatures": [
+          {
+            "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
+            "sig": "SiaafbAvU76LhKppawBL5+ujI0Kq5QCcWDjrSNbYvw8tqd+VHYCbjO+7C7GheZqp2d3kj3+2YbvBWQqOdhCVCQ=="
+          }
+        ]
+      },
+      "expect": "ok",
+      "version": 1
+    },
+    {
+      "name": "signed by a member who is not an admin",
+      "envelope": {
+        "payloadType": "application/vnd.pasteless.policy.v1+json",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjowMTViYzVmYjgzZjdlNjY1YzcxZWI5MjFlZDc3YzczZDQ0MmNjYzc3NDk0NDY5YmY1MGRkZGQ4MDI1N2RmNWM0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "signatures": [
+          {
+            "keyid": "ed25519:bcc938ab35226cdfbdeae8e8252d34e6c46b9416044f5429d8709af54d37ab88",
+            "sig": "gYOtb2GVwv14NAu6X8f2ZxE4PWKGMRzxTJohnhOu+KCj0YVXtdzFrgr84TkSlpPubCHIKUIACxUu3lLUMaR1BQ=="
+          }
+        ]
+      },
+      "expect": "refused"
+    },
+    {
+      "name": "signed by a key that is not a device",
+      "envelope": {
+        "payloadType": "application/vnd.pasteless.policy.v1+json",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "signatures": [
+          {
+            "keyid": "ed25519:38b8f0beff107b67d568a46b68c6e56cd44b08adc2c34de3092772f691fdc704",
+            "sig": "u+LX+NcLXapvuKt198mtFQDVwC8943cLURsmg66TTbzxsv3pZpSmxpIAT/ICEFns4/MQNp2ei6eATBtv3A++CQ=="
+          }
+        ]
+      },
+      "expect": "refused"
+    },
+    {
+      "name": "signed with the key of another user",
+      "envelope": {
+        "payloadType": "application/vnd.pasteless.policy.v1+json",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "signatures": [
+          {
+            "keyid": "ed25519:bcc938ab35226cdfbdeae8e8252d34e6c46b9416044f5429d8709af54d37ab88",
+            "sig": "bfhb/e0XmHwUnkBfj+YrT8YshYXaOGRpWx3Ey2SeVNA7UKJgj7YQ7ERMBD4gpasHLVWnUkVyN21Ufb6XwHBhAQ=="
+          }
+        ]
+      },
+      "expect": "refused"
+    },
+    {
+      "name": "names a newer organization version than the chain has",
+      "envelope": {
+        "payloadType": "application/vnd.pasteless.policy.v1+json",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjN9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "signatures": [
+          {
+            "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
+            "sig": "3iBqP86ex6C9RLmGjaost01HnSTKURY02m92xL0g0fRoHKsgYC8NllMRbfpFzfkbt56AaM1pDVmpvuD30MLyCg=="
+          }
+        ]
+      },
+      "expect": "refused"
+    },
+    {
+      "name": "count 0, correctly signed",
+      "envelope": {
+        "payloadType": "application/vnd.pasteless.policy.v1+json",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MH0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "signatures": [
+          {
+            "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
+            "sig": "UMUInK+wvZpi+zQiNssl2MiYtVLHiAp/10oZ/JLhR42mpjMVpopA2kp5v/VaLaJqp2wS2BM5XkPBEGXn2e0aAQ=="
+          }
+        ]
+      },
+      "expect": "refused"
+    },
+    {
+      "name": "always_ask not sorted, correctly signed",
+      "envelope": {
+        "payloadType": "application/vnd.pasteless.policy.v1+json",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbImIiLCJhIl0sImhpc3RvcnkiOnsicm9sZXMiOlsic3JlIl0sInJ1bm5lcnMiOlsic3RhZ2luZyJdfSwiYWR2aXNvciI6eyJzZXJ2aWNlcyI6WyJleGFtcGxlLW1vZGVsLXNlcnZpY2UiXX19",
+        "signatures": [
+          {
+            "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
+            "sig": "epRVL0FRoEKuz7kV0aQNQnLzlaLVId5NqrIxaZaoYB7bEVUpJg61oBVLMijfv46JnRmX+B6D3GAWqJoFlJywCA=="
+          }
+        ]
+      },
+      "expect": "refused"
+    }
+  ],
+  "narrow": [
+    {
+      "name": "a local file that is the same",
+      "signed": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "local": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "expected": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a local file that allows only read",
+      "signed": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "local": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "expected": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a local file with higher counts and other roles",
+      "signed": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "local": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "admin",
+              "sre"
+            ],
+            "count": 2
+          },
+          "write": {
+            "roles": [
+              "dev"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 1
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "expected": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 2
+          },
+          "write": {
+            "roles": [],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      }
+    },
+    {
+      "name": "always_ask is the union",
+      "signed": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "local": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "kubectl delete"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "expected": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "kubectl delete",
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      }
+    },
+    {
+      "name": "history and advisor with * in the local file",
+      "signed": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "local": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "*"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "*"
+          ]
+        }
+      },
+      "expected": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      }
+    },
+    {
+      "name": "history and advisor with * in the signed rules",
+      "signed": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "*"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "*"
+          ]
+        }
+      },
+      "local": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "a",
+            "b"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "m"
+          ]
+        }
+      },
+      "expected": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "a",
+            "b"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "m"
+          ]
+        }
+      }
+    },
+    {
+      "name": "no advisor in the local file",
+      "signed": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "local": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": []
+        }
+      },
+      "expected": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": []
+        }
+      }
+    }
+  ]
+}

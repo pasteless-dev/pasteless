@@ -85,9 +85,9 @@ func checkName(what, s string, required bool) error {
 	return nil
 }
 
-// checkRoles requires 1 to MaxRoles roles, each of [a-z0-9_-], sorted and
+// CheckRoles requires 1 to MaxRoles roles, each of [a-z0-9_-], sorted and
 // with no duplicate, so that one set of roles has one spelling.
-func checkRoles(roles []string) error {
+func CheckRoles(roles []string) error {
 	if len(roles) == 0 || len(roles) > MaxRoles {
 		return errors.New("keyring: bad number of roles")
 	}

@@ -44,6 +44,9 @@ const (
 	ModeIrreversible Mode = "irreversible"
 )
 
+// Valid reports whether m is a mode of design 6.3.
+func (m Mode) Valid() bool { return m.valid() }
+
 func (m Mode) valid() bool { return m == ModeRead || m == ModeWrite || m == ModeIrreversible }
 
 // KeyringRef names a keyring by its pin and the latest version that the

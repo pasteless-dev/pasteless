@@ -214,7 +214,7 @@ func (c *OrgChange) validate() error {
 		}
 	}
 	if len(c.Roles) > 0 {
-		if err := checkRoles(c.Roles); err != nil {
+		if err := CheckRoles(c.Roles); err != nil {
 			return err
 		}
 	}
