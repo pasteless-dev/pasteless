@@ -1,98 +1,141 @@
 # 0007. Wire frames and questions
-Status: proposed
+Status: accepted
 Date: 2026-11-27
 
 ## Context
-Design 4.4 says "one envelope for each line", and 4.6 lists the questions
-(`hello`, `wait`, `get`, `keyring`, `watch`, `environments`, `error`). It
-does not say how a reader tells a sealed envelope from a signed one or a
-question, what a question carries, how an answer finds its asker, or what
-a relay needs in clear to route a `decision` or a keyring. The relay and
-pasteless.dev read the same lines, so these details are protocol.
+Section 4.4 of the design says "one envelope for each line". Section 4.6
+lists the questions. The design does not give these details:
+
+- How a reader knows if a line is a sealed envelope, a signed envelope or a
+  question.
+- What fields a question has.
+- How an answer finds the connection of its asker.
+- Which fields the relay must read to route a `decision` or a keyring.
+
+The relay and pasteless.dev read the same lines. Thus these details are part
+of the protocol.
 
 ## Decision
-**A line is a frame:** a JSON object (ADR 0005 rules) with exactly one
-body key, and the optional keys `ref` and `conn`. The body key says what it
-is, so that nobody guesses from the other fields.
+
+### The frame
+A line is a frame. A frame is a JSON object that follows the rules of ADR
+0005. It has exactly one body key. It can also have the keys `ref` and
+`conn`. The body key tells the reader what the frame is. The reader never
+guesses from the other fields.
 
 | Body key | Carries | Sent by |
 |---|---|---|
-| `hello` | `protocol`, `role`, `env`, `keys`, `keyrings` (ADR 0005) | everyone, first |
-| `sealed` | a sealed envelope (ADR 0002): request, review, status, blob, record | requester: request. Runner: review, status, blob, record |
-| `decision` | `env` and the signed decision envelope | device |
-| `join` | the signed `join` envelope | requester, device |
-| `policy` | `env`, `org` (pin), `version` and the signed policy envelope | device, runner |
-| `keyrings` | `pin`, `from` (version of the first entry), `versions` (signed envelopes in order), `policies`, `more` | device, runner; and the answer to `keyring` |
-| `wait` | `env`, `id`, `seconds` (1 to 3600) | requester, device |
-| `get` | `env`, `blob` (hash) | requester, device |
-| `keyring` | `pin`, `after` (a version, 0 for all) | requester, runner, device |
-| `watch` | `env` | device |
-| `environments` | nothing (`{}`) | requester, device |
-| `online` | `envs`: the names of the runners that the relay or server knows to be connected | the answer to `environments` |
-| `error` | `code`, `text` | everyone |
+| `hello` | `protocol`, `role`, `env`, `keys`, `keyrings` (ADR 0005) | Each role, as the first frame |
+| `sealed` | A sealed envelope (ADR 0002): request, review, status, blob or record | Requester: request. Runner: review, status, blob, record |
+| `decision` | `env` and the signed decision envelope | Device |
+| `join` | The signed `join` envelope | Requester, device |
+| `policy` | `env`, `org` (a pin), `version` and the signed policy envelope | Device, runner |
+| `keyrings` | `pin`, `from`, `versions`, `policies`, `more` | Device, runner. Also the answer to `keyring` |
+| `wait` | `env`, `id`, `seconds` (1 to 3600) | Requester, device |
+| `get` | `env`, `blob` (a hash) | Requester, device |
+| `keyring` | `pin`, `after` (a version number, 0 for all) | Requester, runner, device |
+| `watch` | `env` | Device |
+| `environments` | Nothing (`{}`) | Requester, device |
+| `online` | `envs`: the names of the runners that are connected | The relay or the server, as the answer to `environments` |
+| `error` | `code`, `text` | Each role |
 
-**Role limits.** The relay (and pasteless.dev) refuse a frame that the role
-of the connection may not send, with `error` code `forbidden`. A requester
-may send only `hello`, `sealed` of type `request`, `join`, `wait`, `get`,
-`keyring` and `environments`: this is the whole of what a sandbox can do
-(design 2.4). A runner sends `hello`, `sealed` (review, status, blob,
-record), `keyrings`, `policy`, `keyring` and `error`. A device sends
-`hello`, `decision`, `join`, `keyrings`, `policy`, `wait`, `get`, `keyring`,
-`watch`, `environments`. No role sends `online`: it comes from the relay.
+In `keyrings`, `versions` is a list of signed envelopes in order. `from` is
+the version number of the first envelope. `policies` is a list of policy
+entries. `more` is `true` when more frames of the same answer follow.
 
-**Correlation.** An asker puts a number `ref` in a question (`wait`, `get`,
-`keyring`, `watch`, `environments`) and in a `sealed` request. The relay
-adds `conn`, a number that names the connection of the asker, when it
-forwards the frame to a runner. The runner copies `ref` and `conn` into
-each frame that answers. The relay sends a frame with a `conn` to that
-connection, and removes `conn`. A frame whose connection is gone is dropped.
-Thus the relay keeps no memory of requests in transit (this replaces the
-sentence in design 2.4 about remembering the connection of each request).
-A `conn` that a client sends is ignored.
+### Limits for each role
+The relay and pasteless.dev refuse a frame that the role of the connection
+must not send. They answer with `error` and the code `forbidden`.
 
-**What the relay needs in clear.** `sealed` has `type`, `env` and `to`.
-`decision` has `env` so that it reaches the runner. `keyrings` has `pin` and
-`from`, so that the relay can keep chains without reading them. `policy`
-has `env`, `org` and `version`, so that it keeps the newest one. A reader
-does not trust these fields: it reads them again in the signed message.
+- A **requester** can send only these frames: `hello`, `sealed` of type
+  `request`, `join`, `wait`, `get`, `keyring` and `environments`. This is
+  all that a sandbox can do (section 2.4 of the design).
+- A **runner** can send `hello`, `sealed` (review, status, blob, record),
+  `keyrings`, `policy`, `keyring` and `error`.
+- A **device** can send `hello`, `decision`, `join`, `keyrings`, `policy`,
+  `wait`, `get`, `keyring`, `watch` and `environments`.
+- No role sends `online`. It comes from the relay or the server.
+- The role in `hello` must be the role of the socket.
 
-**Answers.**
-- `wait` is answered by the `sealed` status of that request. If there is
-  none after `seconds`, by `error` with code `pending`.
-- `get` by the `sealed` blob, or `error` `unknown-blob`.
-- `keyring` by `keyrings` frames (`more` is true on all but the last). The
-  last one also has the newest policy of each environment of an
-  organization, in `policies`. A pin that nobody knows: `error`
-  `unknown-keyring`.
-- `watch` by the `sealed` reviews that wait at the head of a queue, with the
-  `ref` of the question, now and, for as long as the connection is open,
-  when they change.
-- `environments` by `online`.
+### Correlation
+The asker puts a number `ref` in a question and in a `sealed` request. A
+question is `wait`, `get`, `keyring`, `watch` or `environments`.
 
-**Error codes:** `bad-frame`, `forbidden`, `too-large`, `unsupported-version`,
-`offline` (the runner of this `env` is not connected: this is what
-`couldyou` shows as `rejected (environment offline)`), `pending`,
-`unknown-blob`, `unknown-keyring`, `name-taken` (a second runner with the
-same name, design 2.1).
+1. The relay adds the number `conn` when it sends a frame to a runner. `conn`
+   names the connection of the asker.
+2. The runner copies `ref` and `conn` into each frame that answers.
+3. The relay sends a frame that has `conn` to that connection. It removes
+   `conn` first.
+4. The relay drops a frame if the connection is closed.
 
-**`hello` keys.** A device lists its X25519 keys (not Ed25519 keys), because
-a relay routes a sealed review to the devices whose key is in `to`.
+The relay ignores a `conn` that a client sends. Only the relay sets `conn`.
+
+With this procedure, the relay keeps no list of requests in transit. This
+replaces the sentence in section 2.4 of the design about the connection of
+each request.
+
+### What the relay reads
+The relay reads only these fields in clear:
+
+- `sealed`: `type`, `env` and `to`.
+- `decision`: `env`. The decision then reaches the runner.
+- `keyrings`: `pin` and `from`. The relay then keeps chains without reading
+  them.
+- `policy`: `env`, `org` and `version`. The relay then keeps the newest
+  policy.
+
+A reader does not trust these fields. It reads the same data again in the
+signed message.
+
+### Answers
+- `wait`: the answer is the `sealed` status of the request. If there is no
+  status after `seconds`, the answer is `error` with the code `pending`.
+- `get`: the answer is the `sealed` blob. If there is no such blob, the
+  answer is `error` with the code `unknown-blob`.
+- `keyring`: the answer is one or more `keyrings` frames. `more` is `true`
+  in all frames but the last. The last frame also has the newest policy of
+  each environment of an organization in `policies`. If nobody knows the pin,
+  the answer is `error` with the code `unknown-keyring`.
+- `watch`: the answer is the `sealed` reviews that wait at the head of a
+  queue. They have the `ref` of the question. The runner sends them now.
+  While the connection is open, it sends them again when they change.
+- `environments`: the answer is `online`.
+
+### Error codes
+| Code | Meaning |
+|---|---|
+| `bad-frame` | The line is not a valid frame. |
+| `forbidden` | The role must not send this frame. |
+| `too-large` | The line is larger than 64 KiB. |
+| `unsupported-version` | No protocol version is common to both sides. |
+| `offline` | The runner of this `env` is not connected. `couldyou` shows `rejected (environment offline)`. |
+| `pending` | There is no status yet. |
+| `unknown-blob` | There is no blob with this hash. |
+| `unknown-keyring` | Nobody knows this pin. |
+| `name-taken` | A runner with the same name is connected (section 2.1 of the design). |
+
+### Keys in `hello`
+A device lists its X25519 keys. It does not list its Ed25519 keys. The relay
+sends a sealed review to the devices whose key is in `to`, and `to` has
+X25519 keys.
 
 ## Consequences
-- One strict reader for every link. A line that is not a frame, or has two
-  bodies, is refused at once.
-- The relay and pasteless.dev stay simple: they route on `env`, `to`,
-  `conn` and the role, and they never open a signed or sealed message.
-- A runner must copy `ref` and `conn`. A runner that does not gets no
-  answers to its askers; nothing worse.
-- Changes to `design.md` 2.4, 4.4 and 4.6 follow from this ADR.
+- Each link has one strict reader. A line that is not a frame is refused. A
+  line with two bodies is refused.
+- The relay and pasteless.dev stay simple. They route on `env`, `to`, `conn`
+  and the role. They never open a signed message or a sealed message.
+- A runner must copy `ref` and `conn`. If it does not, its askers get no
+  answer. Nothing worse happens.
+- The design must change in sections 2.4, 4.4 and 4.6. These changes are
+  done.
 
 ## Open questions
-- Whether `watch` should be a question at all, or whether a device should
-  get the head reviews when it says `hello`.
-- Whether a `keyrings` upload should be allowed from a requester (a
-  sandbox would then need no help to give the relay its user keyring).
-- Whether `conn` numbers can be guessed to confuse other connections: a
-  client cannot send `conn` (it is ignored), so only the relay sets it.
+- Is `watch` necessary? A device could get the reviews at the head of the
+  queues when it sends `hello`.
+- Can a requester upload its own user keyring? Then a sandbox does not need
+  help to give the keyring to the relay.
+- Can a client guess a `conn` number to confuse other connections? A client
+  cannot set `conn`, because the relay ignores it. Only the relay sets it.
+  Check that the relay does this in every path.
 
-Docs updated: `design.md` 2.4, 4.4, 4.6.
+Docs updated: `docs/design.md` sections 2.4, 4.4 and 4.6.
