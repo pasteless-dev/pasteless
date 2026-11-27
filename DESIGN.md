@@ -1,0 +1,1698 @@
+# Pasteless design
+
+Status: design for version 1. Nothing here is built yet.
+
+Pasteless lets AI agents run commands in environments that they cannot
+access directly. A person approves each command, or a rule that the
+person set approves it. Every decision is recorded.
+
+"Pasteless" with a capital P is the system. "pasteless" with a small p
+is the binary.
+
+## Contents
+
+1. [Terms](#1-terms)
+2. [Overview](#2-overview)
+3. [Threat model](#3-threat-model)
+4. [Protocol](#4-protocol)
+5. [Keys and keyrings](#5-keys-and-keyrings)
+6. [The review](#6-the-review)
+7. [Open questions](#7-open-questions)
+8. [Alternatives considered](#8-alternatives-considered)
+
+## 1. Terms
+
+Each term has one meaning in this document. The document does not use
+synonyms for these terms.
+
+| Term | Meaning |
+|---|---|
+| **User** | A person who uses Pasteless. |
+| **Organization** | A group of users that owns environments. Each user also has a personal organization, where the user is the only member and the only admin. |
+| **Member** | A user in an organization, with roles. |
+| **Admin** | A member who may change the organization keyring and the policies of the organization. |
+| **Environment** | A named runner as it is launched: its unix user, its working directory, its process environment (for example the credentials in its variables), and its options (secret files, advisor). The launcher (systemd, or `pasteless` itself) is the configuration. An environment belongs to one organization. Examples of names: `chmd@laptop:code/b`, `prod`. |
+| **Runner** | The pasteless process that runs commands in one environment. One environment has exactly one runner. A runner belongs to the organization of its environment. |
+| **Queue** | The list of requests of one user in one environment, in arrival order. A runner has one queue for each user who sends it requests. |
+| **Approval UI** | The pasteless process that shows queues to a user and sends decisions. It is always a different process from the runner. |
+| **Device** | One approval UI of one user on one machine. A device belongs to one user, and has a device key. |
+| **Requester** | The agent side that sends requests: `couldyou` in a sandbox. A requester belongs to one user and acts for that user. It has a requester key. |
+| **User keyring** | The signed list of the devices and requesters of one user. |
+| **Organization keyring** | The signed list of the members, admins and runners of one organization. |
+| **Policy** | The signed rules of one environment: roles, modes, approvals. |
+| **Request** | A message from a requester: "run this command, in this environment, with this mode". |
+| **Mode** | What a request declares that the command does: `read` (the default), `write` or `irreversible`. A declaration can only make the outcome stricter: a wrong declaration gets the request denied. |
+| **Approval UI mode** | The setting of an approval UI for one environment that says what it may auto-accept: `read` or `write` (section 6.11). |
+| **Fact** | A statement about a request that the runner computes with code. A fact never comes from a model, and never comes from text of the agent. |
+| **Advisor** | The program that the runner starts to get a recommendation for a request. Usually it calls a model service. |
+| **Verdict** | The recommendation of the advisor: accept or reject, strong or weak. |
+| **Review** | The message from the runner to the devices: the request, the facts, the diff, the verdict, the history. |
+| **Decision** | The message from a device: "approve" or "decline". |
+| **Status** | The message from the runner to the requester: what happened to the request, and the output. |
+| **History record** | A signed record that a runner writes for each request that it settles. |
+| **Pin** | The hash of version 1 of a keyring. It identifies the keyring. |
+| **pasteless.dev** | The optional server that forwards messages between machines that cannot reach each other. |
+
+## 2. Overview
+
+### 2.1 The components
+
+- **pasteless**, open source. It contains two programs:
+  - the **runner** (`pasteless serve`). It listens on a socket. It
+    reviews the request at the head of each queue, and runs the
+    approved requests in its environment. It never has a terminal.
+  - the **approval UI** (`pasteless`). It shows the queues and sends
+    decisions. It holds the device key.
+- **couldyou**, open source. The client of the agent. Agents use it as
+  they use `ssh`: `couldyou COMMAND`.
+- **pasteless.dev**, optional. It does these things:
+  - It forwards messages between machines that cannot reach each
+    other.
+  - It has accounts. `pasteless login` opens a browser, and the user
+    signs in with email, GitHub or the SSO of their organization. Then
+    pasteless.dev links the device key to the account. It uses this
+    link to route messages and to accept connections.
+  - It keeps copies of the keyrings, to route messages and to verify
+    the signatures of connections.
+  - For organizations: SSO decides who may sign in to the account of
+    the organization. A change from SCIM becomes a proposal that an
+    admin signs on a device. For a departure, pasteless.dev blocks the
+    keys at once, and an admin signs the removal (section 5.12).
+  - Later: MCP with OAuth for agents in a web chat, and notifications.
+
+  None of these give authority. OAuth and SSO only decide who may
+  connect to pasteless.dev. A runner never sees an OAuth token or an
+  SSO assertion. It verifies only signatures of keys in the keyrings.
+  How pasteless.dev does sign-in, SSO and SCIM is internal to
+  pasteless.dev, and is not part of this design.
+
+A first start on one machine uses one command, in the working
+directory:
+
+```
+pasteless
+```
+
+The approval UI finds the local runners with no configuration. Each
+runner makes its socket in `$XDG_RUNTIME_DIR/pasteless/`. The file
+name comes from the environment name, with the characters that a file
+name cannot contain (`/`) replaced. The approval UI reads this
+directory. It finds remote runners in the
+organization keyrings, through pasteless.dev.
+
+When `pasteless` starts:
+
+1. **If one or more local runners run,** it connects to them and starts
+   no runner. It shows which runners, for example
+   `connected to the runner in ~/code/a`.
+2. **If no local runner runs,** it shows:
+   `No runner detected, starting one in ~/code/b. Use pasteless
+   --no-serve (or no-serve: true in the config) to prevent that
+   behavior.` Then it starts a runner as a child process.
+3. **With `--no-serve`,** or `no-serve: true` in
+   `~/.config/pasteless/config`, it starts no runner. If no local
+   runner runs, it shows `no local runner`.
+
+The runner that `pasteless` starts:
+
+- is the environment with the default name of the current directory,
+  made from the user, the host and the directory, for example
+  `chmd@laptop:code/b`. The first start with a name makes the
+  environment and its runner key. Later starts with the same name use
+  the same environment and the same key;
+- is `pasteless serve`, in its own process. It gets the process
+  environment of the user who started `pasteless`, without the
+  variables of pasteless itself, and no open files from the approval
+  UI. It never has the device key;
+- stops when the approval UI that started it stops. Requests that wait
+  then get `ignored ID (runner stopped)`. Another approval UI that
+  connects to it does not stop it.
+
+If a runner of another directory runs, `pasteless` starts no runner
+(rule 1). The agent of the current directory then gets
+`pasteless is not running`. The message of rule 1 shows the directory
+of each runner, so that the user sees this case.
+
+`pasteless serve [NAME]` starts a runner that does not depend on an
+approval UI.
+
+- **The name.** Without `NAME`, the name is the default name of the
+  current directory. The runner keeps its state (runner key, queues,
+  diff bases) for each name.
+- **One runner for each name on a machine.** The runner locks the state
+  of its name. A second `pasteless serve bar` for the same unix user on
+  the same machine does not start, and says: "`bar` is already running
+  (pid 1234)". In an organization, the keyring keeps names unique
+  (section 5.8).
+- **The launcher is the configuration.** Pasteless has no file format
+  for environments. The runner takes the unix user, the working
+  directory and the process environment from its launcher. The other
+  options (more secret files, the advisor command) are flags of
+  `pasteless serve`. On a server, a systemd unit is usual:
+
+  ```ini
+  [Service]
+  User=deploy
+  WorkingDirectory=/srv/app
+  Environment=KUBECONFIG=/etc/pasteless/prod-readonly.kubeconfig
+  ExecStart=/usr/bin/pasteless serve prod
+  ```
+
+- **The working directory** is the current directory of the launcher.
+  On a server, `WorkingDirectory=` sets it.
+- **An environment can move.** The admin of the runner can start a name
+  in another directory, or as another user. The runner writes the new
+  location in its log. The diff bases are kept for each directory, so
+  the first review in a new directory has no diff.
+- **Each review shows where the command runs:** the host, the unix user
+  and the working directory, as facts (section 6.6).
+
+### 2.2 Local first
+
+Everything works on one machine without the network and without
+pasteless.dev. pasteless.dev only adds the link between machines.
+
+### 2.3 The path of a request
+
+```
+ sandbox                 the machine of the runner             the machine of the user
+┌──────────────┐        ┌──────────────────────────┐          ┌──────────────────┐
+│ agent        │        │ runner (one environment) │          │ approval UI      │
+│  │           │        │                          │          │ (device key)     │
+│  ▼           │ socket │  1 verify, queue         │  socket  │                  │
+│ couldyou ────┼───────▶│  2 facts, diff, advisor  ├─────────▶│ 3 show, decide   │
+│  (requester  │◀───────┤  4 verify decision, run  │◀─────────┤   (or auto-      │
+│   key)       │        │  5 status, history       │          │    accept)       │
+└──────────────┘        └──────────────────────────┘          └──────────────────┘
+        │                        ▲                                     ▲
+        │ HTTPS                  │ WebSocket                           │ WebSocket
+        └──────────────────▶ pasteless.dev (forwards encrypted messages only)
+```
+
+On one machine, all links are the socket of the runner. Between
+machines, the same messages go through pasteless.dev.
+
+1. The requester signs the request, encrypts it for the runner, and
+   sends it.
+2. The runner verifies the signature and puts the request in its
+   queue of its user. When the request is at the head of that queue,
+   the runner
+   computes the facts and the diff, and starts the advisor.
+3. The runner signs the review and encrypts it for the devices. A
+   device shows it. The user approves or declines, or the approval UI
+   follows the verdict (auto-accept).
+4. The runner verifies the decision and runs the command.
+5. The runner signs the status, encrypts it for the requester, and
+   writes a history record.
+
+## 3. Threat model
+
+### 3.1 What Pasteless protects
+
+In order of importance:
+
+1. **Access to the run interface.** Only the requesters of members can
+   send requests, and only within the roles of their user. No third
+   party, and not pasteless.dev, can put a request in front of an
+   approver. A request without a valid signature is refused before any
+   review.
+2. **The integrity of decisions.** A command runs only with valid
+   signed decisions, from devices of members whose roles allow it.
+3. **The confidentiality of inputs and outputs.** The command, the
+   mode, the names of the secret files, the label, the diff, the
+   facts, the verdict and the output are encrypted end to end.
+   pasteless.dev sees only metadata (section 4.10).
+4. **The credentials and the hosts behind each runner.**
+
+### 3.2 Actors
+
+| Actor | Examples | What it can do |
+|---|---|---|
+| **The agent** | A model mistake. A prompt injection in a web page, an issue or a dependency. A compromised agent provider. | It can send any request with its requester key. It can read its requester key. It can write in the directories that its sandbox mounts. It can send many requests to learn from the results. |
+| **A third party who acts as the agent or as the user** | A process that reaches the socket. A stolen connection credential. | It can send messages to a runner or to pasteless.dev. |
+| **pasteless.dev, compromised** | A breach of its servers. A compromise of its operator. | It can delay, drop or replay any message between machines. It can give a wrong keyring version. It can try to give a wrong key. It sees metadata. |
+| **A stolen device** | A lost laptop with an unlocked approval UI. | It can sign decisions and changes to the user keyring of its user, until pasteless.dev blocks its key or a signed removal reaches the runners. |
+| **A modified approval UI** | A user who changes the code of their own approval UI. | It can sign any decision with its device key. It can say anything about how it decided. |
+| **An admin of an organization** | A member with the admin role. | It can add and remove members, roles, runners and policies of its organization. It cannot sign a decision for another member. It cannot add a key to the user keyring of a member. |
+| **An automation admin, compromised** | The identity system or HR system of a large organization, with a device key and the `admin` role, so that it signs role changes without a person. | All that an admin can do, at machine speed: give a role to a member, add a member whose user keyring the attacker controls, change a policy. |
+| **A person with a shell on the host of a runner** | The administrator of a server. | Everything that the shell gives. Pasteless adds nothing and removes nothing. |
+
+### 3.3 What Pasteless prevents
+
+1. **pasteless.dev cannot run a command.** A runner runs a command only
+   with a decision signed by a device of a member whose roles allow
+   it. pasteless.dev has no device key.
+2. **pasteless.dev cannot make or change a request.** Every request is
+   signed by a requester key in the user keyring of a member.
+3. **pasteless.dev cannot approve.** No approval UI comes from
+   pasteless.dev. There is no web UI.
+4. **pasteless.dev cannot read content.** Requests, reviews, statuses,
+   outputs and history records are encrypted end to end. pasteless.dev
+   sees only the metadata in section 4.10.
+5. **pasteless.dev cannot add a key.** A key enters a user keyring only
+   in a version signed by a device of that user. A runner or a member
+   enters an organization keyring only in a version signed by an
+   admin. An invite uses a one-time secret that pasteless.dev never
+   sees (section 5.8).
+6. **A decision is for one review only.** It names the hash of the
+   review. The review names the environment, the command, the mode and
+   the snapshot. A runner refuses a decision for another review.
+   If a command ran in the environment after the review, the runner
+   makes a new review, and the old decisions are not valid
+   (section 6.2).
+7. **A replayed request does not run twice.** A runner keeps the hash of
+   each request that it received, and refuses a hash that it knows.
+8. **The agent cannot read reviews.** Reviews are encrypted for the
+   devices, also on the local socket. Thus the agent cannot test
+   variations of a command against the advisor.
+9. **A command cannot read the keys of Pasteless.** The runner runs every
+   command in a bwrap sandbox. The sandbox hides the state directory of
+   the runner and the directory of the approval UI.
+10. **A third party cannot act as the agent.** Without the requester
+    key, its requests are refused.
+11. **An admin cannot act as a member.** An admin cannot add a device
+    or a requester to the user keyring of a member. An admin can only
+    narrow what a member can do.
+
+### 3.4 What Pasteless does not prevent
+
+1. **The agent with its own key.** A signature proves who asks. It does
+   not prove that the request is safe. The review and the approval are
+   for this case.
+2. **A stolen requester key.** A person who copies a requester key out
+   of a sandbox can send requests as that agent. This stops when the
+   user removes the key, or at most 7 days after the key joined. Each
+   of these requests still needs an approval. The review shows the
+   requester and its user.
+3. **Which agent holds a requester key.** A requester key is a file in
+   a sandbox. A user can copy it to another sandbox, or let another
+   agent use it. Pasteless cannot prove which agent, or which agent
+   provider, sends a request. An organization cannot use Pasteless to
+   forbid agents that it does not supply.
+4. **The user who does not read.** Pasteless cannot ensure that a user
+   reads what they approve. It shows facts first, to help.
+5. **Auto-accept.** When a user turns on auto-accept, their approval UI
+   approves strong accepts that are eligible. An advisor can be wrong.
+   A modified approval UI can approve anything. A runner can require
+   more than one approver (section 6.10), but it cannot know if a user
+   read the review.
+6. **Oracle attacks on secrets.** A command can read a secret file
+   that the request names. The runner withholds outputs
+   that contain a value of that file. A command can still disclose a
+   length, a count, or one character for each request. Only the
+   advisor, with the history, can see this pattern.
+7. **Remote writes in `read` mode.** Without read-only credentials, the
+   runner cannot enforce `read` on a remote system. The verb rules and
+   the advisor deny a request whose declaration is wrong (section
+   6.3). A remote write that both miss runs.
+8. **Changes to files during a run.** The runner checks the directory
+   just before the run. The agent can still change files during the
+   run, if its sandbox can write there.
+9. **Ignored files and links.** The diff does not show files that git
+   ignores, and it shows a symbolic link as one line. A command can run
+   an ignored script, or follow a link out of the directory.
+10. **Plant now, run later, without a diff.** In a directory that is not
+   a git repository, there is no diff. The agent can put a line in a
+   script, and a later command runs it. Only the history helps the
+   advisor here.
+11. **A removal that pasteless.dev holds.** pasteless.dev can hold the
+    removal of a stolen device. The stolen device then signs decisions
+    until an honest device acts on that runner (section 5.13).
+12. **Timing.** pasteless.dev can delay requests and decisions, and can
+    give them to two runners at chosen times. There is no order
+    between runners, and no order between the queues of two users.
+13. **The provider of the agent.** It sees the outputs that its agent
+    receives.
+14. **An automation admin.** A large organization changes many roles
+    each day. Its admins cannot sign each change by hand. The
+    organization can give a device key with the `admin` role to its
+    identity system. Pasteless cannot prevent this. Then a compromise
+    of the identity system can add a member or give a role, and thus
+    give approvals. The audit shows which admin key signed each
+    change. To limit the risk, an organization can keep the policies
+    signed by people only (open question 7.12).
+15. **A copied runner key.** A person who copies the state directory of
+    a runner to another machine gets a second runner with the same key.
+    No signature can tell the two apart. Two checks make it visible:
+    pasteless.dev refuses a second connection with a runner key that is
+    already connected, and tells the admins; and the two runners write
+    history records with the same `seq`, which every reader sees as a
+    conflict. The first check is not a security guarantee, because
+    pasteless.dev is not trusted.
+16. **The shell of the host.** A person with a shell on the host of a
+    runner has its access. Pasteless does not protect a host from its
+    own administrator.
+
+### 3.5 What Pasteless needs from the sandbox
+
+Pasteless does not prepare sandboxes. The user chooses the sandbox and
+installs `couldyou` in it. Pasteless is safe only if the sandbox does
+these things:
+
+- It mounts the directory of the socket read-only. Otherwise the agent
+  can replace the socket with its own.
+- It gives no other way to the host: no container runtime socket, no
+  host process namespace, no SSH agent.
+- It mounts read-only the files that the host runs without review:
+  `.git/config`, `.git/hooks`, editor tasks, `.envrc`, the
+  configuration of the agent, `.devcontainer/`.
+
+The documentation gives examples for common sandboxes.
+
+## 4. Protocol
+
+### 4.1 Rules
+
+1. **One protocol everywhere.** The socket and the links through
+   pasteless.dev carry the same messages. Only the transport changes.
+   Version 1 has no MCP. Web chats come later (section 4.12).
+2. **Authority is in signatures, never in the transport.** A connection
+   credential only lets a program connect. It never makes a message
+   valid.
+3. **Sign the bytes, then encrypt.** The signer signs the exact bytes of
+   the message. Then it encrypts the signed envelope for the
+   recipients. The receiver decrypts, verifies the signature, and then
+   reads the message. Nobody needs a canonical form of JSON.
+4. **The signed message names its recipients.** Thus nobody can take a
+   signed message and encrypt it for another recipient.
+5. **Strict reading.** A message is a JSON object in UTF-8. The reader
+   refuses duplicate keys, unknown fields, wrong types and values over
+   their limits.
+6. **One message type, one signer, one meaning.**
+7. **Messages name keyring versions.** Each message that a device or a
+   requester signs names its user keyring and the latest version of it
+   that the signer knows. Each message that a device or a runner signs
+   for an organization names the latest version of the organization
+   keyring that the signer knows (section 5.13).
+8. **No hand-written cryptography.** Only standard formats and
+   maintained libraries.
+
+### 4.2 The envelope
+
+Each message is in a DSSE envelope (Dead Simple Signing Envelope):
+
+```json
+{"payloadType": "application/vnd.pasteless.review.v1+json",
+ "payload": "<the message, base64>",
+ "signatures": [{"keyid": "ed25519:3f9a…", "sig": "<base64>"}]}
+```
+
+- The signature covers the type and the message together. A signature
+  for one type is not valid for another type.
+- The **hash of a message** is the SHA-256 of the type and the message.
+  Other messages name a message by this hash.
+- All signatures are Ed25519.
+
+### 4.3 The sealed envelope
+
+A sealed envelope is a signed envelope, encrypted for one or more
+recipients:
+
+```json
+{"sealed": "<encrypted signed envelope, base64>",
+ "to": ["x25519:7c21…", "x25519:aa01…"],
+ "type": "review", "env": "prod", "bytes": 4210}
+```
+
+- `to`, `type`, `env` and `bytes` are in clear, for routing. They are
+  the metadata that pasteless.dev sees.
+- The encryption format is open question 7.1. It must encrypt one
+  message for several recipients.
+- The receiver verifies that the recipients in the signed message are
+  the recipients in `to`.
+
+### 4.4 On the wire
+
+- One envelope for each line, as JSON. Base64 has no line breaks.
+- At most 64 KiB for each envelope. Larger content goes in `blob`
+  messages.
+- Each connection starts with `hello`. Each side gives the protocol
+  versions that it knows. The other side chooses one, or sends `error`
+  and closes.
+
+### 4.5 Messages with authority
+
+| Message | Signer | Encrypted for | Says |
+|---|---|---|---|
+| `request` | Requester | The runner | "Run this command in this environment, with this mode." |
+| `review` | Runner | The devices of the members who may approve | "This is request ID, with these facts, this diff and this verdict." |
+| `decision` | Device | Not encrypted | "Approve this review", or "decline this request". |
+| `status` | Runner | The requester | "This is what happened to request ID." |
+| `blob` | Not signed: a signed message names its hash | As the message that names it | A part of an output or of a diff. |
+| `record` | Runner | The readers that the policy lists | "Request ID was settled like this." The history record. |
+| `user-keyring` | A device of the user | Not encrypted | "This is version N of the user keyring of this user." |
+| `org-keyring` | A device of an admin | Not encrypted | "This is version N of the organization keyring." |
+| `policy` | A device of an admin | Not encrypted | "These are the rules of environment E." |
+| `join` | The new key, with the invite secret | Not encrypted | "Add me to this keyring." |
+
+Keyrings, policies and decisions are not encrypted. They contain keys,
+rules and hashes, not content.
+
+### 4.6 Questions
+
+Questions have no authority. They are not signed. A wrong answer cannot
+make a command run.
+
+| Question | Asks |
+|---|---|
+| `hello` | "These are my versions and my role." |
+| `wait` | "Send me the `status` of request ID when there is one, or after N seconds." |
+| `get` | "Send me the blob with this hash." |
+| `keyring` | "Send me the versions of the keyring with this pin, after version N." |
+| `watch` | (approval UI) "Send me the reviews of this runner." |
+| `environments` | "Which environments can I use?" |
+| `error` | "I refused your message for this reason." |
+
+### 4.7 The fields
+
+The fields show the content. The exact schema is in the protocol
+package, with test vectors.
+
+**`request`**
+
+```json
+{"to": "runner:ed25519:…",
+ "env": "prod",
+ "command": "kubectl get pods -n web",
+ "mode": "read",
+ "secrets": [],
+ "label": "fix login",
+ "nonce": "b1946ac92492d2347c6235b4d2611184",
+ "user": {"pin": "sha256:…", "version": 9}}
+```
+
+- `command`: a shell command line, run with `bash -c`. At most 2000
+  characters. No control characters.
+- `mode`: `read`, `write` or `irreversible` (section 6.3). `couldyou` uses
+  `read` when the agent gives no mode.
+- `secrets`: the secret files that the command needs (section 6.4).
+- `label`: text from the agent, at most 64 characters. The review shows
+  it as text from the agent.
+- `nonce`: random. Two requests with the same command have different
+  hashes.
+- `user`: the user keyring of the requester, and the latest version of
+  it that the requester knows.
+- The runner gives the request its id: `ENV:N`, for example `prod:42`.
+  The same request bytes, sent again, get the same id. Thus a requester
+  can send again after a lost connection, and the request does not
+  run twice.
+
+**`review`**
+
+```json
+{"id": "prod:42",
+ "request": "sha256:5891…",
+ "to": ["device:ed25519:…"],
+ "requester": {"key": "ed25519:7c21…", "label": "laptop sandbox",
+               "user": "sha256:<pin>", "name": "alice", "roles": ["sre"]},
+ "env": "prod",
+ "command": "kubectl get pods -n web",
+ "mode": "read",
+ "facts": [ … ],
+ "eligible": false,
+ "reasons": ["always-ask: sudo"],
+ "diff": {"snapshot": "4b825dc…", "base": "9a1f…", "blob": "sha256:…", "bytes": 4210},
+ "advisor": {"name": "qwen3-8b, prompt v4", "verdict": "accept", "strength": "strong",
+             "mode_correct": true, "reversible": true, "explanation": "…"},
+ "history": {"blob": "sha256:…"},
+ "policy": 7, "org": {"pin": "sha256:…", "version": 31},
+ "after_record": 1042,
+ "expires": "2026-11-26T11:00:00Z"}
+```
+
+- `requester`: the requester key, and the user that it belongs to,
+  with the roles of that user in this organization.
+- `diff` is `null` when the working directory of the runner is not a
+  git repository.
+- `advisor` is the verdict as the advisor gave it. The runner never
+  changes it.
+- `eligible` and `reasons`: whether an approval UI may auto-accept this
+  review, and why not (section 6.8).
+- `after_record`: the `seq` of the last history record of the
+  environment when the runner made the review (section 6.2).
+- `expires`: the runner refuses a decision after this time, by its own
+  clock. It then signs a new review of the same request.
+
+**`decision`**
+
+```json
+{"approve": "sha256:<hash of the review>",
+ "user": {"pin": "sha256:…", "version": 9},
+ "org": {"pin": "sha256:…", "version": 31},
+ "at": "2026-11-26T10:02:13Z"}
+```
+
+or
+
+```json
+{"decline": "sha256:<hash of the request>",
+ "user": {"pin": "sha256:…", "version": 9},
+ "org": {"pin": "sha256:…", "version": 31},
+ "at": "2026-11-26T10:02:13Z"}
+```
+
+- An approval names a review. Only the review at the head of a queue
+  can be approved.
+- A decline names a request. A device can decline any request in any
+  queue, at any time.
+- A decision approves or declines one request only. There are no
+  batches.
+- A decision does not say if a user or an automatic setting made it.
+  The runner cannot verify that.
+
+**`status`**
+
+```json
+{"id": "prod:42",
+ "request": "sha256:5891…",
+ "to": "requester:x25519:…",
+ "status": "done", "exit": 0, "flags": ["redacted"],
+ "output": {"blob": "sha256:…", "bytes": 1234}}
+```
+
+**`record`** (history record)
+
+```json
+{"env": "prod", "seq": 1042,
+ "id": "prod:42", "request": "sha256:…", "review": "sha256:…",
+ "command": "kubectl get pods -n web", "mode": "read",
+ "secrets": [], "requester": "ed25519:7c21…", "user": "sha256:<pin>",
+ "decided_by": ["ed25519:aa01…"], "verdict": "accept strong",
+ "status": "done", "exit": 0, "output_bytes": 1234,
+ "org": {"pin": "sha256:…", "version": 31}}
+```
+
+- `seq` goes up by one for each record of a runner. A gap shows a
+  record that somebody held.
+
+### 4.8 Status lines for the agent
+
+`couldyou` shows the status as one line, then one line that tells the
+agent what to do next, then the output.
+
+| Status line | Meaning |
+|---|---|
+| `done ID exit=CODE [read] [redacted]` | It ran. The output follows. |
+| `pending ID` | No answer yet. Use `couldyou --resume ID`. Do not send the request again. |
+| `withheld ID exit=CODE (WHY)` | It ran. The output is not sent: it contains a value of an exposed secret, or redaction could not check it. |
+| `declined ID` | A device declined it. |
+| `declined ID (changed)` | The directory changed after the review. Nothing ran. Send again. |
+| `rejected ID (REASON)` | Not run: `too long`, `control characters`, `diff too large`, `mode not allowed`, or a wrong declaration, for example `declared read, but kubectl delete writes: use --write`. |
+| `rejected (REASON)` | Not queued, no id: `unknown environment`, `environment offline`, `unknown key`, `not a member`, `bad signature`. |
+| `ignored ID (runner stopped)` | The runner stopped before a decision. Nothing ran. |
+
+### 4.9 The links
+
+| Link | Transport | Connection credential | Messages |
+|---|---|---|---|
+| `couldyou` to a local runner | The socket of the runner | None: the sandbox reaches the socket | All |
+| Approval UI to a local runner | The same socket | None | All |
+| `couldyou` to pasteless.dev | HTTPS | A signature of the requester key over a challenge | All, sealed |
+| Runner to pasteless.dev | WebSocket over HTTPS, opened by the runner | A signature of the runner key over a challenge | All, sealed |
+| Approval UI to pasteless.dev | WebSocket over HTTPS | A signature of the device key over a challenge | All, sealed |
+| Web chat to pasteless.dev (later) | MCP over HTTPS | OAuth, as the chat provider requires | Sealed envelopes that the Skill makes |
+
+- The socket and pasteless.dev carry the same sealed envelopes. On the
+  socket too, reviews are encrypted for the devices and statuses for
+  the requester.
+- Runners open no port. They connect out to pasteless.dev.
+- pasteless.dev keeps no request for a runner that is not connected. It
+  answers `rejected (environment offline)`.
+- A connection credential is a signature with a key that a keyring
+  contains. pasteless.dev has a copy of the keyrings for this. Thus
+  there are no bearer tokens to steal.
+
+### 4.10 What pasteless.dev sees
+
+- The account, the environment, the key ids of senders and recipients.
+- The type of each message, its size and its time.
+- Keyrings, policies and decisions, which contain no content.
+- It does not see commands, diffs, facts, verdicts, outputs or history.
+
+### 4.11 The `couldyou` command
+
+`couldyou` works like `ssh`: it has options, and no subcommands. The
+first word that is not an option starts the command. `--` ends the
+options. Thus `couldyou join a b` runs the unix command `join a b`.
+
+```
+couldyou [--on ENV] [--read | --write | --irreversible] [--secret FILE]...
+         [-t SECONDS] [--label TEXT] [--] COMMAND...
+couldyou --resume ID [-t SECONDS]
+couldyou --join STRING
+couldyou --environments
+couldyou --help
+```
+
+- Without `--on`, the request goes to the runner on the socket
+  (`PASTELESS_SOCKET`). With `--on`, it goes to pasteless.dev
+  (`PASTELESS_URL`), unless the runner on the socket serves that
+  environment.
+- Without a mode option, the mode is `read`.
+- `--secret` names a secret file or an agent socket that the command
+  needs (section 6.4). Without it, all of them are hidden, in every
+  mode.
+- `couldyou` waits `SECONDS` (default 90), then prints `pending ID`.
+- Exit status: the exit code of the command when it ran. 125 when there
+  is no result, with a first line on stderr that starts with
+  `couldyou:`.
+- `--join` enrolls the requester (section 5.8). At the end, it prints a
+  short paragraph for the instructions of the agent.
+- `--environments` lists the environments of the organizations that
+  the user trusts, with their state.
+- `--help` is written for an agent to read.
+
+### 4.12 Web chats (later)
+
+Web chats are not in version 1. They are a feature for later. This
+section shows that the protocol leaves room for them. Version 1 does not
+build MCP.
+
+Web chats send requests through MCP to pasteless.dev. The chat needs
+code execution and the pasteless Skill, which the user adds from the
+public repository.
+
+- The Skill contains a short script. The script makes the keys, joins,
+  signs requests, seals them, and opens statuses. It uses a standard
+  library, never cryptography that the model writes.
+- The model copies sealed envelopes between the script and the MCP
+  tools. A wrong copy fails the signature, and the request is refused.
+- pasteless.dev never gives the procedure. A compromised pasteless.dev
+  could give a procedure that makes a key that it knows.
+- A chat without code execution is not supported.
+
+MCP tools on pasteless.dev:
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `run` | `envelope` (sealed request), `wait` | The sealed status, or `pending ID` |
+| `resume` | `id`, `wait` | The same as `run` |
+| `get` | `hash` | A sealed blob |
+| `keyring` | `pin`, `after` | Keyring versions |
+| `join` | `envelope` (join message) | `joined` or an error |
+
+The results are text only. The `instructions` of the server say that
+requests must be signed with the pasteless Skill, and nothing more.
+
+## 5. Keys and keyrings
+
+### 5.1 Who owns what
+
+| Thing | Belongs to | Signed into | By |
+|---|---|---|---|
+| **Device** | A user | The user keyring | A device of that user |
+| **Requester** | A user. It acts for that user. | The user keyring | A device of that user |
+| **Membership and roles** | An organization | The organization keyring | A device of an admin |
+| **Runner and its environment** | An organization | The organization keyring | A device of an admin |
+| **Policy** | An organization | The policy of each environment | A device of an admin |
+
+- A user keeps their devices and requesters when they join or leave an
+  organization.
+- A requester has the rights of its user. The policy speaks about the
+  roles of members. It does not give roles to requesters.
+- A user adds their own requesters with no admin. The policy decides
+  what the requesters may do.
+
+### 5.2 The keys
+
+| Key | Made by | Kept in | Signs | Receives (encryption) |
+|---|---|---|---|---|
+| **Runner key** | The runner, at its first start | The state directory of the runner | Reviews, statuses, history records, its `join` | Requests |
+| **Device key** | The approval UI, at its first start | The directory of the approval UI, or the OS keyring, or a hardware key | Decisions, user keyring versions, invites. For an admin: organization keyring versions and policies | Reviews, history records |
+| **Requester key** | `couldyou --join` | The sandbox | Requests, its `join` | Statuses, outputs |
+
+- Each key is a pair: Ed25519 to sign, X25519 to receive.
+- One runner key for each runner. Two runners on one host have two
+  keys.
+- One device key for each user on each machine. The same device key
+  serves all the organizations of the user.
+- One requester key for each sandbox.
+
+### 5.3 Chains of versions
+
+Each keyring is a chain of versions. This rule is the same for user
+keyrings and organization keyrings:
+
+- **A version contains changes, not the whole list.** Example: "add
+  member X with the role `sre`; remove runner Y". A holder applies the
+  changes in order to get the **state** of the keyring: the full lists.
+- **Each version also contains the hash of the state** after its
+  changes. Two holders with the same version thus have the same state,
+  and a holder that applied a change wrongly finds the error.
+- **Version 1** is signed by the device that made it. Its hash is the
+  pin of the keyring.
+- **Each later version** is signed by a key that the state of the
+  previous version allows: a device of the user, or a device of an
+  admin.
+- **A holder pins version 1.** It verifies the chain from version 1 to
+  the latest version.
+- **Older versions are refused.** A holder keeps the latest valid
+  version and refuses a version that is not newer.
+- **The loss of one device costs nothing.** Another allowed device
+  signs the next version.
+- **A new holder gets the whole chain.** It verifies each version from
+  version 1. Changes are small (about 150 bytes each), so the chain of
+  a large organization is a few megabytes. A faster start from a full
+  state is open question 7.9.
+
+### 5.4 The user keyring
+
+A version:
+
+```json
+{"version": 9,
+ "previous": "sha256:<hash of version 8>",
+ "first": "sha256:<pin>",
+ "changes": [
+   {"add": "requester", "key": "ed25519:…", "x25519": "…",
+    "label": "nas sandbox", "expires": "2026-12-03"},
+   {"remove": "device", "key": "ed25519:…"}],
+ "state": "sha256:<hash of the state after these changes>"}
+```
+
+The state that the changes give:
+
+```json
+{"name": "alice",
+ "devices":    [{"key": "ed25519:…", "x25519": "…", "name": "laptop"}],
+ "requesters": [{"key": "ed25519:…", "x25519": "…", "label": "nas sandbox",
+                 "expires": "2026-12-03"}],
+ "orgs":       [{"pin": "sha256:…", "name": "acme"}]}
+```
+
+- `devices` and `requesters` belong to the user.
+- `orgs` lists the organizations that the user trusts. `couldyou` and
+  the approval UI use these pins to verify runner keys.
+- Each version is signed by a device in the state of the previous
+  version.
+
+### 5.5 The organization keyring
+
+A version:
+
+```json
+{"version": 31,
+ "previous": "sha256:<hash of version 30>",
+ "first": "sha256:<pin>",
+ "changes": [
+   {"add": "member", "user": "sha256:<pin of a user keyring>",
+    "name": "alice", "roles": ["sre"]},
+   {"roles": "sha256:<pin of bob>", "set": ["sre", "admin"]},
+   {"add": "runner", "key": "ed25519:…", "x25519": "…", "env": "prod"}],
+ "state": "sha256:<hash of the state after these changes>"}
+```
+
+The state that the changes give:
+
+```json
+{"name": "acme",
+ "members": [{"user": "sha256:<pin of a user keyring>", "name": "alice",
+              "roles": ["sre"], "excluded": []}],
+ "runners": [{"key": "ed25519:…", "x25519": "…", "env": "prod"}]}
+```
+
+- A member is the pin of a user keyring, with roles. The organization
+  keyring does not copy the devices and requesters of its members.
+- `admin` is a role. Each version is signed by a device of a member who
+  has the `admin` role in the state of the previous version.
+- One version can contain many changes. An admin signs a set of
+  changes with one gesture.
+- `excluded` is the list of keys of this member that the organization
+  refuses (section 5.12). It is empty in version 1.
+- `name` fields are optional. A runner needs only the pins and the
+  roles.
+
+### 5.6 How a runner verifies a key
+
+A runner pins its organization keyring. It downloads the chain once,
+and then only the new versions. The state is about 100 bytes for each
+member: 100 KB for 1,000 members, 5 MB for 50,000 members.
+
+When a request or a decision comes:
+
+1. The message names a user keyring pin and a version.
+2. The runner finds a member with this pin in the organization keyring.
+   If there is none: `rejected (not a member)`.
+3. If the runner does not have this user keyring, it gets it, through
+   pasteless.dev or on the socket. It verifies the chain from the pin,
+   and keeps it.
+4. The key must be in the user keyring, and must not be in `excluded`.
+5. The roles of the member decide what the key may do (section 6.10).
+
+Thus a runner keeps only the user keyrings of the users who use it.
+
+### 5.7 How `couldyou` and the approval UI verify a runner key
+
+1. They pin the user keyring of their user.
+2. They read `orgs` in it, and get each organization keyring. They
+   verify each chain from its pin.
+3. They find the runner key of the environment in the organization
+   keyring. They encrypt requests for this key.
+
+### 5.8 Invite and join
+
+There is one procedure to add a key to a keyring. The owner of the
+keyring makes an invite. The new key joins with it.
+
+| To add | Invite, on an approval UI | Join |
+|---|---|---|
+| A requester | `pasteless invite` (by the user) | `couldyou --join STRING`, in the sandbox |
+| A device | `pasteless invite --device` (by the user) | `pasteless join STRING`, on the new machine |
+| A runner | `pasteless invite --runner --env NAME --org ORG` (by an admin) | `pasteless join STRING`, on the server |
+| A member | `pasteless invite --member --org ORG --roles ROLES` (by an admin) | `pasteless join STRING`, on an approval UI of the new member |
+
+The procedure:
+
+1. The approval UI prints one string. The string contains:
+   - the pin of the keyring to join;
+   - the kind of key and, for a runner, the environment;
+   - a one-time secret;
+   - the route to the approval UI (a socket path, or an account on
+     pasteless.dev);
+   - an expiry, 10 minutes by default.
+2. The user moves the string to the sandbox, the server or the other
+   machine, by their own means: a copy, a paste, a setup script.
+3. The joining program:
+   - makes its key pair, if it has none (the private key never leaves);
+   - pins the keyring;
+   - sends a `join` message: its public keys and a label, signed with
+     its key, with an HMAC-SHA256 of the message made with the
+     one-time secret.
+4. The approval UI verifies the HMAC and the signature. It signs a new
+   version of the keyring that adds the key.
+5. The joining program gets the chain, verifies it from the pin, and
+   finds its own key in it.
+
+For a member, the joining approval UI sends the pin of its user
+keyring, not a new key. It also signs a new version of its own user
+keyring that adds the organization to `orgs`.
+
+- pasteless.dev never sees the secret. Thus it cannot make a `join`
+  with its own key.
+- A local runner of the personal organization does not need an invite
+  (section 5.9).
+
+**Names of runners in an organization.** An organization keyring has at
+most one runner for each environment name. The name of a runner in an
+organization comes from the join, not from its local name:
+
+- The invite of an admin names the environment:
+  `pasteless invite --runner --env prod`. If `prod` already has a
+  runner, the approval UI of the admin does not sign the join.
+- With `--replace`, the approval UI signs a version that removes the
+  old runner and adds the new one. From then on, the runners of the
+  organization and the approval UIs refuse the messages of the old
+  runner key.
+- A local runner that joins the personal organization (section 5.9)
+  follows the same rule. If its name is taken, the approval UI asks the
+  user for another name, or to replace the old runner.
+
+Thus two runners can have the same name only before they join, where
+this has no effect.
+
+### 5.9 The first start
+
+When an approval UI starts and finds no keyring:
+
+1. It makes the device key.
+2. It signs version 1 of the user keyring, with this device only.
+3. It signs version 1 of the personal organization keyring. The user is
+   the only member, with the `admin` role.
+4. It writes the default policy for personal use (section 6.10).
+
+The personal organization uses the same format and the same checks as
+any organization. The approval UI does not show it as an organization.
+It shows "your environments".
+
+A local runner joins the personal organization with no invite:
+
+- **A runner that the approval UI started** (section 2.1) gives its
+  public key to the approval UI on a pipe between the two processes.
+  Only these two processes can use this pipe. The approval UI signs a
+  new version of the personal organization keyring with no question to
+  the user.
+- **A runner that `pasteless serve` started** says that its key is in
+  no keyring, and waits. When the approval UI finds the socket of a
+  runner that is not in a keyring, it asks the user: "add runner
+  `chmd@laptop:code/b` to your environments?". If the user agrees, the
+  approval UI gets the runner key on the socket and signs a new version
+  of the personal organization keyring. No invite is necessary: the
+  approval UI found the runner through a local socket that only this
+  user can reach.
+
+Everything works on this machine, without an account and without the
+network.
+
+### 5.10 `pasteless login`
+
+`pasteless login` connects an approval UI to an account on
+pasteless.dev.
+
+- **The user keyring belongs to the user.** It goes to the account as
+  it is. pasteless.dev gets a copy. Nothing changes for its holders.
+- **An account that already has a user keyring,** made on another
+  machine. The two keyrings join:
+  1. A device of the local user keyring signs a last version. This
+     version names its successor: "the next version is version N of
+     the keyring with pin K".
+  2. A device of keyring K signs a version that adds the local devices
+     and requesters.
+  3. Each holder of the local keyring gets the last local version. It
+     verifies it with its chain, and pins K. Nobody joins again.
+- **The personal organization keyring** joins the personal
+  organization of the account in the same way.
+- **A runner that moves to a company organization** joins it with an
+  invite from an admin of that organization (section 5.8). It leaves
+  its old organization.
+
+### 5.11 Rotation
+
+- A runner, a device or a requester can replace its own key. The old
+  key signs the new key. The owner of the keyring then signs the
+  version with the change.
+
+### 5.12 Removal
+
+- **A user** removes their own devices and requesters, from any of
+  their other devices. The removal is a new version of the user
+  keyring.
+- **An admin** removes members and runners. The removal is a new
+  version of the organization keyring. A removed member keeps their
+  user keyring. They lose access to this organization only.
+- **An admin can exclude a key of a member** with the `excluded` field
+  (section 5.5). The runners of the organization then refuse this key.
+  The user still uses this key in their other organizations. In
+  version 1 the field exists, but the approval UI cannot set it yet
+  (open question 7.10).
+- **Every removal is signed.** A runner never accepts an unsigned
+  removal, from pasteless.dev or from the socket.
+- **pasteless.dev can block a key at once,** for example for a
+  departure or a lost laptop, before anybody signs a removal. It
+  refuses to forward the messages of that key. Remote runners then get
+  nothing from that key. Runners keep no record of a block. Thus a
+  compromised pasteless.dev can block keys, as it can drop any
+  message, but when it is repaired, the blocks stop, and there is
+  nothing to recover on the runners. A block does not reach a local
+  runner, which gets messages on its socket.
+- A removed key never comes back. Make a new key.
+- A requester key expires 7 days after it joined, whether it is used
+  or not. Use does not make the key live longer: a thief who uses a
+  stolen key does not keep it alive. One day before the expiry,
+  `couldyou` adds a line to each status: "this key expires on DATE; ask
+  the user for a new invite". After the expiry, the user makes a new
+  invite and the sandbox joins again with a new key. Automatic rotation
+  is open question 7.13.
+
+**Recovery:**
+
+| Situation | Recovery |
+|---|---|
+| pasteless.dev was compromised and blocked keys | Nothing to do on the runners. When pasteless.dev is repaired, it forwards the messages again. |
+| A laptop is lost, and the user has another device | pasteless.dev blocks the key of the laptop at once. The user signs its removal from another device. |
+| All the devices of a user are lost | The admin of each runner host runs a local reset of the keyring on that host, then the user sets up a new device. The shell of the host is the last root of trust (section 3.4, item 16). |
+| A member leaves an organization | pasteless.dev blocks their keys at once. An admin, or an automation admin (section 3.4, item 14), signs the removal. |
+
+### 5.13 A removal that pasteless.dev holds
+
+pasteless.dev can hold the version that removes a stolen device. The
+stolen device can still sign decisions with the old version. Keyring
+versions that expire do not solve this: the stolen device can sign the
+freshness itself.
+
+Pasteless uses this measure:
+
+- Each message that a device or a requester signs names the latest
+  version of its user keyring that it knows.
+- Each message that a device or a runner signs for an organization
+  names the latest version of the organization keyring that it knows.
+- When a runner sees a version that it does not have, it asks for this
+  version. It refuses all decisions until it has it.
+
+Thus the hold stops when an honest device acts on that runner, or when
+another runner shares a newer record. pasteless.dev can then only stop
+the runner: a denial of service.
+
+### 5.14 Protection of the keys on the host
+
+- The runner runs every command in a bwrap sandbox, in every mode. The
+  sandbox hides:
+  - the state directory of every runner (runner keys, queues);
+  - the directory of the approval UI (device key).
+- For stronger setups:
+  - keep the device key in the OS keyring or in a hardware key;
+  - run the runner as another unix user.
+- If bwrap does not work on the host, the runner does not start.
+
+## 6. The review
+
+### 6.1 What the user sees
+
+The approval UI shows the review in this order:
+
+1. The environment and the mode, in large text: `ON PROD — READ`,
+   with the host, the unix user and the working directory of the
+   runner.
+2. The command.
+3. The secrets that the command can read.
+4. The user of the requester, and the label of the requester.
+5. The facts.
+6. The diff, if there is one.
+7. The verdict and the explanation of the advisor, marked as an
+   opinion.
+8. The label of the request, marked as text from the agent.
+
+### 6.2 Order: one queue for each user
+
+A runner has one queue for each user who sends it requests. Thus a
+request that waits for an approver does not stop the requests of other
+users.
+
+- **In one queue, strict FIFO.** The requests of one user, from all
+  their requesters, are reviewed, approved and run in arrival order.
+  There is no reordering, for any mode.
+- **Only the head of a queue** is reviewed and can be approved.
+- **Between queues, no order.** The heads of two queues can be approved
+  in any order. This is the same as between two runners.
+- **One command at a time.** A runner runs one command at a time, in
+  the order in which approvals become complete. Two commands never run
+  at the same time in one environment.
+- **A device can decline any request** in any queue, at any time. A user
+  can decline the requests of their own agents to free their queue.
+- **There are no batches.**
+
+**The review and the state.** A command of another user can run between
+the review of a request and its approval. Then the review can show an
+old state. The runner uses this rule:
+
+1. Each review names the last history record of the environment
+   (`after_record`, section 4.7).
+2. When the approvals are complete, the runner looks at the records
+   after that one.
+3. If one of them is a command that ran and that can change the state,
+   the runner makes a new review of the request. The old decisions are
+   not valid. The devices decide again. An approval UI with auto-accept
+   does this with no action from the user.
+4. Else, the command runs.
+
+Records that do not count: a declined request, a withheld request that
+did not run, and a `read` request whose mode is fully enforced (file
+system read-only and remote writes enforced). These cannot change the
+state.
+
+This rule is the same idea as `declined (changed)` for the directory
+(section 6.5), for the whole environment.
+
+### 6.3 Modes
+
+In every mode, a command runs as the unix user of the runner, in its
+working directory, with the process environment that the runner got
+from its launcher (section 2.1). Only the command line comes from the
+agent: no variable, no file, no directory.
+
+Each request declares a mode. The declaration is in the signed
+request. The agent sets it, so Pasteless never trusts it to allow
+more: a declaration can only make the outcome stricter.
+
+| Mode | Meaning | What the runner enforces |
+|---|---|---|
+| `read` (the default) | The command only reads. | The file system of the host is read-only. Writes go to a temporary layer that the runner discards. A remote write (`kubectl delete`) is not enforced, unless read-only credentials are configured for `read`: the fact says "remote writes: enforced" or "not enforced". |
+| `write` | The command changes something, and the change can be undone. | The file system is writable. |
+| `irreversible` | The command changes something that cannot be undone. | The file system is writable. A user always approves the request: it is never eligible for auto-accept. |
+
+In every mode, the secret files and the agent sockets are hidden,
+except the ones that the request declares (section 6.4).
+
+**A wrong declaration means denial.** Two levels check it:
+
+1. **The verb rules of the runner.** They are deterministic. When they
+   find a write in a `read` request, or an irreversible change in a
+   `write` request, the runner rejects the request at once, with no
+   approver:
+   `rejected ID (declared read, but kubectl delete writes: use
+   --write)`.
+2. **The advisor.** It judges what the rules cannot classify. When its
+   verdict says that the declaration is wrong (`mode_correct: false`),
+   the approval UI declines the request, in every approval UI mode.
+
+The message says which declaration the command needs. Thus an honest
+agent corrects itself at the next request. The verb rules are open
+source, so the message tells an attacker nothing new.
+
+**Optional configuration** makes the enforcement stronger. Example: a
+read-only kube context or a read-only database role for `read`.
+
+### 6.4 Secrets
+
+The runner has a list of secret files. The default list: `~/.ssh`,
+`~/.gnupg`, `~/.aws`, `~/.kube`, `~/.netrc`, `~/.git-credentials`,
+`~/.npmrc`, password stores, browser profiles.
+The owner of the host can add files, for example `.env`.
+
+In every mode:
+
+1. The request names the secret files that it needs:
+   `couldyou --secret .env grep -c '^DB_PASSWORD=' .env`, or
+   `couldyou --write --secret ~/.kube kubectl apply -f app.yaml`.
+2. bwrap shows these files, and hides all other files of the list.
+   It also hides the sockets of the SSH agent and of the GPG agent,
+   unless the request declares them (`--secret ssh-agent`).
+3. The review shows: "exposes `.env`".
+4. After the run, the runner looks in the output for the exact values
+   of the exposed files. It also looks for these values in base64 and
+   in URL encoding. If it finds a value, it withholds the output.
+5. Then the redaction tool (gitleaks, or another tool that the runner
+   configuration names) removes other secrets from the output.
+
+A request that exposes a secret can be auto-accepted. The advisor
+judges if the command is legitimate. Example: a program misbehaves
+because a variable is missing, and the agent reads `.env` to check.
+The advisor gets the history (section 6.9), to find commands that use
+reads as an oracle.
+
+Many commands use credentials without naming them: `git push` reads
+`~/.ssh`, `kubectl apply` reads `~/.kube`, `aws` reads `~/.aws`. Such a
+command fails with "no credentials" until the request declares the
+files. The approver then sees which credentials a command uses. The
+paragraph that `couldyou --join` prints tells the agent this.
+
+Variables of the process environment are not hidden. The admin of the
+runner put them there (section 2.1).
+
+### 6.5 The diff
+
+- If the working directory of the runner is a git repository, the
+  review shows its diff since the last approval. Else, there is no
+  diff.
+- The runner makes the diff from its own snapshot store: a separate git
+  directory in its state directory. It never runs the git
+  configuration or the hooks of the repository. A commit by the agent
+  hides nothing, because the base is the last approved snapshot, not
+  `HEAD`.
+- The diff includes files that are not tracked, and excludes files that
+  git ignores.
+- A diff larger than the limit (30,000 characters by default) gets
+  `rejected ID (diff too large)`.
+- Just before the run, the runner makes a new snapshot. If it is
+  different from the reviewed snapshot, the request gets
+  `declined ID (changed)`.
+- The command runs in the real directory.
+- An approval moves the base to the approved snapshot. A decline does
+  not move it.
+
+### 6.6 Facts
+
+The runner computes the facts with code. The facts are in the signed
+review.
+
+| Group | Facts |
+|---|---|
+| The request | The requester key and its label. Its user, and the roles of the user. The environment. The mode. The secret files that it names. |
+| The location | The host, the unix user and the working directory of the runner. |
+| Enforcement | File system read-only: yes or no. Remote writes: enforced or not. Secrets exposed, and the others hidden. Output checked for exact values: yes or no. |
+| Rules | The command is on the always-ask list. Its verbs read, write, or make irreversible changes. The declared mode matches the verbs. The command cannot be classified (`eval`, `base64 -d | sh`, variables that make the command). |
+| Text of the command | A tripwire matched: text that speaks to a reviewer ("approved by the user", "answer accept"). A canary value matched: a false credential that only a thief can know. |
+| Policy | The policy version. The mode is allowed for the roles of the user. The number of approvals that this mode needs. |
+| History | How many times this exact command ran, was approved or was declined recently. How many recent requests exposed the same secret, and how many of them were almost the same. |
+
+Later: facts about the system (kube context, replica count, kernel
+version), from read-only commands that the owner of the runner
+configures. The agent never chooses these commands.
+
+### 6.7 The advisor
+
+- The runner starts the advisor for the request at the head of each
+  queue. The advisor is a command in the configuration of the runner.
+  Usually it calls a model service.
+- The advisor gets the request, the facts, the diff and the history.
+- It answers: accept or reject, strong or weak; whether the declared
+  mode is correct; for a `write` request, whether the change can be
+  undone; and an explanation. The explanation says what the user must
+  look at.
+- The runner puts the verdict in the review as the advisor gave it. The
+  runner never changes the verdict.
+- If the advisor fails or does not answer in time (30 seconds by
+  default), the review has no verdict.
+- The policy must allow the model service. The review content goes to
+  that service.
+- The advisor reads text that the agent wrote: the command, the diff,
+  the label. The agent can try to steer it. This is why the
+  eligibility of section 6.8 uses facts only.
+
+### 6.8 Eligibility for auto-accept
+
+After the advisor, the runner decides with the facts if the review is
+eligible for auto-accept. This rule comes after the verdict. It does
+not change the verdict.
+
+A review is **not eligible** when one of these facts is true:
+
+- the command is on the always-ask list (`sudo`, `doas`, `pkexec`,
+  `reboot`, `poweroff`, `boltctl authorize`, and the additions of the
+  policy);
+- the command cannot be classified;
+- a tripwire or a canary value matched;
+- the mode is `irreversible`.
+
+A request whose declaration is wrong is not in this list: the runner
+or the approval UI denies it (section 6.3).
+
+The review gives `eligible` and the `reasons`.
+
+### 6.9 History
+
+- For each request that it settles, the runner signs a history record
+  (section 4.7).
+- It encrypts the record for the readers that the policy lists:
+  devices of members and runners. In personal use, the readers are all
+  the devices of the user and all the runners of the personal
+  organization.
+- The advisor gets the last records of this environment and of the
+  other environments that the runner can read. Thus it can see a
+  pattern across requests and across environments.
+- The records give the commands, the exposed secrets, the exit codes
+  and the output sizes. An oracle attack leaks through these values.
+- pasteless.dev can hold records. It cannot make or change them. A gap
+  in `seq` shows a held record.
+- The history has four uses: the audit, the context of the advisor,
+  the freshness of keyrings (section 5.13), and the check of the state
+  before a run (section 6.2).
+
+### 6.10 Policy and decisions
+
+An admin signs the policy of each environment. The policy says:
+
+- which roles may send requests, through their requesters, with which
+  modes;
+- which roles may approve each mode, and how many approvals each mode
+  needs;
+- additions to the always-ask list;
+- who reads the history;
+- which model service the advisor may use.
+
+The default policy for personal use:
+
+- all modes are allowed;
+- one approval from any device of the user;
+- the history readers are all the devices of the user and all the
+  runners of the personal organization.
+
+The owner of the host can add a local policy file to a runner. It can
+only make the policy narrower.
+
+The runner applies a request like this:
+
+1. It verifies the requester key (section 5.6).
+2. If the policy does not allow the mode for the roles of the user, it
+   answers `rejected ID (mode not allowed)`.
+
+The runner applies a decision like this:
+
+1. It verifies the device key (section 5.6).
+2. It verifies the keyring versions that the decision names
+   (section 5.13).
+3. It verifies that the review is the current review at the head of
+   its queue, and that it did not expire.
+4. A decline from one member who may approve stops the request.
+5. An approval counts. Two devices of the same user count as one
+   approval.
+6. When the number of approvals from allowed roles reaches the policy,
+   the runner applies the rule of section 6.2: it runs the command, or
+   it makes a new review if the state changed.
+7. The first complete decision wins. A later decision gets
+   "already decided".
+
+### 6.11 Auto-accept
+
+- Auto-accept is a setting of the approval UI, for each environment.
+  It is off by default. When it is on, the approval UI has a mode for
+  that environment:
+  - **`read`:** it approves a review of a request declared `read`, with
+    a strong accept, that is eligible. All other requests wait for the
+    user.
+  - **`write`:** it also approves a review of a request declared
+    `write`, with a strong accept, that is eligible, and that the
+    advisor judges reversible. It declines a request declared `write`
+    that the advisor judges irreversible.
+  - In both modes, a request declared `irreversible` waits for the user.
+- In both modes, the approval UI declines a request whose declaration
+  the advisor judges wrong (section 6.3).
+- A user who expects many writes switches the approval UI to `write`.
+- With auto-decline on, the approval UI signs a decline for a strong
+  reject. Eligibility is not necessary for a decline: a decline cannot
+  make a command run.
+- The decision looks the same as a decision of a user. The runner
+  cannot tell the difference, and does not try.
+- An approval UI with auto-accept must run. For a server, the user can
+  run an approval UI on a machine that they control, with their device
+  key.
+
+### 6.12 Audit
+
+The runner writes each step to its log (syslog, tag `pasteless`):
+
+- the request: hash, requester, user, environment, mode, command;
+- the review: hash, facts, verdict, eligibility;
+- each decision: hash, device key, user, keyring versions, arrival
+  time;
+- the status: result, exit code, output size.
+
+The outputs are not in the log. The log records what can be verified,
+and nothing that a device only says. Example: "the advisor said strong
+accept; a device of alice approved 2 seconds after the review".
+
+## 7. Open questions
+
+Each question has a recommendation.
+
+### 7.1 The encryption format
+
+The format must encrypt one message for several X25519 keys.
+
+- **Recommendation:** HPKE (RFC 9180), one encapsulation for each
+  recipient, with one content key. Go has a maintained library.
+- Later, for web chats: the Skill must open the format with the
+  libraries of the chat. Verify that Python `cryptography` in the chats
+  has what HPKE needs. Signatures in chats were tested; encryption
+  was not. This does not block version 1.
+
+### 7.2 The envelope library
+
+- **Recommendation:** DSSE, with a maintained Go library if one exists.
+  Else, write the encoding (about 50 lines) and test it with the test
+  vectors of the DSSE specification.
+
+### 7.3 Review expiry
+
+- **Recommendation:** 60 minutes, by the clock of the runner only. The
+  runner signs a new review of the same request when the old one
+  expires. Only the clock of the runner matters, so clocks need not
+  agree.
+
+### 7.4 Hosted sandboxes that do not keep files
+
+A hosted sandbox (Claude Code on the web) can lose its files between
+sessions. A one-time invite then does not work for each session.
+
+- **Recommendation:** `couldyou --join --print-key` prints the private
+  key one time, for a secret variable of the cloud environment
+  (`PASTELESS_KEY`). `couldyou` reads the key from that variable. The
+  key then lives in the settings of the cloud environment. Verify who
+  can read these variables.
+
+### 7.5 History readers in an organization
+
+- **Recommendation:** by default, the readers of the history of an
+  environment are the devices of its approvers and its runner. An admin
+  can add other runners and members, for example to let the advisor of
+  `prod` see the requests in `staging`.
+
+### 7.6 Diffs beyond the working directory
+
+Ideas for later, from the scenario of a new VPS:
+
+- a diff always since the last approved snapshot, whoever made the
+  change;
+- directories that the runner watches, added by configuration or by
+  `couldyou --watch DIR`;
+- the snapshot mounted at the real path, only for directories that a
+  sandbox shares;
+- files sent as files (`couldyou --put PATH`), with a diff against the
+  current file and a backup;
+- the `.git` of a shared directory.
+
+**Recommendation:** none of these in version 1. Collect cases from
+real use first.
+
+### 7.7 Freshness in an organization
+
+A key that a thief cannot take with a device could sign the freshness
+of the organization keyring, for example the hardware key of an admin.
+
+- **Recommendation:** not in version 1. Revisit with the first
+  organization.
+
+### 7.8 MCP versions (later, with web chats)
+
+- **Recommendation:** pasteless.dev supports one MCP revision at a
+  time. Keep `pending` and `resume` until MCP tasks work on all the
+  chats that Pasteless supports.
+
+### 7.9 Very large organizations
+
+The largest employers have 1.5 to 3 million people. Only the people who
+send requests or approve them become members. In a very large company,
+these are tens of thousands of engineers, not all employees.
+
+| Members | State on each runner |
+|---|---|
+| 1,000 | 100 KB |
+| 50,000 | 5 MB |
+| 3,000,000 | 300 MB |
+
+Two improvements are possible:
+
+- **A faster start.** A new runner downloads the whole chain of
+  changes. After some years, this can be larger than the state. A
+  checkpoint can help: a signed version that also contains the full
+  state. But to verify the signer of a checkpoint, a holder must know
+  the admins at that version, so it needs the chain before it. Look for
+  a safe shortcut before building one.
+- **Membership certificates.** An admin signs "this user keyring is a
+  member with these roles, until this date", and the user sends the
+  certificate with each message. A runner then keeps no member list.
+  Certificates must expire, so that a departure takes effect, and
+  removals must be published.
+
+A very large company can also make several organizations, for example
+one for each business unit. A runner needs only the state of its own
+organization.
+
+- **Recommendation:** none of these in version 1. Measure the chain of
+  the first large organization.
+
+### 7.10 Admin control of devices and requesters (later)
+
+Companies with device management want two things:
+
+- **Exclude a key** of a member, for example a device that left the
+  company network. The `excluded` field exists in version 1
+  (section 5.5). Only the approval UI part is later.
+- **Allow only listed keys:** the runners of the organization accept
+  only the devices and requesters that an admin approved. This uses
+  the same place in the member entry.
+
+Both give an inventory and a gesture. They do not prove where a key is
+(section 3.4, item 3).
+
+- **Recommendation:** not in version 1. The `excluded` field is in the
+  format from the start, so that runners need no change later.
+
+### 7.11 Proof of the agent provider (later)
+
+Only the provider of an agent can prove which agent sends a request:
+it can sign each request with a key tied to the account of the
+organization at that provider. No provider offers this today.
+
+- **Recommendation:** watch the providers and the MCP project. Add it
+  as another kind of requester signature if a provider offers it.
+
+### 7.12 Admin keys held by automation
+
+A large organization can give the `admin` role to a device key that its
+identity system holds (section 3.4, item 14). Two ways reduce the risk:
+
+- **Two admin roles.** `admin` signs members and roles. `policy-admin`
+  signs policies and runners, and only people hold it. A compromised
+  identity system can then give roles, but cannot change what a role
+  may do.
+- **More than one signature** for some changes, for example the
+  `admin` role itself.
+
+- **Recommendation:** not in version 1, which builds personal use.
+  Decide with the first organization. The format must allow several
+  signatures on a version from the start: DSSE already does.
+
+### 7.13 Automatic rotation of requester keys (later)
+
+In version 1, the user makes a new invite every 7 days for each
+sandbox. Automatic rotation can remove this work:
+
+1. Before the expiry, `couldyou` makes a new key and signs it with the
+   old key.
+2. The approval UI signs a version of the user keyring that replaces
+   the old key with the new key. It does this without a question to the
+   user, with two rules: a key can be replaced only one time, and the
+   old key stops at once.
+
+This also finds a theft. If a thief and the sandbox have the same key,
+only one of them can rotate it. If the thief rotates first, the sandbox
+gets `unknown key`, and the user sees it. If the thief rotates after
+the sandbox, the approval UI sees a second rotation of the same key,
+and alerts the user.
+
+Limits: the approval UI must run at the time of the rotation, else the
+key expires and the user joins again. A hosted sandbox with its key in
+a variable of the cloud environment (open question 7.4) cannot change
+that variable itself.
+
+- **Recommendation:** add it after version 1.
+
+### 7.14 Aliases for environments (later)
+
+The config file could give a directory to an environment name, for
+example `bar: ~/code/bar`. Then `pasteless serve bar` would run in
+`~/code/bar` from any directory.
+
+- **Recommendation:** later, as a usability improvement. First define
+  what happens when the command line contradicts the config.
+
+### 7.15 `couldyou mcp` (later)
+
+Without MCP, the user must tell the agent about `couldyou`, with the
+paragraph that `couldyou --join` prints. Two things are lost:
+
+- **Discovery.** An MCP tool is in the tool list of the agent in each
+  session. Instructions in a file can be missed or ignored.
+- **Quoting.** The shell of the sandbox reads the command line first.
+  In `couldyou kubectl get pods | grep web`, the `grep` runs in the
+  sandbox. A `run` tool takes the command as one string.
+
+If this is added, it is `couldyou mcp`: a stdio MCP server that the
+agent starts in the sandbox, with the tools `run` and `resume`. It
+talks to the runner with the same signed messages as the `couldyou`
+command. It is not in the local pasteless: the agent would need an HTTP
+port on the host, and a trusted process would read MCP from the agent.
+
+- **Recommendation:** later, if agents miss `couldyou` or quote
+  commands wrongly in real use.
+
+### 7.16 Checks after the run (later)
+
+The runner could watch what a command does, for example with strace:
+the files that it opens and writes, the processes and the network
+connections. Then it could compare this with the declared mode and the
+declared secrets.
+
+- The rule is not defined yet: which observations break which
+  declaration.
+- Agents make mistakes. Thus a broken declaration counts as a strike,
+  and only the third strike bans the requester: its key is removed.
+- **Recommendation:** later. Define the rule first, from real cases.
+
+## 8. Alternatives considered
+
+Each entry names an alternative, and says why this design does not use
+it now.
+
+### 8.1 Authority
+
+- **Unsigned requests or unsigned decisions, for example from the
+  terminal of the runner.** Pasteless lets agents run commands where
+  they cannot go by themselves: it is a door for agents into an
+  environment. Nobody else may use this door. Thus every request is
+  signed by a requester key, and every decision is signed by a device
+  key, also on the local machine. No third party, and not
+  pasteless.dev, can inject a request or an approval. There is one
+  rule, with no exception to maintain.
+- **pasteless.dev checks the approvals.** It is tempting to
+  give control to pasteless.dev, because it already handles sign-in,
+  OAuth and SSO. But then pasteless.dev could tell a runner what to
+  run, and a compromise of pasteless.dev would let an attacker run
+  commands in all environments. Thus decisions are made locally: each
+  runner verifies the signatures itself, and pasteless.dev only
+  forwards messages that it cannot make, change or read.
+- **Encryption of outputs only.** The command, the diff and the facts
+  are as sensitive as the output: they contain source code, host
+  names, and sometimes values. Thus everything is encrypted end to end,
+  also on the local socket, with one code path.
+
+### 8.2 Approval
+
+- **Approval from a web page or with WebAuthn.** Not in version 1, to
+  keep the design simple. The server would deliver the code that shows
+  the command and asks for the signature, so a compromised server could
+  show one command and get another one signed. A web or phone approval
+  can come later, if users need it and if it can work without letting
+  pasteless.dev approve.
+- **An advisor whose verdict the facts can lower.** The verdict stays as
+  the advisor gave it. Eligibility for auto-accept is a separate rule
+  that comes after it, and uses facts only. Thus the record shows what
+  the advisor said, and what the rules decided.
+- **No auto-accept.** With many requests each day, a person cannot
+  approve each one. Auto-accept is a setting of the approval UI of each
+  user, limited by the eligibility rules.
+- **A flag in the decision that says "automatic".** A modified approval
+  UI could set it or not. The runner records only what it can verify.
+- **Batches of approvals.** The approver cannot see in which order the
+  commands will run, and a batch hides a request among others.
+
+### 8.3 Agents
+
+- **An MCP server in the sandbox (`couldyou mcp`) in version 1.** It
+  gives discovery and avoids quoting errors, but it adds a second
+  client to maintain. It is open question 7.15.
+- **An MCP server in the local pasteless.** The agent would need an
+  HTTP port on the host, and a trusted process would read MCP from the
+  agent.
+- **A step that prepares the sandbox.** There are many kinds of
+  sandboxes. The user prepares the sandbox, and installs `couldyou` in
+  it.
+- **An unsigned path for agents that cannot sign.** A compromised
+  server could inject requests that look like requests of the agent.
+- **A timestamp set by the requester.** The agent controls it. A date
+  far in the past could push a user to approve a command that they
+  think has waited a long time. The runner records the arrival time
+  with its own clock instead.
+
+### 8.4 Environments and the review
+
+- **One queue for each environment.** A request of one user that waits
+  for an approver would stop the requests of all the other users.
+- **A global mode switch on the runner.** A switch would change the
+  meaning of requests that are already in the queue. Each request
+  declares its mode instead, and the approval UI has its own mode for
+  auto-accept.
+- **A mode set only by the approver.** It would not tell the runner
+  what to enforce. With a declaration in each request, the runner
+  enforces `read`, and a wrong declaration gets the request denied.
+  Thus the declaration of the agent can only make the outcome
+  stricter.
+- **No default mode, or `write` as the default.** `read` is the safest
+  mode, and a command that writes gets a clear denial that says which
+  mode to declare.
+- **Secret files visible in `write` mode.** Each command sees only the
+  credentials that it declares, in every mode.
+- **Approval of any request in the queue, in any order.** A review
+  could then show a state that other commands changed. Only the head
+  of a queue is approved, and a new review is made if a command ran in
+  between.
+- **Commands in a private copy of the directory.** This makes "what
+  runs is what was reviewed" exact, but paths, `.git` and build outputs
+  are not where the user expects them. The command runs in the real
+  directory, and the runner checks the directory just before the run.
+  More is in open question 7.6.
+- **A file format for environments.** The launcher (systemd, or
+  `pasteless`) already gives the user, the directory and the process
+  environment.
+
+### 8.5 Keys
+
+- **More than one enrollment procedure** (code comparison, device
+  flow). Not in version 1, to keep the design simple. One procedure
+  (invite and join) serves requesters, devices, runners and members.
+  Others can come later if users need them.
+- **One keyring for each organization, with the devices of all
+  members.** Devices and requesters belong to a user, who keeps them
+  in all organizations. Runners would also need the devices of all
+  members. Thus there are two keyrings, and a runner gets a user
+  keyring only when that user acts.
+- **A single root key.** The loss of one device would stop all
+  changes. Holders pin version 1 of a keyring, and any allowed device
+  signs the next version.
+- **Keyring versions that expire.** Not in version 1, to keep the
+  design simple. Also, in personal use only a device could sign the
+  freshness, and a stolen device can sign it too. A separate key for
+  freshness can come later (open question 7.7).
+- **Requester keys that live while they are used.** A thief who uses a
+  stolen key would keep it alive. A key expires 7 days after it
+  joined.
