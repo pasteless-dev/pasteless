@@ -25,7 +25,6 @@ object that follows ADR 0005:
  "org": null,
  "roles": null,
  "secret": "<32 random bytes, base64url>",
- "account": null,
  "expires": "2026-11-28T10:10:00Z"}
 ```
 
@@ -38,15 +37,13 @@ object that follows ADR 0005:
 - `org` and `roles` are for a member: the name of the organization, and the
   roles that the admin gives. They are `null` for the other kinds.
 - `secret` is a random secret of 32 bytes. It is used one time.
-- `account` names the account of the inviter on pasteless.dev, as an opaque
-  text of at most 128 characters. pasteless.dev needs it to forward the
-  `join` to the right approval UI. It is `null` when the join stays on one
-  machine. The invite does **not** choose the transport. The joiner uses the
-  transport that its own settings give: `couldyou.sock` (or `PASTELESS_SOCKET`)
-  in a sandbox, and `PASTELESS_URL` for pasteless.dev. Version 1 of the code
-  has no pasteless.dev transport, so it refuses an invite with an `account`
-  and says why.
-  Version 1 of the code supports only `relay`.
+- The invite does **not** say how to reach the approval UI. The joiner uses
+  the transport that its own settings give: `couldyou.sock` (or
+  `PASTELESS_SOCKET`) in a sandbox, and `PASTELESS_URL` for pasteless.dev.
+  Each transport finds the approval UI from the `pin` in the `join` message.
+  The relay sends a `join` to all approval UIs on the machine. pasteless.dev
+  sends it to the approval UIs of the account that has the keyring with this
+  pin (section 2.1 of the design). Version 1 of the code has only the relay.
 - `expires` is a UTC time. The default is 10 minutes after the invite is
   made. The most is 24 hours.
 - The string has at most 1,024 characters.
