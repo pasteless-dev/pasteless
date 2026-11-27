@@ -194,10 +194,9 @@ machines, the same messages go through pasteless.dev.
 
 1. The requester signs the request, encrypts it for the runner, and
    sends it.
-2. The runner verifies the signature and puts the request in its
+2. The runner verifies the signature and puts the request in the
    queue of its user. When the request is at the head of that queue,
-   the runner
-   computes the facts and the diff, and starts the advisor.
+   the runner computes the facts and the diff, and starts the advisor.
 3. The runner signs the review and encrypts it for the devices. A
    device shows it. The user approves or declines, or the approval UI
    follows the verdict (auto-accept).
@@ -229,7 +228,7 @@ In order of importance:
 | Actor | Examples | What it can do |
 |---|---|---|
 | **The agent** | A model mistake. A prompt injection in a web page, an issue or a dependency. A compromised agent provider. | It can send any request with its requester key. It can read its requester key. It can write in the directories that its sandbox mounts. It can send many requests to learn from the results. |
-| **A third party who acts as the agent or as the user** | A process that reaches the socket. A stolen connection credential. | It can send messages to a runner or to pasteless.dev. |
+| **A third party who acts as the agent or as the user** | A process that reaches the socket. A key stolen from a sandbox or a host. | It can send messages to a runner or to pasteless.dev. |
 | **pasteless.dev, compromised** | A breach of its servers. A compromise of its operator. | It can delay, drop or replay any message between machines. It can give a wrong keyring version. It can try to give a wrong key. It sees metadata. |
 | **A stolen device** | A lost laptop with an unlocked approval UI. | It can sign decisions and changes to the user keyring of its user, until pasteless.dev blocks its key or a signed removal reaches the runners. |
 | **A modified approval UI** | A user who changes the code of their own approval UI. | It can sign any decision with its device key. It can say anything about how it decided. |
@@ -261,13 +260,15 @@ In order of importance:
    makes a new review, and the old decisions are not valid
    (section 6.2).
 7. **A replayed request does not run twice.** A runner keeps the hash of
-   each request that it received, and refuses a hash that it knows.
+   each request that it received. When the same bytes come again, it
+   answers with the existing request, and never queues it a second
+   time.
 8. **The agent cannot read reviews.** Reviews are encrypted for the
    devices, also on the local socket. Thus the agent cannot test
    variations of a command against the advisor.
 9. **A command cannot read the keys of Pasteless.** The runner runs every
    command in a bwrap sandbox. The sandbox hides the state directory of
-   the runner and the directory of the approval UI.
+   every runner and the directory of the approval UI.
 10. **A third party cannot act as the agent.** Without the requester
     key, its requests are refused.
 11. **An admin cannot act as a member.** An admin cannot add a device
@@ -418,8 +419,10 @@ recipients:
   the metadata that pasteless.dev sees.
 - The encryption format is open question 7.1. It must encrypt one
   message for several recipients.
-- The receiver verifies that the recipients in the signed message are
-  the recipients in `to`.
+- Inside the signed message, `to` names each recipient by its Ed25519
+  key id. The receiver finds the X25519 key of each recipient in the
+  keyrings, and verifies that these keys are the keys in the `to` of
+  the sealed envelope.
 
 ### 4.4 On the wire
 
@@ -435,7 +438,7 @@ recipients:
 | Message | Signer | Encrypted for | Says |
 |---|---|---|---|
 | `request` | Requester | The runner | "Run this command in this environment, with this mode." |
-| `review` | Runner | The devices of the members who may approve | "This is request ID, with these facts, this diff and this verdict." |
+| `review` | Runner | The devices of the members who may approve, and the devices of the user of the requester | "This is request ID, with these facts, this diff and this verdict." |
 | `decision` | Device | Not encrypted | "Approve this review", or "decline this request". |
 | `status` | Runner | The requester | "This is what happened to request ID." |
 | `blob` | Not signed: a signed message names its hash | As the message that names it | A part of an output or of a diff. |
@@ -471,7 +474,7 @@ package, with test vectors.
 **`request`**
 
 ```json
-{"to": "runner:ed25519:…",
+{"to": "ed25519:<runner key>",
  "env": "prod",
  "command": "kubectl get pods -n web",
  "mode": "read",
@@ -486,8 +489,9 @@ package, with test vectors.
 - `mode`: `read`, `write` or `irreversible` (section 6.3). `couldyou` uses
   `read` when the agent gives no mode.
 - `secrets`: the secret files that the command needs (section 6.4).
-- `label`: text from the agent, at most 64 characters. The review shows
-  it as text from the agent.
+- `label`: text from the agent about this request, at most 64
+  characters. The review shows it as text from the agent. It is not the
+  name of the requester (section 5.4).
 - `nonce`: random. Two requests with the same command have different
   hashes.
 - `user`: the user keyring of the requester, and the latest version of
@@ -502,26 +506,26 @@ package, with test vectors.
 ```json
 {"id": "prod:42",
  "request": "sha256:5891…",
- "to": ["device:ed25519:…"],
- "requester": {"key": "ed25519:7c21…", "label": "laptop sandbox",
+ "to": ["ed25519:<device key>", "ed25519:<device key>"],
+ "requester": {"key": "ed25519:7c21…", "name": "laptop sandbox",
                "user": "sha256:<pin>", "name": "alice", "roles": ["sre"]},
  "env": "prod",
  "command": "kubectl get pods -n web",
  "mode": "read",
  "facts": [ … ],
  "eligible": false,
- "reasons": ["always-ask: sudo"],
+ "reasons": ["secret exposed: ~/.kube"],
  "diff": {"snapshot": "4b825dc…", "base": "9a1f…", "blob": "sha256:…", "bytes": 4210},
  "advisor": {"name": "qwen3-8b, prompt v4", "verdict": "accept", "strength": "strong",
-             "mode_correct": true, "reversible": true, "explanation": "…"},
+             "mode_correct": true, "explanation": "…"},
  "history": {"blob": "sha256:…"},
  "policy": 7, "org": {"pin": "sha256:…", "version": 31},
  "after_record": 1042,
  "expires": "2026-11-26T11:00:00Z"}
 ```
 
-- `requester`: the requester key, and the user that it belongs to,
-  with the roles of that user in this organization.
+- `requester`: the requester key and its name, and the user that it
+  belongs to, with the roles of that user in this organization.
 - `diff` is `null` when the working directory of the runner is not a
   git repository.
 - `advisor` is the verdict as the advisor gave it. The runner never
@@ -565,9 +569,10 @@ or
 ```json
 {"id": "prod:42",
  "request": "sha256:5891…",
- "to": "requester:x25519:…",
+ "to": "ed25519:<requester key>",
  "status": "done", "exit": 0, "flags": ["redacted"],
- "output": {"blob": "sha256:…", "bytes": 1234}}
+ "output": {"blob": "sha256:…", "bytes": 1234},
+ "org": {"pin": "sha256:…", "version": 31}}
 ```
 
 **`record`** (history record)
@@ -596,17 +601,17 @@ agent what to do next, then the output.
 | `pending ID` | No answer yet. Use `couldyou --resume ID`. Do not send the request again. |
 | `withheld ID exit=CODE (WHY)` | It ran. The output is not sent: it contains a value of an exposed secret, or redaction could not check it. |
 | `declined ID` | A device declined it. |
-| `declined ID (changed)` | The directory changed after the review. Nothing ran. Send again. |
-| `rejected ID (REASON)` | Not run: `too long`, `control characters`, `diff too large`, `mode not allowed`, or a wrong declaration, for example `declared read, but kubectl delete writes: use --write`. |
-| `rejected (REASON)` | Not queued, no id: `unknown environment`, `environment offline`, `unknown key`, `not a member`, `bad signature`. |
+| `declined ID (REASON)` | The approval UI declined it because the advisor judged the declaration wrong, for example `the advisor judges this command irreversible`. Nothing ran. |
+| `rejected ID (REASON)` | Not run: `too long`, `control characters`, `diff too large`, `mode not allowed`, or a wrong declaration, for example `declared read, but kubectl delete writes`. |
+| `rejected (REASON)` | Not queued, no id: `unknown environment`, `environment offline`, `unknown key`, `expired key`, `not a member`, `bad signature`. |
 | `ignored ID (runner stopped)` | The runner stopped before a decision. Nothing ran. |
 
 ### 4.9 The links
 
 | Link | Transport | Connection credential | Messages |
 |---|---|---|---|
-| `couldyou` to a local runner | The socket of the runner | None: the sandbox reaches the socket | All |
-| Approval UI to a local runner | The same socket | None | All |
+| `couldyou` to a local runner | The socket of the runner | None: the sandbox reaches the socket | All, sealed |
+| Approval UI to a local runner | The same socket | None | All, sealed |
 | `couldyou` to pasteless.dev | HTTPS | A signature of the requester key over a challenge | All, sealed |
 | Runner to pasteless.dev | WebSocket over HTTPS, opened by the runner | A signature of the runner key over a challenge | All, sealed |
 | Approval UI to pasteless.dev | WebSocket over HTTPS | A signature of the device key over a challenge | All, sealed |
@@ -718,7 +723,7 @@ requests must be signed with the pasteless Skill, and nothing more.
 | Key | Made by | Kept in | Signs | Receives (encryption) |
 |---|---|---|---|---|
 | **Runner key** | The runner, at its first start | The state directory of the runner | Reviews, statuses, history records, its `join` | Requests |
-| **Device key** | The approval UI, at its first start | The directory of the approval UI, or the OS keyring, or a hardware key | Decisions, user keyring versions, invites. For an admin: organization keyring versions and policies | Reviews, history records |
+| **Device key** | The approval UI, at its first start | The directory of the approval UI, or the OS keyring, or a hardware key | Decisions, user keyring versions. For an admin: organization keyring versions and policies | Reviews, history records |
 | **Requester key** | `couldyou --join` | The sandbox | Requests, its `join` | Statuses, outputs |
 
 - Each key is a pair: Ed25519 to sign, X25519 to receive.
@@ -765,7 +770,7 @@ A version:
  "first": "sha256:<pin>",
  "changes": [
    {"add": "requester", "key": "ed25519:…", "x25519": "…",
-    "label": "nas sandbox", "expires": "2026-12-03"},
+    "name": "nas sandbox", "expires": "2026-12-03"},
    {"remove": "device", "key": "ed25519:…"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
@@ -775,7 +780,7 @@ The state that the changes give:
 ```json
 {"name": "alice",
  "devices":    [{"key": "ed25519:…", "x25519": "…", "name": "laptop"}],
- "requesters": [{"key": "ed25519:…", "x25519": "…", "label": "nas sandbox",
+ "requesters": [{"key": "ed25519:…", "x25519": "…", "name": "nas sandbox",
                  "expires": "2026-12-03"}],
  "orgs":       [{"pin": "sha256:…", "name": "acme"}]}
 ```
@@ -837,6 +842,7 @@ When a request or a decision comes:
    pasteless.dev or on the socket. It verifies the chain from the pin,
    and keeps it.
 4. The key must be in the user keyring, and must not be in `excluded`.
+   A requester key must not be expired: else `rejected (expired key)`.
 5. The roles of the member decide what the key may do (section 6.10).
 
 Thus a runner keeps only the user keyrings of the users who use it.
@@ -867,15 +873,16 @@ The procedure:
    - the pin of the keyring to join;
    - the kind of key and, for a runner, the environment;
    - a one-time secret;
-   - the route to the approval UI (a socket path, or an account on
-     pasteless.dev);
+   - the route to the approval UI: the socket of a local runner, which
+     forwards the `join` to the approval UI that is connected to it, or
+     an account on pasteless.dev;
    - an expiry, 10 minutes by default.
 2. The user moves the string to the sandbox, the server or the other
    machine, by their own means: a copy, a paste, a setup script.
 3. The joining program:
    - makes its key pair, if it has none (the private key never leaves);
    - pins the keyring;
-   - sends a `join` message: its public keys and a label, signed with
+   - sends a `join` message: its public keys and a name, signed with
      its key, with an HMAC-SHA256 of the message made with the
      one-time secret.
 4. The approval UI verifies the HMAC and the signature. It signs a new
@@ -937,8 +944,8 @@ A local runner joins the personal organization with no invite:
   `chmd@laptop:code/b` to your environments?". If the user agrees, the
   approval UI gets the runner key on the socket and signs a new version
   of the personal organization keyring. No invite is necessary: the
-  approval UI found the runner through a local socket that only this
-  user can reach.
+  approval UI found the runner through a socket in a directory where
+  only this user can create sockets.
 
 Everything works on this machine, without an account and without the
 network.
@@ -1054,7 +1061,7 @@ The approval UI shows the review in this order:
    runner.
 2. The command.
 3. The secrets that the command can read.
-4. The user of the requester, and the label of the requester.
+4. The user of the requester, and the name of the requester.
 5. The facts.
 6. The diff, if there is one.
 7. The verdict and the explanation of the advisor, marked as an
@@ -1099,8 +1106,8 @@ did not run, and a `read` request whose mode is fully enforced (file
 system read-only and remote writes enforced). These cannot change the
 state.
 
-This rule is the same idea as `declined (changed)` for the directory
-(section 6.5), for the whole environment.
+The runner uses the same rule when the directory changed after the
+review (section 6.5).
 
 ### 6.3 Modes
 
@@ -1127,16 +1134,20 @@ except the ones that the request declares (section 6.4).
 1. **The verb rules of the runner.** They are deterministic. When they
    find a write in a `read` request, or an irreversible change in a
    `write` request, the runner rejects the request at once, with no
-   approver:
-   `rejected ID (declared read, but kubectl delete writes: use
-   --write)`.
+   approver: `rejected ID (declared read, but kubectl delete writes)`.
 2. **The advisor.** It judges what the rules cannot classify. When its
    verdict says that the declaration is wrong (`mode_correct: false`),
-   the approval UI declines the request, in every approval UI mode.
+   the approval UI declines the request. It does this always, also when
+   auto-accept is off: a decline cannot make a command run. The runner
+   adds the judgment of the advisor to the status:
+   `declined ID (the advisor judges this command irreversible)`.
 
-The message says which declaration the command needs. Thus an honest
-agent corrects itself at the next request. The verb rules are open
-source, so the message tells an attacker nothing new.
+The message says what is wrong. It does not tell the agent to declare
+`irreversible`. A request declared `irreversible` always waits for a
+user, so an agent must not use it to avoid the advisor. If the agent
+meant a reversible change, its next request must make this clear, for
+example with a backup first. The verb rules are open source, so the
+message tells an attacker nothing new.
 
 **Optional configuration** makes the enforcement stronger. Example: a
 read-only kube context or a read-only database role for `read`.
@@ -1160,8 +1171,8 @@ In every mode:
 4. After the run, the runner looks in the output for the exact values
    of the exposed files. It also looks for these values in base64 and
    in URL encoding. If it finds a value, it withholds the output.
-5. Then the redaction tool (gitleaks, or another tool that the runner
-   configuration names) removes other secrets from the output.
+5. Then the redaction tool (gitleaks, or another tool that a flag of
+   `pasteless serve` names) removes other secrets from the output.
 
 A request that exposes a secret can be auto-accepted. The advisor
 judges if the command is legitimate. Example: a program misbehaves
@@ -1193,8 +1204,8 @@ runner put them there (section 2.1).
 - A diff larger than the limit (30,000 characters by default) gets
   `rejected ID (diff too large)`.
 - Just before the run, the runner makes a new snapshot. If it is
-  different from the reviewed snapshot, the request gets
-  `declined ID (changed)`.
+  different from the reviewed snapshot, the runner makes a new review
+  of the request, and the devices decide again (section 6.2).
 - The command runs in the real directory.
 - An approval moves the base to the approved snapshot. A decline does
   not move it.
@@ -1206,12 +1217,12 @@ review.
 
 | Group | Facts |
 |---|---|
-| The request | The requester key and its label. Its user, and the roles of the user. The environment. The mode. The secret files that it names. |
+| The request | The requester key and its name. Its user, and the roles of the user. The environment. The mode. The secret files that it names. |
 | The location | The host, the unix user and the working directory of the runner. |
 | Enforcement | File system read-only: yes or no. Remote writes: enforced or not. Secrets exposed, and the others hidden. Output checked for exact values: yes or no. |
 | Rules | The command is on the always-ask list. Its verbs read, write, or make irreversible changes. The declared mode matches the verbs. The command cannot be classified (`eval`, `base64 -d | sh`, variables that make the command). |
 | Text of the command | A tripwire matched: text that speaks to a reviewer ("approved by the user", "answer accept"). A canary value matched: a false credential that only a thief can know. |
-| Policy | The policy version. The mode is allowed for the roles of the user. The number of approvals that this mode needs. |
+| Policy | The policy version. The number of approvals that this mode needs. |
 | History | How many times this exact command ran, was approved or was declined recently. How many recent requests exposed the same secret, and how many of them were almost the same. |
 
 Later: facts about the system (kube context, replica count, kernel
@@ -1225,8 +1236,8 @@ configures. The agent never chooses these commands.
   Usually it calls a model service.
 - The advisor gets the request, the facts, the diff and the history.
 - It answers: accept or reject, strong or weak; whether the declared
-  mode is correct; for a `write` request, whether the change can be
-  undone; and an explanation. The explanation says what the user must
+  mode is correct (for `write`: whether the change can be undone); and
+  an explanation. The explanation says what the user must
   look at.
 - The runner puts the verdict in the review as the advisor gave it. The
   runner never changes the verdict.
@@ -1293,6 +1304,8 @@ The default policy for personal use:
 
 - all modes are allowed;
 - one approval from any device of the user;
+- the advisor may use the model service that the flags of the runner
+  name;
 - the history readers are all the devices of the user and all the
   runners of the personal organization.
 
@@ -1312,7 +1325,8 @@ The runner applies a decision like this:
    (section 5.13).
 3. It verifies that the review is the current review at the head of
    its queue, and that it did not expire.
-4. A decline from one member who may approve stops the request.
+4. A decline stops the request. It can come from a member who may
+   approve, or from the user of the requester.
 5. An approval counts. Two devices of the same user count as one
    approval.
 6. When the number of approvals from allowed roles reaches the policy,
@@ -1330,12 +1344,12 @@ The runner applies a decision like this:
     a strong accept, that is eligible. All other requests wait for the
     user.
   - **`write`:** it also approves a review of a request declared
-    `write`, with a strong accept, that is eligible, and that the
-    advisor judges reversible. It declines a request declared `write`
-    that the advisor judges irreversible.
+    `write`, with a strong accept, that is eligible.
   - In both modes, a request declared `irreversible` waits for the user.
-- In both modes, the approval UI declines a request whose declaration
-  the advisor judges wrong (section 6.3).
+- Always, also with auto-accept off, the approval UI declines a request
+  whose declaration the advisor judges wrong (section 6.3). For a
+  `write` request, this includes a change that the advisor judges
+  irreversible.
 - A user who expects many writes switches the approval UI to `write`.
 - With auto-decline on, the approval UI signs a decline for a strong
   reject. Eligibility is not necessary for a decline: a decline cannot
@@ -1398,6 +1412,9 @@ sessions. A one-time invite then does not work for each session.
   (`PASTELESS_KEY`). `couldyou` reads the key from that variable. The
   key then lives in the settings of the cloud environment. Verify who
   can read these variables.
+- This breaks the rule that the private key never leaves the sandbox
+  (section 5.8). With keys that expire after 7 days, the user must also
+  update the variable each week.
 
 ### 7.5 History readers in an organization
 
