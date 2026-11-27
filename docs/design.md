@@ -498,8 +498,12 @@ Each message is in a DSSE envelope (Dead Simple Signing Envelope):
 
 - The signature covers the type and the message together. A signature
   for one type is not valid for another type.
-- The **hash of a message** is the SHA-256 of the type and the message.
-  Other messages name a message by this hash.
+- The **hash of a message** is the SHA-256 of `PAE(type, message)`, the
+  DSSE pre-authentication encoding `"DSSEv1" SP LEN(type) SP type SP
+  LEN(message) SP message` (lengths in decimal, no leading zeros), written
+  `sha256:<64 lowercase hex digits>`. The lengths make the hash cover the
+  type and the message with no ambiguity. Other messages name a message by
+  this hash. Every implementation must compute it this way.
 - All signatures are Ed25519.
 
 ### 4.3 The sealed envelope
