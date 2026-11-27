@@ -1429,6 +1429,9 @@ The review gives `eligible` and the `reasons`.
 
 ### 6.10 Policy and decisions
 
+The fields of the policy, the rules that apply them and the default
+policy are in ADR 0009.
+
 An admin signs the policy of each environment. The approval UI of the
 admin publishes it as it publishes keyring versions: the relay and
 pasteless.dev keep a copy, and the `keyring` question returns it. A

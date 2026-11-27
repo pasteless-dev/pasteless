@@ -13,3 +13,4 @@ The rows with status `proposed` are the open questions.
 | [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | accepted |
 | [0007](0007-wire-frames.md) | Wire frames and questions | accepted |
 | [0008](0008-relay-behavior.md) | Relay behavior | accepted |
+| [0009](0009-policy-message.md) | The policy message | proposed |
