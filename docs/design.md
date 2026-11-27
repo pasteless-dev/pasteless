@@ -988,6 +988,9 @@ Thus a runner keeps only the user keyrings of the users who use it.
 There is one procedure to add a key to a keyring. The owner of the
 keyring makes an invite. The new key joins with it.
 
+The exact formats of the invite string and of the `join` message, the
+bytes of the HMAC and the checks of the approval UI are in ADR 0011.
+
 | To add | Invite, on an approval UI | Join |
 |---|---|---|
 | A requester | `pasteless invite` (by the user) | `couldyou --join STRING`, in the sandbox |
