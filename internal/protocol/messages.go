@@ -31,8 +31,8 @@ const (
 	MaxSecrets  = 32
 	MaxSecret   = 256 // bytes
 	MaxFacts    = 256
-	MaxText     = 4096 // bytes, for one fact value or one explanation
-	MaxApprover = 1024 // devices in the `to` of a review
+	MaxText     = 4096          // bytes, for one fact value or one explanation
+	MaxApprover = MaxRecipients // devices in the `to` of a review
 )
 
 // Mode is what a request declares that the command does (design 6.3).

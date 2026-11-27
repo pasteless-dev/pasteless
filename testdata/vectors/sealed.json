@@ -1,0 +1,241 @@
+{
+  "comment": "Sealed envelopes of Pasteless (ADR 0002). `open_with` must open each valid case to plaintext_hex, and must fail on each invalid case. The layout is in internal/protocol/seal.go and docs/decisions/0002-encryption-format.md.",
+  "suite": {
+    "kem": "DHKEM(X25519, HKDF-SHA256) 0x0020",
+    "kdf": "HKDF-SHA256 0x0001",
+    "aead": "ChaCha20-Poly1305 0x0003"
+  },
+  "x25519_private_keys_hex": {
+    "alice": "274a70d5265b3800a1b82f32ca23d483c4a9e90a011815af2845302344ff8921",
+    "bob": "bd1aeacd1096b8c771b25b5d9287eb4579328db2ff0fbfe3cc4a44087d2bd6a8",
+    "carol": "007e43d8c48a51b5c82ee89c0418eae5c33136dfe4a650cce266aadc6f077d0e"
+  },
+  "valid": [
+    {
+      "name": "one recipient",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQABq/aMC3U4kzEpjj/f4/wVlFVo/xNXLcQ6Fb3LgKSZ+R1/0+j3Gkqzx2pLAMzSAGmNcPByVSR1x1N78FNH73rYxAQvCNpbpFL4uM7lPmFogAZZSQ6nR5HPT+aGNT/jFrd48lW7mrUykVice+N3Oa+vbMe9gTli5gTgld1L1KLRwkGiNMfkckiEEjFLjqDmINzr3Z6+wobO73e5KoY+ptXXSedzZyqN7ElS0ciuVFI0gUhIH8OB0OROgcuf6w==",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09"
+        ],
+        "type": "review",
+        "env": "prod",
+        "bytes": 190
+      },
+      "plaintext_hex": "7b227061796c6f616454797065223a226170706c69636174696f6e2f766e642e70617374656c6573732e7265766965772e76312b6a736f6e222c227061796c6f6164223a226533303d222c227369676e617475726573223a5b5d7d"
+    },
+    {
+      "name": "two recipients, first",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      },
+      "plaintext_hex": "7b227061796c6f616454797065223a226170706c69636174696f6e2f766e642e70617374656c6573732e7265766965772e76312b6a736f6e222c227061796c6f6164223a226533303d222c227369676e617475726573223a5b5d7d"
+    },
+    {
+      "name": "two recipients, second",
+      "open_with": "bob",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      },
+      "plaintext_hex": "7b227061796c6f616454797065223a226170706c69636174696f6e2f766e642e70617374656c6573732e7265766965772e76312b6a736f6e222c227061796c6f6164223a226533303d222c227369676e617475726573223a5b5d7d"
+    },
+    {
+      "name": "empty message",
+      "open_with": "carol",
+      "sealed": {
+        "sealed": "AQABrY5/uy+gJzaUGkycEzmg0Ee4ZCqFM8cuGrs2s3fb8DWm0xWNREa5+rpLNKRRdFjox9qTRwhLfqlljpr6NFqSo0SA40qmz3pBm+gIuUh6N1yDMF5ZasKGiVaQ9SgPE4+n",
+        "to": [
+          "x25519:d98fe5f859b1ebd6fb7ee6ce7155c486d2fa136df697ac2b530571decbabf54d"
+        ],
+        "type": "blob",
+        "env": "prod",
+        "bytes": 99
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "a recipient removed",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      }
+    },
+    {
+      "name": "a recipient replaced",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:d98fe5f859b1ebd6fb7ee6ce7155c486d2fa136df697ac2b530571decbabf54d"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      }
+    },
+    {
+      "name": "content changed",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVX",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      }
+    },
+    {
+      "name": "content start changed",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzoljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      }
+    },
+    {
+      "name": "content truncated",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtU=",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 269
+      }
+    },
+    {
+      "name": "first encapsulation changed",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnMk0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      }
+    },
+    {
+      "name": "not a recipient",
+      "open_with": "carol",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      }
+    },
+    {
+      "name": "other env",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "review",
+        "env": "staging",
+        "bytes": 270
+      }
+    },
+    {
+      "name": "other type",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "status",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      }
+    },
+    {
+      "name": "recipients in another order",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153",
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      }
+    },
+    {
+      "name": "version changed",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AAACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 270
+      }
+    },
+    {
+      "name": "wrong bytes",
+      "open_with": "alice",
+      "sealed": {
+        "sealed": "AQACnck0Eyrfi8BBZG1A51S8dFtxj3heROqdzhQ6mw0nVBgAQN3s8RrWytJGlzKCJiqQRC85fhJH7Gqk+k9W1HGcd2KeaSDlNADXg0QY6QZuaZgB6fWORZnZB2aX5vDS1sUAsW0EdUYUaLNghSNZdndCK7YoEAGB21sFqO5uYnin9+0S9cppruUmcur8AoPhkeepR6mdiKCW6iGW/eVcuSl5kzsljZygvV9/hpJcP0h5BfLPGj9kLGDhiPUKLV1frt3xu3dTvFDMwjvpRoM8R3elVBayCWXh+dCTPh9bfeXX1QdW1KjF4MCnVNNRjzImA+tRAuKxginQfUvCFm2ztakHqE25QDUZqVAjOtVW",
+        "to": [
+          "x25519:6b44b6ab8aa7ee48e6aeb8911a5f80def61b6e3c2b3129771e1024420bed5c09",
+          "x25519:9c85b0d70598a5ff133e5c95cdb5d4752aef62f9a3d7284a501113bc1a1d4153"
+        ],
+        "type": "review",
+        "env": "chmd@laptop:code/b",
+        "bytes": 271
+      }
+    }
+  ]
+}
