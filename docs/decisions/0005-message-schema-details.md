@@ -35,6 +35,8 @@ schema, so the choices are recorded here.
 - **`hello`** carries `protocol` (versions), `role` (`requester`, `runner`
   or `device`), `env` (a runner), `keys` (a device) and `keyrings`. The
   highest common version is used.
+- **Recipients:** a review is sealed for at most 256 devices (ADR 0002), so
+  `to` in a review has at most 256 entries.
 - **A line** ends with `\n` only, and has at most 65,536 bytes without it.
 
 ## Consequences
