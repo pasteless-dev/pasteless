@@ -1004,9 +1004,11 @@ The procedure:
    - the pin of the keyring to join;
    - the kind of key and, for a runner, the environment;
    - a one-time secret;
-   - the route to the approval UI: the local relay, which forwards
-     the `join` to the approval UI that is connected to it, or an
-     account on pasteless.dev;
+   - for a join through pasteless.dev, the account of the inviter, so
+     that pasteless.dev can forward the `join`. The invite never names
+     the transport: the joiner uses its own settings (the local relay,
+     or pasteless.dev). On one machine the relay forwards the `join` to
+     the approval UI that is connected to it;
    - for a requester, the environment that its requests go to when
      they name none;
    - an expiry, 10 minutes by default.

@@ -25,7 +25,7 @@ object that follows ADR 0005:
  "org": null,
  "roles": null,
  "secret": "<32 random bytes, base64url>",
- "route": "relay",
+ "account": null,
  "expires": "2026-11-28T10:10:00Z"}
 ```
 
@@ -38,7 +38,14 @@ object that follows ADR 0005:
 - `org` and `roles` are for a member: the name of the organization, and the
   roles that the admin gives. They are `null` for the other kinds.
 - `secret` is a random secret of 32 bytes. It is used one time.
-- `route` is `relay` (the local relay) or an `https://` URL of pasteless.dev.
+- `account` names the account of the inviter on pasteless.dev, as an opaque
+  text of at most 128 characters. pasteless.dev needs it to forward the
+  `join` to the right approval UI. It is `null` when the join stays on one
+  machine. The invite does **not** choose the transport. The joiner uses the
+  transport that its own settings give: `couldyou.sock` (or `PASTELESS_SOCKET`)
+  in a sandbox, and `PASTELESS_URL` for pasteless.dev. Version 1 of the code
+  has no pasteless.dev transport, so it refuses an invite with an `account`
+  and says why.
   Version 1 of the code supports only `relay`.
 - `expires` is a UTC time. The default is 10 minutes after the invite is
   made. The most is 24 hours.
@@ -123,8 +130,9 @@ line: "requester 'nas sandbox' joined".
    the pin and stop. If there is no such version after 60 seconds, stop with
    the message "no answer: the invite may be wrong, used or expired".
 4. A requester stores a file `requester.json` in its directory, next to
-   `requester.key`. It has no secret: `{"user": pin, "env": …, "route": …}`.
-   `couldyou` uses it to find the keyrings and the default environment.
+   `requester.key`. It has no secret: `{"user": pin, "env": …}`.
+   `couldyou` uses it to find the keyrings and the default environment. The
+   transport comes from the settings of the joiner, not from this file.
 5. Print a short paragraph for the instructions of the agent.
 
 If no approval UI is connected, the relay answers `offline` to the `join`
