@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/relay"
 	"github.com/pasteless-dev/pasteless/internal/runner"
@@ -56,6 +57,7 @@ type UI struct {
 	skipped []*Review // reviews that the user skipped
 	cur     *Review   // the review that the user sees now
 	stops   []func()
+	inv     *invite.Inviter // the invites that this UI made: in memory only (ADR 0011)
 }
 
 func (u *UI) now() time.Time {
@@ -67,13 +69,14 @@ func (u *UI) now() time.Time {
 
 func (u *UI) printf(format string, a ...any) { fmt.Fprintf(u.o.Out, format, a...) }
 
-// Run runs the approval UI until the context ends, the input ends, or the
-// relay closes. It starts a runner when the design says so (section 2.1).
-func Run(ctx context.Context, o Options) error {
+// open prepares the UI: the data directory, the keys, the relay and the
+// goroutines that read the relay and the terminal. The caller must call the
+// returned function when it is done.
+func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) {
 	if o.Wd == "" {
 		wd, err := os.Getwd()
 		if err != nil {
-			return err
+			return nil, nil, nil, err
 		}
 		o.Wd = wd
 	}
@@ -85,42 +88,50 @@ func Run(ctx context.Context, o Options) error {
 	}
 	dataDir, err := store.DataDir(o.DataDir)
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
 	st, err := store.Open(dataDir, true)
 	if err != nil {
-		return err
+		return nil, nil, nil, err
 	}
-	u := &UI{o: o, st: st}
-	defer func() {
-		for _, stop := range u.stops {
-			stop()
-		}
-	}()
+	u := &UI{o: o, st: st, inv: invite.NewInviter(o.Now)}
 	if err := u.identity(); err != nil {
-		return err
+		return nil, nil, nil, err
 	}
 	if o.StartRelay {
 		if err := relay.EnsureRunning(o.RelayDir); err != nil {
-			return err
+			return nil, nil, nil, err
 		}
 	}
 	nc, err := net.DialTimeout("unix", relay.PathsIn(o.RelayDir).UI, 5*time.Second)
 	if err != nil {
-		return fmt.Errorf("cannot connect to the relay in %s: %w", o.RelayDir, err)
+		return nil, nil, nil, fmt.Errorf("cannot connect to the relay in %s: %w", o.RelayDir, err)
 	}
 	u.nc = nc
-	defer nc.Close()
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	go func() { <-ctx.Done(); nc.Close() }()
-
 	u.frames = make(chan *protocol.Frame, 64)
 	u.lines = make(chan string, 16)
 	go u.readFrames()
 	go u.readLines()
+	return u, ctx, func() {
+		cancel()
+		for _, stop := range u.stops {
+			stop()
+		}
+		nc.Close()
+	}, nil
+}
 
-	if err := u.connect(); err != nil {
+// Run runs the approval UI until the context ends, the input ends, or the
+// relay closes. It starts a runner when the design says so (section 2.1).
+func Run(ctx context.Context, o Options) error {
+	u, ctx, done, err := open(ctx, o)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if err := u.connect(true); err != nil {
 		return err
 	}
 	if err := u.runners(ctx); err != nil {
@@ -195,11 +206,15 @@ func (u *UI) readLines() {
 }
 
 // connect sends hello, and the chains and policies that this device has.
-func (u *UI) connect() error {
-	_, x := u.id.Device.PublicKeys()
+// With keys, the relay sends this connection the reviews for the device. A
+// program that only makes an invite connects without them.
+func (u *UI) connect(withKeys bool) error {
 	h := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
-		Keys:     []protocol.X25519ID{protocol.NewX25519ID(x)},
 		Keyrings: []protocol.KeyringRef{u.id.UserRef(), u.id.OrgRef()}}
+	if withKeys {
+		_, x := u.id.Device.PublicKeys()
+		h.Keys = []protocol.X25519ID{protocol.NewX25519ID(x)}
+	}
 	if err := u.send(&protocol.Frame{Hello: h}); err != nil {
 		return err
 	}
@@ -489,6 +504,10 @@ func (u *UI) loop(ctx context.Context) error {
 }
 
 func (u *UI) onFrame(f *protocol.Frame) {
+	if f.Join != nil {
+		u.onJoin(f.Join)
+		return
+	}
 	if f.Error != nil {
 		u.printf("\nThe relay said %s: %s\n", f.Error.Code, f.Error.Text)
 		return
@@ -543,6 +562,10 @@ func (u *UI) promptIfIdle() {
 }
 
 func (u *UI) onLine(line string) error {
+	if fields := strings.Fields(line); len(fields) > 0 && strings.EqualFold(fields[0], "invite") {
+		u.cmdInvite(fields[1:])
+		return nil
+	}
 	cmd := strings.ToLower(strings.TrimSpace(line))
 	if u.cur == nil {
 		if cmd == "r" && len(u.skipped) > 0 {
@@ -563,7 +586,7 @@ func (u *UI) onLine(line string) error {
 		u.skipped = append(u.skipped, r)
 		u.printf("Skipped %s. It waits at the runner. Type r to see the skipped reviews again.\n", r.Msg.ID)
 	default:
-		u.printf("Type a, d or s > ")
+		u.printf("Type a, d or s (or invite) > ")
 	}
 	return nil
 }

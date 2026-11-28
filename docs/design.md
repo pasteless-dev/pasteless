@@ -1397,8 +1397,10 @@ In every mode:
    A hidden file does not look empty. It holds a notice: "This file is
    hidden by Pasteless. The user can show it to one command: run
    couldyou again, and name the file with --secret FILE." A hidden
-   directory is empty, with the notice in the file
-   `PASTELESS-HIDDEN.txt`. Thus an agent that reads a hidden file learns
+   directory has the names of its entries (the first 64), and each name
+   holds the notice. The directory also has the file
+   `PASTELESS-HIDDEN.txt`. The names show, and the content does not. Thus
+   an agent that reads a hidden file, or lists a hidden directory, learns
    at once what to do.
 3. The review shows: "exposes `.env`".
 4. After the run, the runner looks in the output for the exact values

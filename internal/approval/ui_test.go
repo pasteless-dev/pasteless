@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/couldyou"
-	"github.com/pasteless-dev/pasteless/internal/keyring"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/relay"
 	"github.com/pasteless-dev/pasteless/internal/runner"
@@ -124,56 +123,25 @@ func (l *lab) type_(line string) {
 	}
 }
 
-// addRequester gives the requester of couldyou a key, as an invite would.
-func (l *lab) addRequester() {
+// join makes the requester of couldyou join, with the command `invite` of the
+// UI and `couldyou --join`, as a user does.
+func (l *lab) join() {
 	l.t.Helper()
-	st, _ := store.Open(l.dataDir, false)
-	id, err := store.LoadIdentity(st)
-	if err != nil {
-		l.t.Fatal(err)
+	before := strings.Count(l.out.String(), "couldyou --join ")
+	l.type_("invite")
+	waitFor(l.t, "the invite", func() bool { return strings.Count(l.out.String(), "couldyou --join ") > before })
+	text := l.out.String()
+	k := strings.LastIndex(text, "couldyou --join ")
+	str := strings.Fields(text[k+len("couldyou --join "):])[0]
+	var out, errb bytes.Buffer
+	code := couldyou.Execute([]string{"--join", str, "--name", "test sandbox"}, &out, &errb,
+		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Couldyou, Every: 20 * time.Millisecond})
+	if code != 0 || !strings.Contains(out.String(), "couldyou --resume ID") {
+		l.t.Fatalf("join: exit %d\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
 	}
-	k, _, err := store.LoadOrCreateKey(store.RequesterKeyPath(l.reqDir))
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	pub, x := k.PublicKeys()
-	exp := time.Now().Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
-	v, err := id.User.Propose(id.Device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewKeyID(pub), X25519: protocol.NewX25519ID(x), Name: "sandbox", Expires: &exp})
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	if err := id.User.Append(v); err != nil {
-		l.t.Fatal(err)
-	}
-	if err := st.SaveUserChain(id.User); err != nil {
-		l.t.Fatal(err)
-	}
-	// Tell the relay, as another device of the user would.
-	nc, err := net.Dial("unix", l.paths.UI)
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	defer nc.Close()
-	for _, f := range []*protocol.Frame{
-		{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice, Keyrings: []protocol.KeyringRef{}}},
-		{Keyrings: &protocol.KeyringsFrame{Pin: id.User.Pin(), From: id.User.Version(), Versions: []protocol.Envelope{v}, Policies: []protocol.PolicyFrame{}}},
-	} {
-		line, err := f.Line()
-		if err != nil {
-			l.t.Fatal(err)
-		}
-		protocol.WriteLine(nc, line)
-	}
-	bufio.NewReader(nc) // the relay keeps the copy when the connection closes
-	time.Sleep(100 * time.Millisecond)
-	rf, err := store.NewRequesterFile(id.User.Pin(), "dev", "sandbox")
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	if err := store.WriteRequester(l.reqDir, rf); err != nil {
-		l.t.Fatal(err)
-	}
+	waitFor(l.t, "the UI to say it added the requester", func() bool {
+		return strings.Contains(l.out.String(), `Added the requester "test sandbox"`)
+	})
 }
 
 func (l *lab) couldyou(args ...string) (string, string, int) {
@@ -218,12 +186,12 @@ func TestFirstStartStartsARunnerAndApproves(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
 	}
-	l.addRequester()
+	l.join()
 
 	res := l.asyncCouldyou("echo", "hello")
 	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "[a] approve") })
 	review := l.out.String()
-	for _, want := range []string{"ON DEV — READ", "echo hello", "request dev:1", "From: sandbox, a requester of"} {
+	for _, want := range []string{"ON DEV — READ", "echo hello", "request dev:1", "From: test sandbox, a requester of"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("missing %q in the review:\n%s", want, review)
 		}
@@ -240,7 +208,7 @@ func TestDeclineAndSkip(t *testing.T) {
 	l := newLab(t)
 	l.start(l.options())
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
-	l.addRequester()
+	l.join()
 
 	res := l.asyncCouldyou("echo", "no")
 	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "echo no") })
@@ -273,7 +241,7 @@ func TestWrongAnswerAsksAgain(t *testing.T) {
 	l := newLab(t)
 	l.start(l.options())
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
-	l.addRequester()
+	l.join()
 	res := l.asyncCouldyou("echo", "x")
 	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "[a] approve") })
 	l.type_("maybe")
@@ -407,3 +375,131 @@ func TestStopsWhenTheContextEnds(t *testing.T) {
 }
 
 func ptr(n uint64) *uint64 { return &n }
+
+func TestInviteCommand(t *testing.T) {
+	l := newLab(t)
+	l.start(l.options())
+	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
+
+	l.type_("invite nowhere")
+	waitFor(t, "the error", func() bool {
+		return strings.Contains(l.out.String(), `no runner of your keyring has the environment "nowhere"`)
+	})
+	l.type_("invite a b")
+	waitFor(t, "the usage", func() bool { return strings.Contains(l.out.String(), "Use: invite [ENVIRONMENT]") })
+
+	l.join()
+	if !strings.Contains(l.out.String(), `sends its commands to "dev"`) {
+		t.Errorf("the invite does not name the environment:\n%s", l.out.String())
+	}
+	// The requester works: a command goes through with an approval.
+	res := l.asyncCouldyou("echo", "joined")
+	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "From: test sandbox") })
+	l.type_("a")
+	if r := get(t, res); r.out != "joined\n" || r.code != 0 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestAnInviteWorksOnce(t *testing.T) {
+	l := newLab(t)
+	l.start(l.options())
+	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
+	l.join()
+	text := l.out.String()
+	k := strings.LastIndex(text, "couldyou --join ")
+	str := strings.Fields(text[k+len("couldyou --join "):])[0]
+
+	// Another sandbox uses the same invite: the UI does not sign a second key.
+	other := privateDir(t)
+	var out, errb bytes.Buffer
+	code := couldyou.Execute([]string{"--join", str, "-t", "1"}, &out, &errb,
+		couldyou.Config{Dir: other, Socket: l.paths.Couldyou, Every: 20 * time.Millisecond})
+	if code != couldyou.NoResult || !strings.Contains(errb.String(), "not approved in time") {
+		t.Fatalf("a second use of an invite: exit %d: %q", code, errb.String())
+	}
+	if strings.Count(l.out.String(), "Added the requester") != 1 {
+		t.Errorf("the UI added a second requester:\n%s", l.out.String())
+	}
+}
+
+func TestRunInvite(t *testing.T) {
+	l := newLab(t)
+	st, _ := store.Open(l.dataDir, true)
+	id, err := store.FirstStart(st, "alice", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runnerKey, _ := store.NewKeyPair()
+	pub, x := runnerKey.PublicKeys()
+	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+		t.Fatal(err)
+	}
+	o := l.options()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- RunInvite(ctx, o, "", 0) }()
+
+	waitFor(t, "the invite", func() bool { return strings.Contains(l.out.String(), "couldyou --join ") })
+	text := l.out.String()
+	str := strings.Fields(text[strings.Index(text, "couldyou --join ")+len("couldyou --join "):])[0]
+	var out, errb bytes.Buffer
+	code := couldyou.Execute([]string{"--join", str}, &out, &errb,
+		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Couldyou, Every: 20 * time.Millisecond})
+	if code != 0 {
+		t.Fatalf("join: exit %d: %s", code, errb.String())
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("pasteless invite did not stop after the join")
+	}
+	if !strings.Contains(l.out.String(), "Added the requester") {
+		t.Errorf("no message about the new requester:\n%s", l.out.String())
+	}
+	// The key is in the keyring on disk.
+	id2, err := store.LoadIdentity(st)
+	if err != nil || len(id2.User.Latest().Requesters) != 1 {
+		t.Fatalf("%v %+v", err, id2.User.Latest().Requesters)
+	}
+}
+
+func TestRunInviteNeedsARunnerOrAName(t *testing.T) {
+	l := newLab(t)
+	st, _ := store.Open(l.dataDir, true)
+	if _, err := store.FirstStart(st, "alice", "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	err := RunInvite(context.Background(), l.options(), "", 0)
+	if err == nil || !strings.Contains(err.Error(), "no runner") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestRunInviteExpires(t *testing.T) {
+	l := newLab(t)
+	st, _ := store.Open(l.dataDir, true)
+	id, _ := store.FirstStart(st, "alice", "laptop")
+	k, _ := store.NewKeyPair()
+	pub, x := k.PublicKeys()
+	id.AddLocalRunner("dev", pub, x, false)
+	o := l.options()
+	// A clock that jumps: the invite expires at once.
+	now := time.Now()
+	calls := 0
+	o.Now = func() time.Time {
+		calls++
+		if calls > 3 {
+			return now.Add(time.Hour)
+		}
+		return now
+	}
+	err := RunInvite(context.Background(), o, "", time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "the invite is gone") {
+		t.Fatalf("%v", err)
+	}
+}

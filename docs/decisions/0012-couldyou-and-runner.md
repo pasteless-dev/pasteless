@@ -466,3 +466,8 @@ Notes after acceptance (2026-11-28), from the code of the requester side:
   that fails its checks, with a warning on the terminal. The answer `s` puts a
   review aside, and `r` brings the skipped reviews back. It does not show the
   result of a request after the user decided.
+- A hidden directory shows the names of its first 64 entries, each with the
+  notice, and not only the file `PASTELESS-HIDDEN.txt`. Without this, a command
+  that reads `~/.ssh/id_ed25519` got "No such file", and the agent did not learn
+  that Pasteless hid the file. A working directory under `/tmp` stays visible,
+  read-only, in mode `read`: the new `/tmp` is empty, and bwrap could not enter it.

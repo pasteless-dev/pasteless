@@ -71,3 +71,31 @@ func runUI(args []string) {
 		log.Fatalf("pasteless: %v", err)
 	}
 }
+
+// runInvite is `pasteless invite`: it makes an invite for a requester, prints
+// it, and waits until the requester joins (design 5.8, ADR 0011).
+func runInvite(args []string) {
+	fs := flag.NewFlagSet("invite", flag.ExitOnError)
+	env := fs.String("env", "", "the environment that the requester uses (default: the only runner of your keyring)")
+	life := fs.Duration("lifetime", 0, "how long the invite lasts (default 10m, at most 24h)")
+	dataDir := fs.String("data-dir", "", "the data directory")
+	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
+	fs.Parse(args)
+	if fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "usage: pasteless invite [--env NAME] [--lifetime DURATION]")
+		os.Exit(2)
+	}
+	if *relayDir == "" {
+		d, err := defaultDir()
+		if err != nil {
+			log.Fatalf("pasteless: %v", err)
+		}
+		*relayDir = d
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	o := approval.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true, In: strings.NewReader(""), Out: os.Stdout}
+	if err := approval.RunInvite(ctx, o, *env, *life); err != nil {
+		log.Fatalf("pasteless: %v", err)
+	}
+}

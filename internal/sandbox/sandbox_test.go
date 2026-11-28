@@ -156,9 +156,8 @@ func TestHiddenPaths(t *testing.T) {
 			t.Errorf("writable=%v: a visible file was hidden: %q", writable, out)
 		}
 		// The agent learns what happened: the notice shows in place of the file,
-		// and the hidden directory has the notice only.
-		if strings.Count(out, "hidden by Pasteless") != 2 || !strings.Contains(out, "--secret") ||
-			strings.Contains(out, "key\n") {
+		// and in the hidden directory at the name of each entry.
+		if strings.Count(out, "hidden by Pasteless") != 3 || !strings.Contains(out, "--secret") {
 			t.Errorf("writable=%v: the notice is wrong: %q", writable, out)
 		}
 	}
@@ -410,5 +409,72 @@ func TestExposeDevice(t *testing.T) {
 	// A device that does not exist is skipped by Args.
 	if a := strings.Join(Args(Spec{Command: "x", Expose: []string{"device:/dev/nonexistent"}}), " "); strings.Contains(a, "nonexistent") {
 		t.Errorf("a missing device was bound: %s", a)
+	}
+}
+
+func TestWorkingDirectoryInTmp(t *testing.T) {
+	b := needBwrap(t)
+	d, err := os.MkdirTemp("", "pasteless-cwd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(d)
+	os.WriteFile(filepath.Join(d, "data"), []byte("in the project"), 0o600)
+	// Read mode: the directory is there, and read-only. The rest of /tmp is empty.
+	r := run(t, b, Spec{Dir: d, Command: "cat data; touch new 2>/dev/null && echo WROTE; ls /tmp | wc -l"})
+	if string(r.Stdout) != "in the project1\n" || r.Exit != 0 {
+		t.Fatalf("%q %q exit %d", r.Stdout, r.Stderr, r.Exit)
+	}
+	if _, err := os.Stat(filepath.Join(d, "new")); err == nil {
+		t.Error("a write reached the directory in read mode")
+	}
+	// Write mode: as before.
+	r = run(t, b, Spec{Dir: d, Writable: true, Command: "touch new && echo ok"})
+	if string(r.Stdout) != "ok\n" {
+		t.Fatalf("%q %q", r.Stdout, r.Stderr)
+	}
+	for p, want := range map[string]bool{"/tmp": true, "/tmp/x/y": true, "/var/tmp/z": true, "/tmpx": false, "/home/a": false, "": false, "/tmp/../etc": false} {
+		if inTmp(p) != want {
+			t.Errorf("inTmp(%q) = %v", p, !want)
+		}
+	}
+}
+
+func TestHiddenDirectoryShowsTheNoticeAtTheNamesOfItsEntries(t *testing.T) {
+	b := needBwrap(t)
+	d := work(t)
+	dir := filepath.Join(d, ".ssh")
+	os.MkdirAll(filepath.Join(dir, "keys.d"), 0o700)
+	os.WriteFile(filepath.Join(dir, "id_ed25519"), []byte("PRIVATE-KEY"), 0o600)
+	os.WriteFile(filepath.Join(dir, "keys.d", "inner"), []byte("PRIVATE-INNER"), 0o600)
+	for _, writable := range []bool{false, true} {
+		r := run(t, b, Spec{Dir: d, Hide: []string{dir}, Writable: writable,
+			Command: "cat .ssh/id_ed25519; echo ---; ls .ssh; echo ---; ls .ssh/keys.d; cat .ssh/keys.d/PASTELESS-HIDDEN.txt; cat .ssh/keys.d/inner"})
+		out := string(r.Stdout) + string(r.Stderr)
+		if strings.Contains(out, "PRIVATE") {
+			t.Fatalf("writable=%v: a secret is visible:\n%s", writable, out)
+		}
+		for _, want := range []string{"This file is hidden by Pasteless", "id_ed25519", "keys.d", NoticeName} {
+			if !strings.Contains(out, want) {
+				t.Errorf("writable=%v: missing %q in:\n%s", writable, want, out)
+			}
+		}
+		// A file that is not in the hidden directory is still not there.
+		if !strings.Contains(out, "inner: No such file") {
+			t.Errorf("writable=%v: the nested file is not absent:\n%s", writable, out)
+		}
+	}
+	// The host files are the same.
+	if b, _ := os.ReadFile(filepath.Join(dir, "id_ed25519")); string(b) != "PRIVATE-KEY" {
+		t.Error("the host file changed")
+	}
+	// Many entries: only the first ones are mirrored, and nothing fails.
+	many := filepath.Join(d, "many")
+	os.Mkdir(many, 0o700)
+	for i := 0; i < maxMirrored+20; i++ {
+		os.WriteFile(filepath.Join(many, strings.Repeat("f", 1)+string(rune('a'+i%26))+strings.Repeat("x", i/26)), []byte("S"), 0o600)
+	}
+	if r := run(t, b, Spec{Dir: d, Hide: []string{many}, Command: "ls many | wc -l"}); strings.TrimSpace(string(r.Stdout)) != "65" {
+		t.Errorf("entries shown: %q %q", r.Stdout, r.Stderr)
 	}
 }

@@ -26,6 +26,8 @@ func main() {
 		runRelay(os.Args[2:])
 	case "serve":
 		runServe(os.Args[2:])
+	case "invite":
+		runInvite(os.Args[2:])
 	default:
 		usage()
 	}
@@ -33,6 +35,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: pasteless [--no-serve] [--data-dir DIR] [--dir DIR]")
+	fmt.Fprintln(os.Stderr, "       pasteless invite [--env NAME] [--lifetime DURATION] [--data-dir DIR] [--dir DIR]")
 	fmt.Fprintln(os.Stderr, "       pasteless relay [--dir DIRECTORY]")
 	fmt.Fprintln(os.Stderr, "       pasteless serve [--data-dir DIR] [--dir DIR] [--policy FILE] [--run-timeout SECONDS] [NAME]")
 	os.Exit(2)

@@ -142,6 +142,11 @@ func Args(s Spec) []string {
 		a = append(a, "--bind", "/", "/")
 	} else {
 		a = append(a, "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--tmpfs", "/var/tmp")
+		// The new /tmp is empty. A working directory in it must stay: the command
+		// sees it, read-only, like the rest of the file system.
+		if inTmp(s.Dir) {
+			a = append(a, "--ro-bind", s.Dir, s.Dir)
+		}
 	}
 	if !hostProcesses { // with the exposure, the /proc of the host comes with the root
 		a = append(a, "--proc", "/proc")
@@ -162,7 +167,7 @@ func Args(s Spec) []string {
 		if kind == "dir" {
 			a = append(a, "--tmpfs", real)
 			if s.Notice != "" {
-				a = append(a, "--ro-bind", notice, filepath.Join(real, NoticeName))
+				a = append(a, noticeArgs(real, notice)...)
 			}
 		} else {
 			a = append(a, "--ro-bind", notice, real)
@@ -172,6 +177,51 @@ func Args(s Spec) []string {
 		a = append(a, "--chdir", s.Dir)
 	}
 	return append(a, "--", "bash", "-c", s.Command)
+}
+
+// maxMirrored is the number of entries of a hidden directory that show the
+// notice at their own name.
+const maxMirrored = 64
+
+// noticeArgs makes a hidden directory show the notice: in the file NoticeName,
+// and at the name of each entry of the directory (the first maxMirrored). A
+// command that reads `~/.ssh/id_ed25519` then reads the notice, and not an
+// error that says nothing. The names are visible: the content is not. An entry
+// that is a directory is an empty directory with the notice in it.
+func noticeArgs(dir, notice string) []string {
+	a := []string{"--ro-bind", notice, filepath.Join(dir, NoticeName)}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return a
+	}
+	n := 0
+	for _, e := range ents {
+		if e.Name() == NoticeName || n >= maxMirrored {
+			continue
+		}
+		n++
+		p := filepath.Join(dir, e.Name())
+		if e.IsDir() {
+			a = append(a, "--dir", p, "--ro-bind", notice, filepath.Join(p, NoticeName))
+		} else {
+			a = append(a, "--ro-bind", notice, p)
+		}
+	}
+	return a
+}
+
+// inTmp reports whether a path is /tmp or /var/tmp, or is inside one of them.
+func inTmp(p string) bool {
+	if p == "" {
+		return false
+	}
+	p = filepath.Clean(p)
+	for _, t := range []string{"/tmp", "/var/tmp"} {
+		if p == t || strings.HasPrefix(p, t+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // deviceArgs binds the devices of the exposures into the minimal /dev. A

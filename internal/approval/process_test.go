@@ -31,7 +31,7 @@ func TestChildProcess(t *testing.T) {
 	o.Settle = 30 * time.Second
 	l.start(o)
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
-	l.addRequester()
+	l.join()
 
 	res := l.asyncCouldyou("sh", "-c", "'echo [$PASTELESS_SECRET_FOR_THE_TEST]'")
 	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "[a] approve") })
