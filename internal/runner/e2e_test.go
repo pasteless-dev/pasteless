@@ -297,9 +297,11 @@ func TestEndToEnd(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "made")); err != nil {
 		t.Fatalf("the write did not happen: %v", err)
 	}
-	// The commands do not see the state of Pasteless.
-	out, _, _ = e.couldyou("ls", e.st.Dir())
-	if strings.Contains(out, "device") || strings.Contains(out, "runners") {
+	// The commands do not see the state of Pasteless. The names of the entries of
+	// a hidden directory show, with a notice, and no key file is there.
+	out, _, _ = e.couldyou("sh", "-c", "'ls "+e.st.Dir()+"/device; cat "+e.st.Dir()+"/device/key.json "+e.st.Dir()+"/self.json'")
+	if strings.Contains(out, "key.json") || strings.Contains(out, "signing") || strings.Contains(out, "personal_org") ||
+		!strings.Contains(out, "hidden by Pasteless") {
 		t.Fatalf("a command sees the data directory: %q", out)
 	}
 	// The history has one record for each request.

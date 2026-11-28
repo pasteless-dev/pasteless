@@ -23,15 +23,14 @@ The column **When** has one of these values:
 
 The steps of the plan, from the first end-to-end path to the full product.
 Done: protocol, keyring, policy, relay, storage, invite, `couldyou`, the
-sandbox (with the exposures), the runner (`pasteless serve`), and the plain
-text approval UI (`pasteless`). An end-to-end test runs `couldyou`, the relay,
-the runner with the real sandbox and the approval UI. What is missing for a
-demo with people is the way to add a requester: the commands `pasteless
-invite` and `couldyou --join` need the approval UI to answer a `join`.
+sandbox (with the exposures), the runner (`pasteless serve`), the plain text
+approval UI (`pasteless`), and `pasteless invite` for a requester. A person can
+now run the first demo: `pasteless`, `invite`, `couldyou --join`, and
+`couldyou COMMAND`. Tests run the whole path, and a smoke test ran the real
+programs.
 
 | Item | Where | When |
 |---|---|---|
-| Commands `pasteless invite` and `pasteless join` | [design 5.8](design.md#58-invite-and-join), [ADR 0011](decisions/0011-invite-and-join.md) | next |
 | Runner hardening: verb rules, secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
 | ADR for the verb rules, with the list of verbs and how `always_ask` matches | [ADR 0009](decisions/0009-policy-message.md), ADR 0013 | v1 |
 | Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
