@@ -1,5 +1,5 @@
 // Command pasteless is the runner, the approval UI and the relay of
-// Pasteless. Only the relay exists now.
+// Pasteless. The relay and the runner exist now.
 package main
 
 import (
@@ -23,6 +23,8 @@ func main() {
 	switch os.Args[1] {
 	case "relay":
 		runRelay(os.Args[2:])
+	case "serve":
+		runServe(os.Args[2:])
 	default:
 		usage()
 	}
@@ -30,6 +32,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: pasteless relay [--dir DIRECTORY]")
+	fmt.Fprintln(os.Stderr, "       pasteless serve [--data-dir DIR] [--dir DIR] [--policy FILE] [--run-timeout SECONDS] [NAME]")
 	os.Exit(2)
 }
 

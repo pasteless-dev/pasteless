@@ -33,6 +33,15 @@ type Keyrings interface {
 	PolicyVersion() int
 }
 
+// orgRefresher is a Keyrings that can ask for a newer organization keyring.
+type orgRefresher interface{ RefreshOrg() bool }
+
+// refreshOrg asks for a newer organization keyring, when the Keyrings can.
+func refreshOrg(k Keyrings) bool {
+	r, ok := k.(orgRefresher)
+	return ok && r.RefreshOrg()
+}
+
 // Refusal is an answer with no ID: an `error` frame (ADR 0012). The runner
 // sends it when it cannot say who sent the request.
 type Refusal struct{ Code, Text string }
@@ -93,6 +102,9 @@ func (v *Verifier) Check(s *protocol.Sealed) (*Verified, *Refusal) {
 	key := env.Signatures[0].KeyID
 
 	member, ok := v.Keys.Org().Latest().Member(req.User.Pin)
+	if !ok && refreshOrg(v.Keys) { // a member that the runner does not know yet
+		member, ok = v.Keys.Org().Latest().Member(req.User.Pin)
+	}
 	if !ok {
 		return nil, refuse(protocol.ErrNotMember, "the user is not a member")
 	}

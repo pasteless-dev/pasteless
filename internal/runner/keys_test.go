@@ -1,0 +1,73 @@
+package runner
+
+import (
+	"testing"
+
+	"github.com/pasteless-dev/pasteless/internal/policy"
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/store"
+)
+
+// A runner that waits for its key finds it when the approval UI writes the
+// keyring and the policy to the data directory. This test found a deadlock
+// between the lock of the policy and the lock of the chains.
+func TestChainKeysReloadFindsTheRunnerAndThePolicy(t *testing.T) {
+	st, err := store.Open(privateDir(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.FirstStart(st, "alice", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := NewChainKeys(st, id.Org.Pin(), "dev", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := newKey(t)
+	if keys.InOrg(k.KeyID()) || keys.Rules() != nil || keys.PolicyVersion() != 0 {
+		t.Fatal("a runner that nobody added has a place or a policy")
+	}
+	pub, x := k.PublicKeys()
+	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+		t.Fatal(err)
+	}
+	if !keys.Reload() {
+		t.Fatal("the organization keyring did not grow")
+	}
+	if !keys.InOrg(k.KeyID()) {
+		t.Error("the runner is not in the keyring")
+	}
+	rules := keys.Rules()
+	if rules == nil || !rules.AllowsRequest([]string{"admin"}, protocol.ModeRead, nil) || keys.PolicyVersion() != 1 {
+		t.Errorf("the policy was not loaded: %+v version %d", rules, keys.PolicyVersion())
+	}
+	if keys.Reload() {
+		t.Error("a second reload found a change")
+	}
+}
+
+func TestChainKeysLocalPolicyNarrows(t *testing.T) {
+	st, _ := store.Open(privateDir(t), true)
+	id, _ := store.FirstStart(st, "alice", "laptop")
+	k := newKey(t)
+	pub, x := k.PublicKeys()
+	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+		t.Fatal(err)
+	}
+	local, err := policy.ParseLocal([]byte(`{"request":[{"roles":["admin"],"modes":["read"],"expose":[]}],
+		"approve":{"read":{"roles":["admin"],"count":1},"write":{"roles":["admin"],"count":1},"irreversible":{"roles":["admin"],"count":1}},
+		"always_ask":[],"history":{"roles":["admin"],"runners":["*"]},"advisor":{"services":["*"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := NewChainKeys(st, id.Org.Pin(), "dev", local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := keys.Rules()
+	if r == nil || !r.AllowsRequest([]string{"admin"}, protocol.ModeRead, nil) ||
+		r.AllowsRequest([]string{"admin"}, protocol.ModeWrite, nil) || r.AllowsRequest([]string{"admin"}, protocol.ModeRead, []string{"processes"}) {
+		t.Fatalf("%+v", r)
+	}
+}

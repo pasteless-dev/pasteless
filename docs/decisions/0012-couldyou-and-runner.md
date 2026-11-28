@@ -451,3 +451,11 @@ Notes after acceptance (2026-11-28), from the code of the requester side:
   (design 6.4). The runner finds the files of a project (`.env` and others)
   with a scan of the working directory, which the runner step writes.
   `IsProjectSecret` in `internal/sandbox` decides which names count.
+- The runner (`internal/runner`) follows the steps of this ADR. Three details
+  differ from the text. The runner waits for its key by reading the data
+  directory, where the approval UI writes the keyring, and not through the
+  relay. It asks the relay for newer keyring versions with the `keyring`
+  question when a request or a decision names a version that it does not know,
+  and waits 5 seconds for the answer. It answers `watch` once with the reviews
+  at the head of the queues: new reviews reach the devices by the routing of the
+  relay.

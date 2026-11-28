@@ -23,16 +23,17 @@ The column **When** has one of these values:
 
 The steps of the plan, from the first end-to-end path to the full product.
 Done: protocol, keyring, policy, relay, storage, invite, `couldyou`, the
-sandbox (with the exposures), and the logic of the runner (state, request
-checks, queues, reviews, decisions, the run, history records). What is left
-of the runner is the loop that connects it to the relay.
+sandbox (with the exposures), and the runner (`pasteless serve`: state,
+checks, queues, reviews, decisions, the run, history records, and the loop to
+the relay). An end-to-end test runs `couldyou`, the relay, the runner with the
+real sandbox, and a scripted approval UI. What is missing for a demo with
+people is the approval UI.
 
 | Item | Where | When |
 |---|---|---|
-| Runner: the loop to the relay, and `pasteless serve` | [design 2.1](design.md#21-the-components), ADR 0012 | next |
 | Line-based approver: `pasteless` with no TUI | ADR 0012 | next |
 | Commands `pasteless invite` and `pasteless join` | [design 5.8](design.md#58-invite-and-join), [ADR 0011](decisions/0011-invite-and-join.md) | next |
-| Runner hardening: verb rules, secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, `after_record` rule, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
+| Runner hardening: verb rules, secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
 | ADR for the verb rules, with the list of verbs and how `always_ask` matches | [ADR 0009](decisions/0009-policy-message.md), ADR 0013 | v1 |
 | Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
@@ -80,6 +81,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | A closed list of groups and names for `facts`; the schema as a table in the design | [ADR 0005](decisions/0005-message-schema-details.md) | later |
 | `set roles` with an empty list; remove an expired requester; rotation as a change kind | [ADR 0006](decisions/0006-keyring-format.md) | later |
 | Is `watch` necessary; can a requester upload its keyring; check that only the relay sets `conn` | [ADR 0007](decisions/0007-wire-frames.md) | v1 |
+| `watch` gives the reviews once: new reviews reach devices through the routing of the relay, not through `watch` | [ADR 0007](decisions/0007-wire-frames.md) | v1 |
 | A wrong first copy of a chain can block the right one at the relay | [ADR 0008](decisions/0008-relay-behavior.md) (Consequences) | later |
 | Runners as readers of records; the limit of 256 connections | ADR 0008 | later |
 | Separation of duties; matching in `always_ask`; one policy for all environments; names of services | ADR 0009 | v1 |
@@ -93,6 +95,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Exit code 125 for `withheld` | ADR 0012 | later |
 | The requester key lasts 7 days and has no rotation | ADR 0012, ADR 0011 | v1 |
 | Records are written but not sent | ADR 0012 | v1 |
+| A review that nobody decides stays until a decision arrives: no timer makes a new one after 60 minutes | [ADR 0004](decisions/0004-review-expiry.md), [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | One organization for each runner: say it in the design | ADR 0012 | v1 |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | Sub-reaper or cgroup to end a command with no pid namespace: today a process that was cut from its parent escapes the kill | [ADR 0013](decisions/0013-exposures.md) | next |

@@ -33,7 +33,14 @@ func (c *Core) HandleDecision(env protocol.Envelope) (*DecisionResult, error) {
 	// the version that the decision names, and still a device in the latest
 	// version that the runner knows.
 	org := c.Keys.Org()
+	if d.Org.Version > org.Version() && refreshOrg(c.Keys) {
+		org = c.Keys.Org()
+	}
 	member, ok := org.Latest().Member(d.User.Pin)
+	if !ok && refreshOrg(c.Keys) {
+		org = c.Keys.Org()
+		member, ok = org.Latest().Member(d.User.Pin)
+	}
 	if !ok {
 		return ignored("the user is not a member"), nil
 	}

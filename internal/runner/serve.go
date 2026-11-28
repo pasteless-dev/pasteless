@@ -1,0 +1,268 @@
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/pasteless-dev/pasteless/internal/policy"
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/sandbox"
+	"github.com/pasteless-dev/pasteless/internal/store"
+)
+
+// ServeOptions are the settings of `pasteless serve` (design 2.1, ADR 0012).
+type ServeOptions struct {
+	Name        string        // the environment. "": the default name of the directory
+	DataDir     string        // "": the default (ADR 0010)
+	RelayDir    string        // the directory of the sockets of the relay
+	StartRelay  bool          // start a relay when none runs
+	LocalPolicy string        // the path of a local policy file that narrows the policy
+	RunTimeout  time.Duration // the time limit of a command
+	Exec        sandbox.Executor
+	Logf        func(format string, args ...any)
+	// KeyPoll is the time between two looks for the key of the runner in the
+	// keyring, while the runner waits. 0: 1 second.
+	KeyPoll time.Duration
+}
+
+func (o *ServeOptions) logf(format string, args ...any) {
+	if o.Logf != nil {
+		o.Logf(format, args...)
+	}
+}
+
+// DefaultName is the default name of the environment of a directory: the user,
+// the host and the directory, for example `chmd@laptop:code/b` (design 2.1).
+// A directory in the home directory is written relative to it.
+func DefaultName(dir string) string {
+	name := "user"
+	if u, err := user.Current(); err == nil {
+		name = u.Username
+	}
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "host"
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if rel, err := filepath.Rel(home, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			dir = rel
+		}
+	}
+	return fmt.Sprintf("%s@%s:%s", name, host, dir)
+}
+
+type orgFile struct {
+	Format string        `json:"format"`
+	Pin    protocol.Hash `json:"pin"`
+}
+
+const orgFormat = "runner-org-v1"
+
+// orgPin finds the organization that a runner serves: runners/NAME/org.json,
+// or else the personal organization of the user (ADR 0012).
+func orgPin(st *store.Store, rd *store.RunnerDir) (protocol.Hash, error) {
+	b, err := store.ReadSmall(filepath.Join(rd.Path, "org.json"), 4096)
+	if err == nil {
+		var f orgFile
+		if err := protocol.Decode(b, &f); err != nil || f.Format != orgFormat || !f.Pin.Valid() {
+			return "", fmt.Errorf("runner: %s/org.json is not valid", rd.Path)
+		}
+		return f.Pin, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	self, err := st.LoadSelf()
+	if err != nil {
+		return "", fmt.Errorf("runner: no organization for this runner: there is no org.json, and no personal keyring in %s (start `pasteless` first)", st.Dir())
+	}
+	return self.PersonalOrg, nil
+}
+
+// publicFile is what `public.json` has: the public keys of the runner. The
+// approval UI reads it to add a local runner to the keyring (ADR 0012).
+type publicFile struct {
+	Name       string            `json:"name"`
+	Signing    protocol.KeyID    `json:"signing"`
+	Encryption protocol.X25519ID `json:"encryption"`
+}
+
+// Serve runs a runner until the context ends. It follows the steps of ADR 0012.
+func Serve(ctx context.Context, o ServeOptions) error {
+	wd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	if o.Name == "" {
+		o.Name = DefaultName(wd)
+	}
+	if o.Exec == nil {
+		b := sandbox.Bwrap{}
+		if err := b.Check(); err != nil { // step 1: a runner does not run with no sandbox
+			return err
+		}
+		o.Exec = b
+	}
+	dataDir, err := store.DataDir(o.DataDir)
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(dataDir, true)
+	if err != nil {
+		return err
+	}
+	rd, err := st.Runner(o.Name)
+	if err != nil {
+		return err
+	}
+	lock, err := rd.Lock() // step 2
+	if err != nil {
+		var le *store.LockedError
+		if errors.As(err, &le) && le.PID > 0 {
+			return fmt.Errorf("%q is already running (pid %d)", o.Name, le.PID)
+		}
+		return err
+	}
+	defer lock.Close()
+	key, created, err := rd.Key()
+	if err != nil {
+		return err
+	}
+	if created {
+		o.logf("runner: made the key of %q", o.Name)
+	}
+	pub, _ := json.Marshal(publicFile{Name: o.Name, Signing: key.KeyID(), Encryption: key.X25519ID()})
+	if err := store.WriteAtomic(filepath.Join(rd.Path, "public.json"), pub); err != nil {
+		return err
+	}
+
+	var local *policy.Rules // the local file can only narrow (ADR 0009)
+	if o.LocalPolicy != "" {
+		b, err := os.ReadFile(o.LocalPolicy)
+		if err != nil {
+			return err
+		}
+		if local, err = policy.ParseLocal(b); err != nil {
+			return fmt.Errorf("%s: %w", o.LocalPolicy, err)
+		}
+	}
+	pin, err := orgPin(st, rd) // step 3
+	if err != nil {
+		return err
+	}
+	keys, err := NewChainKeys(st, pin, o.Name, local)
+	if err != nil {
+		return fmt.Errorf("runner: cannot load the organization keyring: %w", err)
+	}
+	if err := waitForKey(ctx, &o, keys, key); err != nil { // step 4
+		return err
+	}
+
+	state, err := OpenState(rd.Path, o.Name)
+	if err != nil {
+		return err
+	}
+	host, _ := os.Hostname()
+	uname := "unknown"
+	if u, err := user.Current(); err == nil {
+		uname = u.Username
+	}
+	home, _ := os.UserHomeDir()
+	core := &Core{Env: o.Name, Key: key, State: state, Keys: keys,
+		Place: Place{Host: host, User: uname, Dir: wd}, Exec: o.Exec,
+		Run: RunConfig{Dir: wd, Env: processEnv(), Timeout: o.RunTimeout,
+			Hide: append(sandbox.StatePaths(dataDir), sandbox.DefaultSecrets(home)...)}}
+	core.Verifier = &Verifier{Env: o.Name, Key: key, Keys: keys}
+	ignored, err := core.IgnoreOpen() // step 6
+	if err != nil {
+		return err
+	}
+	if len(ignored) > 0 {
+		o.logf("runner: %d requests did not finish before the last stop: they have the status ignored", len(ignored))
+	}
+
+	sock := relay.PathsIn(o.RelayDir).Runners // step 5
+	loop := &Loop{Core: core, Keys: keys, Logf: o.Logf, Dial: func() (net.Conn, error) {
+		if o.StartRelay {
+			if err := relay.EnsureRunning(o.RelayDir); err != nil {
+				return nil, err
+			}
+		}
+		return net.DialTimeout("unix", sock, 5*time.Second)
+	}}
+	o.logf("runner: %q serves %s", o.Name, sock)
+	return serveLoop(ctx, &o, loop)
+}
+
+// serveLoop connects again after a loss, with a pause that grows to 10 seconds.
+func serveLoop(ctx context.Context, o *ServeOptions, loop *Loop) error {
+	pause := time.Second
+	for ctx.Err() == nil {
+		start := time.Now()
+		err := loop.Run(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		o.logf("runner: %v", err)
+		if time.Since(start) > time.Minute {
+			pause = time.Second
+		}
+		select {
+		case <-time.After(pause):
+		case <-ctx.Done():
+			return nil
+		}
+		pause = min(pause*2, 10*time.Second)
+	}
+	return nil
+}
+
+// waitForKey waits until the organization keyring has the key of this runner
+// (ADR 0012). The approval UI writes the keyring to the data directory.
+func waitForKey(ctx context.Context, o *ServeOptions, keys *ChainKeys, key *store.KeyPair) error {
+	poll := o.KeyPoll
+	if poll <= 0 {
+		poll = time.Second
+	}
+	told := false
+	for {
+		if keys.InOrg(key.KeyID()) {
+			r, _ := keys.Org().Latest().RunnerFor(o.Name)
+			if r.X25519 != key.X25519ID() {
+				return fmt.Errorf("runner: the keyring has another key for %q", o.Name)
+			}
+			return nil
+		}
+		if !told {
+			o.logf("runner: the key of this runner is in no keyring; waiting (an approval UI must add %s)", key.KeyID())
+			told = true
+		}
+		select {
+		case <-time.After(poll):
+			keys.Reload()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// processEnv is the environment that the commands get: the one of the runner,
+// without the variables of Pasteless itself (design 2.1).
+func processEnv() []string {
+	var out []string
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "PASTELESS_") {
+			out = append(out, e)
+		}
+	}
+	return out
+}

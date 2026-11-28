@@ -1,0 +1,410 @@
+package runner_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pasteless-dev/pasteless/internal/couldyou"
+	"github.com/pasteless-dev/pasteless/internal/keyring"
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/runner"
+	"github.com/pasteless-dev/pasteless/internal/sandbox"
+	"github.com/pasteless-dev/pasteless/internal/store"
+)
+
+// These tests run the whole path: couldyou, the relay, `pasteless serve` with
+// the real bwrap sandbox, and an approval UI that the test plays.
+
+func tmp(t *testing.T, prefix string) string {
+	t.Helper()
+	d, err := os.MkdirTemp("", prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(d) })
+	os.Chmod(d, 0o700)
+	return d
+}
+
+type e2e struct {
+	t      *testing.T
+	paths  relay.Paths
+	st     *store.Store
+	id     *store.Identity
+	reqDir string
+	name   string
+
+	ui     net.Conn
+	uiMu   sync.Mutex
+	decide func(rv *protocol.Review) string // "approve", "decline" or "ignore"
+
+	cancel context.CancelFunc
+	done   chan error
+}
+
+func newE2E(t *testing.T) *e2e {
+	t.Helper()
+	if err := (sandbox.Bwrap{}).Check(); err != nil {
+		t.Skipf("bwrap does not work here: %v", err)
+	}
+	e := &e2e{t: t, name: "dev", decide: func(*protocol.Review) string { return "approve" }}
+
+	r := relay.New(relay.Config{Dir: tmp(t, "e2")})
+	if err := r.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	rdone := make(chan struct{})
+	go func() { r.Serve(ctx); close(rdone) }()
+	t.Cleanup(func() { cancel(); r.Close(); <-rdone })
+	e.paths = r.Paths()
+
+	var err error
+	if e.st, err = store.Open(tmp(t, "ed"), true); err != nil {
+		t.Fatal(err)
+	}
+	if e.id, err = store.FirstStart(e.st, "alice", "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	e.reqDir = tmp(t, "er")
+	e.startUI()
+	return e
+}
+
+func (e *e2e) send(f *protocol.Frame) {
+	e.t.Helper()
+	line, err := f.Line()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.uiMu.Lock()
+	defer e.uiMu.Unlock()
+	if err := protocol.WriteLine(e.ui, line); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *e2e) publish(pin protocol.Hash, from int, envs []protocol.Envelope) {
+	e.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: from, Versions: envs,
+		Policies: []protocol.PolicyFrame{}}})
+}
+
+// startUI connects an approval UI that follows e.decide.
+func (e *e2e) startUI() {
+	nc, err := net.Dial("unix", e.paths.UI)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { nc.Close() })
+	e.ui = nc
+	_, x := e.id.Device.PublicKeys()
+	e.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
+		Keys: []protocol.X25519ID{protocol.NewX25519ID(x)}, Keyrings: []protocol.KeyringRef{}}})
+	e.publish(e.id.User.Pin(), 1, e.id.User.Envelopes())
+	e.publish(e.id.Org.Pin(), 1, e.id.Org.Envelopes())
+
+	go func() {
+		br := bufio.NewReader(nc)
+		for {
+			line, err := protocol.ReadLine(br)
+			if err != nil {
+				return
+			}
+			f, err := protocol.ParseFrame(line)
+			if err != nil || f.Sealed == nil || f.Sealed.Type != protocol.SealedReview {
+				continue
+			}
+			env, err := f.Sealed.OpenEnvelope(e.id.Device.Opener())
+			if err != nil {
+				continue
+			}
+			var rv protocol.Review
+			payload, _ := env.Bytes()
+			if protocol.Unmarshal(payload, &rv) != nil {
+				continue
+			}
+			hash, _ := env.Hash()
+			go e.answer(&rv, hash)
+		}
+	}()
+}
+
+func (e *e2e) answer(rv *protocol.Review, hash protocol.Hash) {
+	d := protocol.Decision{User: protocol.KeyringRef{Pin: e.id.User.Pin(), Version: e.id.User.Version()},
+		Org: protocol.KeyringRef{Pin: e.id.Org.Pin(), Version: e.id.Org.Version()}, At: time.Now().UTC().Truncate(time.Second)}
+	switch e.decide(rv) {
+	case "approve":
+		d.Approve = &hash
+	case "decline":
+		d.Decline = &rv.Request
+	default:
+		return
+	}
+	env, err := protocol.SignMessage(&d, e.id.Device.Signer())
+	if err != nil {
+		e.t.Error(err)
+		return
+	}
+	e.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: e.name, Envelope: env}})
+}
+
+// startRunner starts `pasteless serve`, and plays the approval UI that adds the
+// runner to the keyring when it asks (design 5.9).
+func (e *e2e) startRunner() {
+	e.t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	e.cancel = cancel
+	e.done = make(chan error, 1)
+	opts := runner.ServeOptions{Name: e.name, DataDir: e.st.Dir(), RelayDir: filepath.Dir(e.paths.Runners),
+		RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: e.t.Logf}
+	go func() { e.done <- runner.Serve(ctx, opts) }()
+	e.t.Cleanup(func() { e.stopRunner() })
+
+	// The runner writes its public keys, and waits for a keyring that has them.
+	rd, err := e.st.Runner(e.name)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	pubPath := filepath.Join(rd.Path, "public.json")
+	var b []byte
+	waitFor(e.t, "public.json", func() bool { b, _ = os.ReadFile(pubPath); return len(b) > 0 })
+	var pf struct {
+		Name       string            `json:"name"`
+		Signing    protocol.KeyID    `json:"signing"`
+		Encryption protocol.X25519ID `json:"encryption"`
+	}
+	if err := protocol.Decode(b, &pf); err != nil {
+		e.t.Fatal(err)
+	}
+	if _, ok := e.id.Org.Latest().RunnerFor(e.name); !ok {
+		pub, _ := pf.Signing.PublicKey()
+		x, _ := pf.Encryption.PublicKey()
+		if err := e.id.AddLocalRunner(e.name, pub, x, false); err != nil {
+			e.t.Fatal(err)
+		}
+		e.publish(e.id.Org.Pin(), e.id.Org.Version(), e.id.Org.Envelopes()[e.id.Org.Version()-1:])
+	}
+}
+
+func (e *e2e) stopRunner() {
+	if e.cancel == nil {
+		return
+	}
+	e.cancel()
+	select {
+	case err := <-e.done:
+		if err != nil {
+			e.t.Errorf("serve: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		e.t.Error("the runner did not stop")
+	}
+	e.cancel = nil
+}
+
+// joinRequester gives the requester of couldyou a key in the user keyring.
+func (e *e2e) joinRequester() {
+	e.t.Helper()
+	k, _, err := store.LoadOrCreateKey(store.RequesterKeyPath(e.reqDir))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	pub, x := k.PublicKeys()
+	exp := time.Now().Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
+	v, err := e.id.User.Propose(e.id.Device.Signer(), keyring.UserChange{Add: "requester",
+		Key: protocol.NewKeyID(pub), X25519: protocol.NewX25519ID(x), Name: "sandbox", Expires: &exp})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := e.id.User.Append(v); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := e.st.SaveUserChain(e.id.User); err != nil {
+		e.t.Fatal(err)
+	}
+	e.publish(e.id.User.Pin(), e.id.User.Version(), []protocol.Envelope{v})
+	rf, err := store.NewRequesterFile(e.id.User.Pin(), e.name, "sandbox")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := store.WriteRequester(e.reqDir, rf); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *e2e) couldyou(args ...string) (stdout, stderr string, code int) {
+	var out, errb bytes.Buffer
+	code = couldyou.Execute(args, &out, &errb, couldyou.Config{Dir: e.reqDir, Socket: e.paths.Couldyou, Every: 20 * time.Millisecond})
+	return out.String(), errb.String(), code
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timeout: %s", what)
+}
+
+// ready starts everything, and waits until a request goes through.
+func (e *e2e) ready() {
+	e.startRunner()
+	e.joinRequester()
+	waitFor(e.t, "the runner online", func() bool {
+		out, _, _ := e.couldyou("--environments")
+		return strings.Contains(out, e.name+" online")
+	})
+}
+
+func TestEndToEnd(t *testing.T) {
+	e := newE2E(t)
+	e.ready()
+
+	// The normal path: a user approves, the command runs, the output returns.
+	out, errs, code := e.couldyou("echo", "hello", "from", "the", "sandbox")
+	if out != "hello from the sandbox\n" || errs != "" || code != 0 {
+		t.Fatalf("stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+	// The streams and the exit code of the command.
+	out, errs, code = e.couldyou("sh", "-c", "'echo out; echo err >&2; exit 3'")
+	if out != "out\n" || errs != "err\n" || code != 3 {
+		t.Fatalf("stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+	// A read request cannot write.
+	_, _, code = e.couldyou("touch", "pasteless-e2e-file")
+	if code == 0 {
+		os.Remove("pasteless-e2e-file")
+		t.Fatal("a command declared read wrote a file")
+	}
+	// A write request can.
+	dir := tmp(t, "ew")
+	if _, errs, code = e.couldyou("--write", "cd", dir, "&&", "touch", "made"); code != 0 {
+		t.Fatalf("write: %q exit %d", errs, code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "made")); err != nil {
+		t.Fatalf("the write did not happen: %v", err)
+	}
+	// The commands do not see the state of Pasteless.
+	out, _, _ = e.couldyou("ls", e.st.Dir())
+	if strings.Contains(out, "device") || strings.Contains(out, "runners") {
+		t.Fatalf("a command sees the data directory: %q", out)
+	}
+	// The history has one record for each request.
+	rd, _ := e.st.Runner(e.name)
+	b, err := os.ReadFile(filepath.Join(rd.Path, "history.jsonl"))
+	if err != nil || bytes.Count(b, []byte("\n")) != 5 {
+		t.Fatalf("history: %d lines, %v", bytes.Count(b, []byte("\n")), err)
+	}
+}
+
+func TestEndToEndDeclineAndResume(t *testing.T) {
+	e := newE2E(t)
+	hold := make(chan struct{})
+	e.decide = func(rv *protocol.Review) string {
+		switch rv.Command {
+		case "echo no":
+			return "decline"
+		case "echo later":
+			<-hold
+		}
+		return "approve"
+	}
+	e.ready()
+
+	_, errs, code := e.couldyou("echo", "no")
+	if !strings.HasPrefix(errs, "couldyou: declined dev:") || code != couldyou.NoResult {
+		t.Fatalf("decline: %q exit %d", errs, code)
+	}
+	// Nobody has decided yet: couldyou says pending, and --resume gets the result later.
+	_, errs, code = e.couldyou("-t", "1", "echo", "later")
+	if !strings.HasPrefix(errs, "couldyou: pending dev:") || code != couldyou.NoResult {
+		t.Fatalf("pending: %q exit %d", errs, code)
+	}
+	id := strings.Fields(strings.SplitN(errs, "\n", 2)[0])[2]
+	close(hold)
+	waitFor(t, "the command to finish", func() bool {
+		out, _, _ := e.couldyou("--resume", id, "-t", "1")
+		return out == "later\n"
+	})
+}
+
+func TestEndToEndRestart(t *testing.T) {
+	e := newE2E(t)
+	hold := make(chan struct{})
+	e.decide = func(rv *protocol.Review) string {
+		if rv.Command == "echo open" {
+			<-hold // never decided before the stop
+		}
+		return "approve"
+	}
+	e.ready()
+	_, errs, _ := e.couldyou("-t", "1", "echo", "open")
+	id := strings.Fields(strings.SplitN(errs, "\n", 2)[0])[2]
+
+	e.stopRunner()
+	close(hold)
+	e.startRunner()
+	waitFor(t, "the runner online", func() bool {
+		out, _, _ := e.couldyou("--environments")
+		return strings.Contains(out, "dev online")
+	})
+	// The request that was open got the status ignored. IDs go on after it.
+	_, errs, code := e.couldyou("--resume", id)
+	if !strings.Contains(errs, "ignored "+id) || code != couldyou.NoResult {
+		t.Fatalf("resume: %q exit %d", errs, code)
+	}
+	out, _, code := e.couldyou("echo", "again")
+	if out != "again\n" || code != 0 {
+		t.Fatalf("after the restart: %q exit %d", out, code)
+	}
+}
+
+func TestEndToEndExposure(t *testing.T) {
+	e := newE2E(t)
+	var seen []string
+	var mu sync.Mutex
+	e.decide = func(rv *protocol.Review) string {
+		mu.Lock()
+		defer mu.Unlock()
+		seen = append(seen, strings.Join(rv.Expose, ","))
+		return "approve"
+	}
+	e.ready()
+	out, _, code := e.couldyou("--expose", "processes", "sh", "-c", "'ps -e | wc -l'")
+	if code != 0 || strings.TrimSpace(out) == "" {
+		t.Fatalf("%q exit %d", out, code)
+	}
+	var n int
+	for _, c := range strings.TrimSpace(out) {
+		n = n*10 + int(c-'0')
+	}
+	if n < 30 {
+		t.Errorf("a command with the exposure sees %d processes", n)
+	}
+	out, _, _ = e.couldyou("sh", "-c", "'ps -e | wc -l'")
+	var m int
+	for _, c := range strings.TrimSpace(out) {
+		m = m*10 + int(c-'0')
+	}
+	if m > 20 {
+		t.Errorf("a command with no exposure sees %d processes", m)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 2 || seen[0] != "processes" || seen[1] != "" {
+		t.Errorf("the reviews had these exposures: %q", seen)
+	}
+}
