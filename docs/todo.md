@@ -34,7 +34,7 @@ of the runner is the loop that connects it to the relay.
 | Commands `pasteless invite` and `pasteless join` | [design 5.8](design.md#58-invite-and-join), [ADR 0011](decisions/0011-invite-and-join.md) | next |
 | Runner hardening: verb rules, secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, `after_record` rule, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
 | ADR for the verb rules, with the list of verbs and how `always_ask` matches | [ADR 0009](decisions/0009-policy-message.md), ADR 0013 | v1 |
-| Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
+| Advisor: the command contract (a complete input, the name in the output, a client of another machine), recipes for ssh and a private network, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
 | Flows for a device, a runner and a member (`pasteless join`) | [design 5.8](design.md#58-invite-and-join) | v1 |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
@@ -65,6 +65,7 @@ says where the options are.
 | Checks after the run (strace) | [design 7.16](design.md#716-checks-after-the-run-later) | later |
 | Accurate declarations | [design 7.17](design.md#717-accurate-declarations-later) | later |
 | Input for the command (`--input FILE`) | [design 7.18](design.md#718-input-for-the-command-later) | later |
+| The advisor in the approval UI instead of at the runner | [design 7.21](design.md#721-the-advisor-in-the-approval-ui-later) | later |
 | Devices and auto-accept: reconsider the exclusion | [design 7.19](design.md#719-devices-and-auto-accept-later), [ADR 0013](decisions/0013-exposures.md) | later |
 | Enforcing eligibility: a modified approval UI can ignore `eligible` | [design 7.20](design.md#720-enforcing-eligibility-later) | v1 |
 

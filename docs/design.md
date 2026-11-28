@@ -1479,6 +1479,21 @@ configures. The agent never chooses these commands.
   default), the review has no verdict.
 - The policy must allow the model service. The review content goes to
   that service.
+- **The command can be a client of another machine.** The runner starts
+  the command, but the model can run elsewhere. Example: a runner on a
+  server, and a model on the GPU of the laptop of the user. For this:
+  - The input is complete: the request, the facts, the diff and the
+    history. The other machine keeps no state of the runner.
+  - The output has the name of the advisor, for example `qwen3-8b on
+    laptop, prompt v4`. The runner does not need to know the model.
+  - The command does the transport and its security, for example with
+    ssh or over a private network. Pasteless opens no port and gives the
+    command no credential.
+  - A failure of the network is a failure of the advisor: the review has
+    no verdict, and the 30 seconds include the network.
+  - The runner reads the answer strictly, with a limit on its size. The
+    other machine can change the verdict and nothing else: `eligible`
+    comes from the facts.
 - The advisor reads text that the agent wrote: the command, the diff,
   the label. The agent can try to steer it. This is why the
   eligibility of section 6.8 uses facts only.
@@ -1963,6 +1978,23 @@ decision (section 6.10).
 
 - **Recommendation:** later, before the first use with a team. Decide it
   with the key model of section 5.
+
+### 7.21 The advisor in the approval UI (later)
+
+The runner starts the advisor (section 6.7), and the advisor can be a client
+of another machine. Another place for it is the approval UI. The approval UI
+gets each review in clear, so it could run the advisor itself, on the
+machine of the user. The runner then needs no connection to the machine with
+the model.
+
+- **For:** a runner on a server needs no route to the GPU. The device that
+  has the GPU is often the device that approves.
+- **Against:** the verdict is not in the signed review. The runner cannot
+  put the judgment of the advisor in the status of a decline, or in the
+  history record, or in the input of later advisors. A review that nobody
+  has opened has no verdict.
+- **Recommendation:** keep the advisor at the runner in version 1, and let
+  the command be a client. Revisit this if the client is hard to run.
 
 ## 8. Alternatives considered
 
