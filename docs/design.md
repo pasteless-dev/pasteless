@@ -784,6 +784,7 @@ couldyou --help
 - `--secret` names a secret file or an agent socket that the command
   needs (section 6.4). Without it, all of them are hidden, in every
   mode.
+- `couldyou` does not pass stdin to the command (open question 7.18).
 - `couldyou` waits `SECONDS` (default 90), then prints `pending ID`.
 - Exit status: the exit code of the command when it ran. 125 when there
   is no result (`withheld`, `declined`, `rejected`, `ignored`, `pending`, or
@@ -1810,6 +1811,32 @@ auto-accepts and few denials. The checks after the run (open question
 
 - **Recommendation:** later. Define the limit and the length of the
   record from real use.
+
+### 7.18 Input for the command (later)
+
+In version 1, `couldyou` does not pass stdin to the command, and the
+runner closes it. The reason is the review. For `kubectl apply -f -`,
+the command line does not show the change: the manifest does. A stdin
+that the reviewer does not see would break the rule that the user
+approves what runs.
+
+An agent can put small data in the command line, for example with a
+here-document. The reviewer then sees it, and it is part of the signed
+request. The limit is 2000 characters.
+
+If this is added, the input is explicit, for example `--input FILE`:
+
+- It is a new field in the signed request, and it is sealed with the
+  request.
+- The review shows it, the history keeps it, and the advisor reads it.
+- It has a limit of about 16 KiB, because a frame has 64 KiB. A larger
+  input needs blobs that a requester can send.
+- Secrets in the input enter the review and the history. The review
+  must say so.
+
+- **Recommendation:** later, with its own ADR. Until then, `--help` and
+  the paragraph of `couldyou --join` tell the agent to put the data in
+  the command.
 
 ## 8. Alternatives considered
 
