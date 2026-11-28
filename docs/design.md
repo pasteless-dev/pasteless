@@ -682,7 +682,7 @@ or
  "request": "sha256:5891…",
  "to": "ed25519:<requester key>",
  "status": "done", "exit": 0, "flags": ["redacted"],
- "output": {"blob": "sha256:…", "bytes": 1234},
+ "stdout": {"blob": "sha256:…", "bytes": 1234}, "stderr": null,
  "org": {"pin": "sha256:…", "version": 31}}
 ```
 
@@ -703,12 +703,20 @@ or
 
 ### 4.8 Status lines for the agent
 
-`couldyou` shows the status as one line, then one line that tells the
-agent what to do next, then the output.
+`couldyou` works like `ssh`. The standard output and the standard error of
+the command go to its own standard output and standard error, and its exit
+code is the exit code of the command. When the command ran and nothing is
+special, `couldyou` prints nothing of its own.
+
+In the other cases, `couldyou` prints lines on stderr, after the output.
+Each line starts with `couldyou: `. The first line is the status line
+below. A second line tells the agent what to do next. The runner sends the
+ID in a `queued` status as soon as it accepts a request. ADR 0012 has the
+exact lines.
 
 | Status line | Meaning |
 |---|---|
-| `done ID exit=CODE [read] [redacted]` | It ran. The output follows. |
+| (no line, or `output truncated`, `output redacted`, `stopped after the time limit`) | `done`: it ran. The output is on stdout and stderr. The lines show the flags `truncated`, `redacted` and `timeout`. |
 | `pending ID` | No answer yet. Use `couldyou --resume ID`. Do not send the request again. |
 | `withheld ID exit=CODE (WHY)` | It ran. The output is not sent: it contains a value of an exposed secret, or redaction could not check it. |
 | `declined ID` | A device declined it. |
@@ -778,10 +786,12 @@ couldyou --help
   mode.
 - `couldyou` waits `SECONDS` (default 90), then prints `pending ID`.
 - Exit status: the exit code of the command when it ran. 125 when there
-  is no result, with a first line on stderr that starts with
+  is no result (`withheld`, `declined`, `rejected`, `ignored`, `pending`, or
+  an error of `couldyou`), with a first line on stderr that starts with
   `couldyou:`.
-- `--join` enrolls the requester (section 5.8). At the end, it prints a
-  short paragraph for the instructions of the agent.
+- `--join` enrolls the requester (section 5.8). `--name TEXT` gives the
+  name of the requester. At the end, it prints a short paragraph for the
+  instructions of the agent (ADR 0012 has the text).
 - `--environments` lists the environments of the organizations that
   the user trusts, with their state.
 - `--help` is written for an agent to read.

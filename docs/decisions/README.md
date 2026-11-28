@@ -11,8 +11,9 @@ The rows with status `proposed` are the open questions.
 | [0004](0004-review-expiry.md) | Review expiry: 60 minutes, runner clock only | accepted |
 | [0005](0005-message-schema-details.md) | Message schema details that the design left open | accepted |
 | [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | accepted |
-| [0007](0007-wire-frames.md) | Wire frames and questions | accepted (the `join` frame is changed by 0011) |
+| [0007](0007-wire-frames.md) | Wire frames and questions | accepted (0011 changes the `join` frame, 0012 adds error codes) |
 | [0008](0008-relay-behavior.md) | Relay behavior | accepted |
 | [0009](0009-policy-message.md) | The policy message | accepted |
 | [0010](0010-key-and-state-storage.md) | Where keys and state are stored | accepted |
 | [0011](0011-invite-and-join.md) | The invite string and the `join` message | accepted |
+| [0012](0012-couldyou-and-runner.md) | `couldyou`, the runner and the line-based approver | accepted |

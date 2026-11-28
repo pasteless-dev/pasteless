@@ -139,3 +139,6 @@ X25519 keys.
   Check that the relay does this in every path.
 
 Docs updated: `docs/design.md` sections 2.4, 4.4 and 4.6.
+
+Note (2026-11-28): ADR 0012 adds the error codes `bad-request`,
+`bad-signature`, `unknown-key`, `expired-key`, `not-member` and `unknown-id`.
