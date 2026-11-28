@@ -1,5 +1,5 @@
 # 0013. Exposures: what a command may see of the host
-Status: proposed
+Status: accepted
 Date: 2026-11-28
 
 ## Context

@@ -1933,6 +1933,37 @@ character devices only.
 - **Recommendation:** keep the exclusion in version 1, and decide with real
   use. ADR 0013 has the details.
 
+### 7.20 Enforcing eligibility (later)
+
+The field `eligible` of a review (sections 4.7 and 6.8) tells the approval
+UI when it must not auto-accept. The runner signs it, and the agent cannot
+change it. But the approval UI follows it by its own code. A modified
+approval UI can ignore it and sign a decision, and the runner cannot tell
+this decision from the decision of a person (section 6.11). Thus `eligible`
+is a rule for a program that the user trusts, not a check that the runner
+makes.
+
+Ideas to close this:
+
+- **Keep the limit.** The approval UI is the program of the user, with the
+  key of the user. An attacker who can change it has the key already. For a
+  personal setup this can be enough.
+- **A separate key for auto-accept.** The user keyring marks a device key as
+  `auto`. An approval UI that auto-accepts holds only this key. The runner
+  refuses an approval of an `auto` key for a review with `eligible` false.
+  The key of the person stays on a device that does not auto-accept. A
+  modified auto-accepting UI then cannot approve what the rules forbid. This
+  is my first suggestion.
+- **Proof of a person.** A hardware key that asks for a touch signs the
+  decision, and the runner checks the proof. It needs a key format that
+  shows the touch.
+
+The first idea changes the user keyring (section 5.4) and the check of a
+decision (section 6.10).
+
+- **Recommendation:** later, before the first use with a team. Decide it
+  with the key model of section 5.
+
 ## 8. Alternatives considered
 
 Each entry names an alternative, and says why this design does not use
