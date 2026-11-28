@@ -335,3 +335,45 @@ func TestStatusQueuedAndOutput(t *testing.T) {
 		t.Error("record accepted the status queued")
 	}
 }
+
+func TestExposeRules(t *testing.T) {
+	good := [][]string{nil, {}, {"processes"}, {"device:/dev/nvme0n1"}, {"device:/dev/disk/by-id/x", "processes"}}
+	for _, l := range good {
+		if err := CheckExpose("request", l); err != nil {
+			t.Errorf("%v: %v", l, err)
+		}
+	}
+	bad := map[string][]string{
+		"unknown":          {"network"},
+		"not sorted":       {"processes", "device:/dev/sda"},
+		"duplicate":        {"processes", "processes"},
+		"not in /dev":      {"device:/etc/shadow"},
+		"dot dot":          {"device:/dev/../etc/shadow"},
+		"double slash":     {"device:/dev//sda"},
+		"final slash":      {"device:/dev/sda/"},
+		"only the prefix":  {"device:/dev/"},
+		"control":          {"device:/dev/sd\x07"},
+		"relative":         {"device:dev/sda"},
+		"too long":         {"device:/dev/" + strings.Repeat("a", 300)},
+		"too many entries": {"device:/dev/a", "device:/dev/b", "device:/dev/c", "device:/dev/d", "device:/dev/e", "device:/dev/f", "device:/dev/g", "device:/dev/h", "device:/dev/i"},
+	}
+	for name, l := range bad {
+		if err := CheckExpose("request", l); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if ExposeKind("processes") != "processes" || ExposeKind("device:/dev/x") != "devices" || ExposeKind("x") != "" {
+		t.Error("ExposeKind")
+	}
+	// The field is checked in the three messages.
+	r := goodRequest()
+	r.Expose = []string{"nonsense"}
+	if r.Validate() == nil {
+		t.Error("request")
+	}
+	rv := goodReview()
+	rv.Expose = []string{"nonsense"}
+	if rv.Validate() == nil {
+		t.Error("review")
+	}
+}

@@ -53,11 +53,11 @@
       "name": "a policy signed by an admin",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6Nywic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6Nywic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
         "signatures": [
           {
             "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
-            "sig": "kY55ihZL1mX1yk7bo+UE3K4LF0lTetdYrr9HbuvgDhCF3N0/fRZOQcdUGvpXZpHpjZ8J8HXTy2l728NWYJYLDw=="
+            "sig": "b4TTcJ2FV5MNDKenBRiO0tt6jZTCWBS3FRwF5Y8/qibRnh8Tws/SAeVye/E//+TY7P7XjxsIoZ1SQWjH1EjzAg=="
           }
         ]
       },
@@ -68,11 +68,11 @@
       "name": "the default policy for personal use",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJhZG1pbiJdLCJtb2RlcyI6WyJpcnJldmVyc2libGUiLCJyZWFkIiwid3JpdGUiXX1dLCJhcHByb3ZlIjp7InJlYWQiOnsicm9sZXMiOlsiYWRtaW4iXSwiY291bnQiOjF9LCJ3cml0ZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6MX19LCJhbHdheXNfYXNrIjpbXSwiaGlzdG9yeSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJydW5uZXJzIjpbIioiXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiKiJdfX0=",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJhZG1pbiJdLCJtb2RlcyI6WyJpcnJldmVyc2libGUiLCJyZWFkIiwid3JpdGUiXSwiZXhwb3NlIjpbImRldmljZXMiLCJwcm9jZXNzZXMiXX1dLCJhcHByb3ZlIjp7InJlYWQiOnsicm9sZXMiOlsiYWRtaW4iXSwiY291bnQiOjF9LCJ3cml0ZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6MX19LCJhbHdheXNfYXNrIjpbXSwiaGlzdG9yeSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJydW5uZXJzIjpbIioiXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiKiJdfX0=",
         "signatures": [
           {
             "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
-            "sig": "SiaafbAvU76LhKppawBL5+ujI0Kq5QCcWDjrSNbYvw8tqd+VHYCbjO+7C7GheZqp2d3kj3+2YbvBWQqOdhCVCQ=="
+            "sig": "bLH07zZD8QHK8Trx8h2HZET2ZxLkb+5sW1IMH1VQHSviy29sn2dJG2/e7lAbwPzN9eKNGC9P0t7EnM7LXVy+DA=="
           }
         ]
       },
@@ -83,11 +83,11 @@
       "name": "signed by a member who is not an admin",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjowMTViYzVmYjgzZjdlNjY1YzcxZWI5MjFlZDc3YzczZDQ0MmNjYzc3NDk0NDY5YmY1MGRkZGQ4MDI1N2RmNWM0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjowMTViYzVmYjgzZjdlNjY1YzcxZWI5MjFlZDc3YzczZDQ0MmNjYzc3NDk0NDY5YmY1MGRkZGQ4MDI1N2RmNWM0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
         "signatures": [
           {
             "keyid": "ed25519:bcc938ab35226cdfbdeae8e8252d34e6c46b9416044f5429d8709af54d37ab88",
-            "sig": "gYOtb2GVwv14NAu6X8f2ZxE4PWKGMRzxTJohnhOu+KCj0YVXtdzFrgr84TkSlpPubCHIKUIACxUu3lLUMaR1BQ=="
+            "sig": "lMozIHa9KYCn4f/esRVZziPAFoK6Dy42R1klD0b0HkfQIGzZfNxTKpKd6GDBgtz/KjUv9VdHOXrAMijzsIYnCQ=="
           }
         ]
       },
@@ -97,11 +97,11 @@
       "name": "signed by a key that is not a device",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
         "signatures": [
           {
             "keyid": "ed25519:38b8f0beff107b67d568a46b68c6e56cd44b08adc2c34de3092772f691fdc704",
-            "sig": "u+LX+NcLXapvuKt198mtFQDVwC8943cLURsmg66TTbzxsv3pZpSmxpIAT/ICEFns4/MQNp2ei6eATBtv3A++CQ=="
+            "sig": "tdFY9z/A+2itZ8bJvsMYenGOjonTchEuFI2SXiuEwtsGAyL6UpUV+MLw/S1/InQ0i1H2UQkzap+UBCmzpOpvCg=="
           }
         ]
       },
@@ -111,11 +111,11 @@
       "name": "signed with the key of another user",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
         "signatures": [
           {
             "keyid": "ed25519:bcc938ab35226cdfbdeae8e8252d34e6c46b9416044f5429d8709af54d37ab88",
-            "sig": "bfhb/e0XmHwUnkBfj+YrT8YshYXaOGRpWx3Ey2SeVNA7UKJgj7YQ7ERMBD4gpasHLVWnUkVyN21Ufb6XwHBhAQ=="
+            "sig": "ELl26oXQ/GRFKV0n1QDeS2+kUwqyfHD7mEQ+fc0ZKig1Cuj1ef1F5YvnZ92QxoKFu8VTdiayqu1MB4lnXnOMCQ=="
           }
         ]
       },
@@ -125,11 +125,11 @@
       "name": "names a newer organization version than the chain has",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjN9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjN9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
         "signatures": [
           {
             "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
-            "sig": "3iBqP86ex6C9RLmGjaost01HnSTKURY02m92xL0g0fRoHKsgYC8NllMRbfpFzfkbt56AaM1pDVmpvuD30MLyCg=="
+            "sig": "c02+YQzCCt+EUSckPlD8CJ7SAgP5a/guTXFISz+g8lF1qLmMRXd31cTApA9VwgrOXwHrMn0uDGv201RSfi8JAw=="
           }
         ]
       },
@@ -139,11 +139,11 @@
       "name": "count 0, correctly signed",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MH0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MH0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
         "signatures": [
           {
             "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
-            "sig": "UMUInK+wvZpi+zQiNssl2MiYtVLHiAp/10oZ/JLhR42mpjMVpopA2kp5v/VaLaJqp2wS2BM5XkPBEGXn2e0aAQ=="
+            "sig": "Ei2JBgY7ArwQgJf/W6GrtvREGXCpnTsp2bjAaTFssTYNQmGUnq/LrG3MY/2GY3xCAscu2o0lJf+IW2K6/CYGCQ=="
           }
         ]
       },
@@ -153,11 +153,11 @@
       "name": "always_ask not sorted, correctly signed",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl19XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbImIiLCJhIl0sImhpc3RvcnkiOnsicm9sZXMiOlsic3JlIl0sInJ1bm5lcnMiOlsic3RhZ2luZyJdfSwiYWR2aXNvciI6eyJzZXJ2aWNlcyI6WyJleGFtcGxlLW1vZGVsLXNlcnZpY2UiXX19",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbImIiLCJhIl0sImhpc3RvcnkiOnsicm9sZXMiOlsic3JlIl0sInJ1bm5lcnMiOlsic3RhZ2luZyJdfSwiYWR2aXNvciI6eyJzZXJ2aWNlcyI6WyJleGFtcGxlLW1vZGVsLXNlcnZpY2UiXX19",
         "signatures": [
           {
             "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
-            "sig": "epRVL0FRoEKuz7kV0aQNQnLzlaLVId5NqrIxaZaoYB7bEVUpJg61oBVLMijfv46JnRmX+B6D3GAWqJoFlJywCA=="
+            "sig": "4quvkAr9ddrN+GQ92xk/8iFcmFxuU71+N6aK9KjNAAKhwL0bGqaYNfI3Znwp13d7r2dUUyV15t4eZF6c/aPaAQ=="
           }
         ]
       },
@@ -176,7 +176,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -225,7 +226,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -274,7 +276,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -326,7 +329,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -374,7 +378,8 @@
             ],
             "modes": [
               "read"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -422,7 +427,8 @@
             ],
             "modes": [
               "read"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -474,7 +480,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -523,7 +530,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -573,7 +581,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -623,7 +632,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -672,7 +682,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -721,7 +732,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -774,7 +786,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -823,7 +836,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -872,7 +886,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -924,7 +939,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -973,7 +989,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -1023,7 +1040,8 @@
             "modes": [
               "read",
               "write"
-            ]
+            ],
+            "expose": []
           }
         ],
         "approve": {
@@ -1076,6 +1094,159 @@
             "modes": [
               "read",
               "write"
+            ],
+            "expose": []
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "local": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ],
+            "expose": []
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": []
+        }
+      },
+      "expected": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ],
+            "expose": []
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": []
+        }
+      }
+    },
+    {
+      "name": "exposure: the local file removes devices",
+      "signed": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ],
+            "expose": [
+              "devices",
+              "processes"
             ]
           }
         ],
@@ -1125,6 +1296,9 @@
             "modes": [
               "read",
               "write"
+            ],
+            "expose": [
+              "processes"
             ]
           }
         ],
@@ -1160,7 +1334,9 @@
           ]
         },
         "advisor": {
-          "services": []
+          "services": [
+            "example-model-service"
+          ]
         }
       },
       "expected": {
@@ -1172,6 +1348,9 @@
             "modes": [
               "read",
               "write"
+            ],
+            "expose": [
+              "processes"
             ]
           }
         ],
@@ -1207,7 +1386,348 @@
           ]
         },
         "advisor": {
-          "services": []
+          "services": [
+            "example-model-service"
+          ]
+        }
+      }
+    },
+    {
+      "name": "exposure: the signed rules allow none",
+      "signed": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ],
+            "expose": []
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "local": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ],
+            "expose": [
+              "devices",
+              "processes"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "expected": {
+        "request": [
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ],
+            "expose": []
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      }
+    },
+    {
+      "name": "exposure: two rules with different kinds",
+      "signed": {
+        "request": [
+          {
+            "roles": [
+              "admin"
+            ],
+            "modes": [
+              "read"
+            ],
+            "expose": [
+              "devices",
+              "processes"
+            ]
+          },
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read",
+              "write"
+            ],
+            "expose": [
+              "processes"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "local": {
+        "request": [
+          {
+            "roles": [
+              "admin",
+              "sre"
+            ],
+            "modes": [
+              "read"
+            ],
+            "expose": [
+              "devices",
+              "processes"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
+        }
+      },
+      "expected": {
+        "request": [
+          {
+            "roles": [
+              "admin"
+            ],
+            "modes": [
+              "read"
+            ],
+            "expose": [
+              "devices",
+              "processes"
+            ]
+          },
+          {
+            "roles": [
+              "sre"
+            ],
+            "modes": [
+              "read"
+            ],
+            "expose": [
+              "processes"
+            ]
+          }
+        ],
+        "approve": {
+          "read": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "write": {
+            "roles": [
+              "sre"
+            ],
+            "count": 1
+          },
+          "irreversible": {
+            "roles": [
+              "admin"
+            ],
+            "count": 2
+          }
+        },
+        "always_ask": [
+          "terraform apply"
+        ],
+        "history": {
+          "roles": [
+            "sre"
+          ],
+          "runners": [
+            "staging"
+          ]
+        },
+        "advisor": {
+          "services": [
+            "example-model-service"
+          ]
         }
       }
     }

@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ type RunOptions struct {
 	Command string
 	Mode    protocol.Mode // "": read
 	Secrets []string
+	Expose  []string // parts of the host that the command needs (ADR 0013)
 	Label   string
 	Wait    time.Duration
 }
@@ -55,8 +57,11 @@ func (c *Client) Run(o RunOptions) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	expose := append([]string{}, o.Expose...)
+	slices.Sort(expose)
+	expose = slices.Compact(expose)
 	req := &protocol.Request{To: t.Runner.Key, Env: t.Env, Command: o.Command, Mode: o.Mode,
-		Secrets: append([]string{}, o.Secrets...), Label: o.Label, Nonce: nonce,
+		Secrets: append([]string{}, o.Secrets...), Expose: expose, Label: o.Label, Nonce: nonce,
 		User: protocol.KeyringRef{Pin: rf.Pin, Version: t.User.Version()}}
 	if err := req.Validate(); err != nil {
 		return nil, fail("%v", err)

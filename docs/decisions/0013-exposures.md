@@ -171,3 +171,10 @@ command of the runner. We reject it:
 Docs updated: `docs/design.md` sections 4.7, 4.11, 6.3, 6.6, 6.7, 6.8 and a
 new open question 7.19; `docs/decisions/0009-policy-message.md` and
 `docs/decisions/0005-message-schema-details.md` have a note.
+
+Notes after acceptance (2026-11-28), from the code:
+- `Narrow` makes the narrowed rules from each pair of rules (one signed, one
+  local): the roles, the modes and the kinds that both have. A role must be in
+  a rule of both lists, as before.
+- `couldyou` sorts and de-duplicates `--expose`, and refuses a wrong exposure
+  before it sends anything.

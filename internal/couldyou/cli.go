@@ -36,7 +36,7 @@ const Help = `couldyou runs a command on another machine, after a user approves 
 
 Usage:
   couldyou [--on ENV] [--read | --write | --irreversible] [--secret FILE]...
-           [-t SECONDS] [--label TEXT] [--] COMMAND...
+           [--expose WHAT]... [-t SECONDS] [--label TEXT] [--] COMMAND...
   couldyou --resume ID [-t SECONDS]
   couldyou --join STRING [--name TEXT]
   couldyou --environments
@@ -72,8 +72,12 @@ directory. The owner of the machine can add more. A hidden file shows a short
 notice instead of its content. A command that needs a credential file fails
 until you name the file with --secret.
 
-The command sees only its own processes (ps does not show the host), a
-read-only /sys, and a minimal /dev with no disks or graphics cards.
+By default the command sees only its own processes (ps does not show the
+host), a read-only /sys, and a minimal /dev with no disks or graphics cards.
+Name what the command needs with --expose, and the user sees it in the review:
+  --expose processes           all processes of the host (ps, top, /proc)
+  --expose device:/dev/NAME    one device, for example device:/dev/nvme0n1
+A request that exposes a device always waits for the user.
 
 -t SECONDS is the time to wait for an answer (default 90, at most 3600).
 `
@@ -104,8 +108,9 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 	fs.SetOutput(io.Discard)
 	on := fs.String("on", "", "")
 	rd, wr, irr := fs.Bool("read", false, ""), fs.Bool("write", false, ""), fs.Bool("irreversible", false, "")
-	var secrets stringList
+	var secrets, expose stringList
 	fs.Var(&secrets, "secret", "")
+	fs.Var(&expose, "expose", "")
 	secs := fs.Int("t", 0, "")
 	label := fs.String("label", "", "")
 	resume := fs.String("resume", "", "")
@@ -138,8 +143,8 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 		return 0, fail("give one command, or one of --resume, --join and --environments (see couldyou --help)")
 	}
 	isRun := len(rest) > 0
-	if !isRun && (set["on"] || set["read"] || set["write"] || set["irreversible"] || set["secret"] || set["label"]) {
-		return 0, fail("the options --on, --read, --write, --irreversible, --secret and --label are for a command")
+	if !isRun && (set["on"] || set["read"] || set["write"] || set["irreversible"] || set["secret"] || set["expose"] || set["label"]) {
+		return 0, fail("the options --on, --read, --write, --irreversible, --secret, --expose and --label are for a command")
 	}
 	if set["name"] && !set["join"] {
 		return 0, fail("--name is for --join")
@@ -169,7 +174,7 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 			wait = *secs
 		}
 		res, err := cl.Run(RunOptions{Env: *on, Command: strings.Join(rest, " "), Mode: mode,
-			Secrets: secrets, Label: *label, Wait: time.Duration(wait) * time.Second})
+			Secrets: secrets, Expose: expose, Label: *label, Wait: time.Duration(wait) * time.Second})
 		if err != nil {
 			return 0, err
 		}

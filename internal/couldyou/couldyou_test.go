@@ -376,3 +376,37 @@ func TestConnectionLostBeforeTheID(t *testing.T) {
 		t.Fatalf("the runner gave %d IDs for one request, want 1", w.runner.next)
 	}
 }
+
+func TestExposeIsInTheRequest(t *testing.T) {
+	w := newWorld(t)
+	w.runner.connect()
+	w.join()
+	// Out of order and twice: the request has them sorted, once.
+	_, errs, code := w.couldyou("--expose", "processes", "--expose", "device:/dev/sda", "--expose", "processes", "ps", "aux")
+	if code != 0 {
+		t.Fatalf("%q, exit %d", errs, code)
+	}
+	w.runner.mu.Lock()
+	got := w.runner.requests[len(w.runner.requests)-1].Expose
+	w.runner.mu.Unlock()
+	if strings.Join(got, "|") != "device:/dev/sda|processes" {
+		t.Fatalf("expose: %v", got)
+	}
+	// No --expose: an empty list, not null.
+	w.couldyou("ls")
+	w.runner.mu.Lock()
+	got = w.runner.requests[len(w.runner.requests)-1].Expose
+	w.runner.mu.Unlock()
+	if got == nil || len(got) != 0 {
+		t.Fatalf("expose without the option: %#v", got)
+	}
+	// A wrong exposure is refused before anything is sent.
+	n := len(w.runner.requests)
+	_, errs, code = w.couldyou("--expose", "network", "ls")
+	if code != NoResult || !strings.Contains(errs, "unknown exposure") || len(w.runner.requests) != n {
+		t.Fatalf("%q, exit %d", errs, code)
+	}
+	if _, errs, code = w.couldyou("--expose", "device:/etc/shadow", "ls"); code != NoResult {
+		t.Fatalf("a device outside /dev: %q, exit %d", errs, code)
+	}
+}

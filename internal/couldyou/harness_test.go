@@ -208,6 +208,8 @@ type fakeRunner struct {
 	blob map[protocol.Hash]*protocol.Sealed
 	// script decides what to do with a command
 	script func(cmd string) answer
+	// requests keeps the requests that the runner verified
+	requests []protocol.Request
 	// junkBlob makes the runner send a wrong blob before the right one
 	junkBlob bool
 	// before sends these frames to the asker before the real answer
@@ -406,6 +408,9 @@ func (r *fakeRunner) request(f *protocol.Frame) {
 		return
 	}
 	hash, _ := env.Hash()
+	r.mu.Lock()
+	r.requests = append(r.requests, req)
+	r.mu.Unlock()
 	a := r.script(req.Command)
 	if a.errCode != "" {
 		r.reply(f, protocol.Frame{Error: &protocol.ErrorFrame{Code: a.errCode, Text: "refused"}})

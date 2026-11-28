@@ -400,7 +400,7 @@ func TestAddLocalRunner(t *testing.T) {
 		t.Fatal(version, err)
 	}
 	p, err := policy.Verify(e, id.Org, id.lookup)
-	if err != nil || !p.AllowsRequest([]string{"admin"}, protocol.ModeWrite) {
+	if err != nil || !p.AllowsRequest([]string{"admin"}, protocol.ModeWrite, nil) {
 		t.Fatalf("%+v %v", p, err)
 	}
 	// Again with the same key: nothing changes.

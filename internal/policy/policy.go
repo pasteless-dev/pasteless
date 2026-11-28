@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/pasteless-dev/pasteless/internal/keyring"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
@@ -31,11 +32,19 @@ const (
 	All = "*"
 )
 
+// The kinds of exposure that a rule can allow (ADR 0013).
+const (
+	KindProcesses = "processes"
+	KindDevices   = "devices"
+)
+
 // Rule allows the users that have one of the roles to send requests in one
-// of the modes.
+// of the modes, with the kinds of exposure in Expose (ADR 0013). A request
+// with no exposure does not look at Expose.
 type Rule struct {
-	Roles []string        `json:"roles"`
-	Modes []protocol.Mode `json:"modes"`
+	Roles  []string        `json:"roles"`
+	Modes  []protocol.Mode `json:"modes"`
+	Expose []string        `json:"expose"`
 }
 
 // Approve says who approves a mode, and how many users must approve.
@@ -156,6 +165,14 @@ func (r *Rules) Validate() error {
 				return fmt.Errorf("policy: request rule %d: modes must be sorted, with no duplicate", i)
 			}
 		}
+		for j, k := range rule.Expose {
+			if k != KindProcesses && k != KindDevices {
+				return fmt.Errorf("policy: request rule %d: bad exposure kind %q", i, k)
+			}
+			if j > 0 && rule.Expose[j-1] >= k {
+				return fmt.Errorf("policy: request rule %d: exposure kinds must be sorted, with no duplicate", i)
+			}
+		}
 	}
 	for mode, a := range map[string]Approve{"read": r.Approve.Read, "write": r.Approve.Write,
 		"irreversible": r.Approve.Irreversible} {
@@ -212,10 +229,22 @@ func ParseLocal(data []byte) (*Rules, error) {
 // ---- what the rules say ----
 
 // AllowsRequest reports whether a user with these roles can send a request
-// in this mode (design 6.10, "the runner applies a request").
-func (r *Rules) AllowsRequest(roles []string, mode protocol.Mode) bool {
+// in this mode, with these exposures (design 6.10, "the runner applies a
+// request", and ADR 0013). One rule must have a role of the user, the mode,
+// and every kind of exposure of the request.
+func (r *Rules) AllowsRequest(roles []string, mode protocol.Mode, expose []string) bool {
 	for _, rule := range r.Request {
-		if slices.Contains(rule.Modes, mode) && intersects(rule.Roles, roles) {
+		if !slices.Contains(rule.Modes, mode) || !intersects(rule.Roles, roles) {
+			continue
+		}
+		covered := true
+		for _, e := range expose {
+			if !slices.Contains(rule.Expose, protocol.ExposeKind(e)) {
+				covered = false
+				break
+			}
+		}
+		if covered {
 			return true
 		}
 	}
@@ -304,6 +333,66 @@ func intersect(a, b []string) []string {
 	return out
 }
 
+// narrowRequest narrows the request rules. A role must be in a rule of both
+// lists. For each pair of rules, the narrowed rule has the roles, the modes and
+// the kinds that both rules have. The result has one rule for each set of
+// roles and kinds, with the modes that share them, in a fixed order.
+func narrowRequest(a, b []Rule) []Rule {
+	type atom struct{ mode, roles, kinds string }
+	type group struct {
+		roles, kinds []string
+		modes        []protocol.Mode
+	}
+	// one entry for each mode, set of roles and set of kinds
+	byAtom := map[atom][]string{}
+	kindsOf := map[string][]string{}
+	for _, x := range a {
+		for _, y := range b {
+			roles := intersect(x.Roles, y.Roles)
+			if len(roles) == 0 {
+				continue
+			}
+			kinds := intersect(x.Expose, y.Expose)
+			kk := strings.Join(kinds, ",")
+			kindsOf[kk] = kinds
+			for _, m := range x.Modes {
+				if slices.Contains(y.Modes, m) {
+					at := atom{string(m), "", kk}
+					byAtom[at] = append(byAtom[at], roles...)
+				}
+			}
+		}
+	}
+	groups := map[string]*group{}
+	for at, roles := range byAtom {
+		slices.Sort(roles)
+		roles = slices.Compact(roles)
+		key := strings.Join(roles, ",") + "|" + at.kinds
+		g := groups[key]
+		if g == nil {
+			g = &group{roles: roles, kinds: kindsOf[at.kinds]}
+			groups[key] = g
+		}
+		g.modes = append(g.modes, protocol.Mode(at.mode))
+	}
+	out := []Rule{}
+	for _, g := range groups {
+		slices.Sort(g.modes)
+		out = append(out, Rule{Roles: g.roles, Modes: g.modes, Expose: append([]string{}, g.kinds...)})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Modes[0] != out[j].Modes[0] {
+			return out[i].Modes[0] < out[j].Modes[0]
+		}
+		ri, rj := strings.Join(out[i].Roles, ","), strings.Join(out[j].Roles, ",")
+		if ri != rj {
+			return ri < rj
+		}
+		return strings.Join(out[i].Expose, ",") < strings.Join(out[j].Expose, ",")
+	})
+	return out
+}
+
 // narrowAll narrows two lists that can be ["*"].
 func narrowAll(a, b []string) []string {
 	switch {
@@ -327,28 +416,7 @@ func Narrow(signed, local *Rules) *Rules {
 		return signed
 	}
 	out := &Rules{}
-	// request: for each mode, the roles that both allow. Modes with the same
-	// roles go in one rule.
-	byRoles := map[string][]protocol.Mode{}
-	roleSets := map[string][]string{}
-	for _, m := range allModes {
-		roles := intersect(signed.rolesFor(m), local.rolesFor(m))
-		if len(roles) == 0 {
-			continue
-		}
-		key := fmt.Sprint(roles)
-		byRoles[key] = append(byRoles[key], m)
-		roleSets[key] = roles
-	}
-	keys := make([]string, 0, len(byRoles))
-	for k := range byRoles {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool { return byRoles[keys[i]][0] < byRoles[keys[j]][0] })
-	out.Request = []Rule{}
-	for _, k := range keys {
-		out.Request = append(out.Request, Rule{Roles: roleSets[k], Modes: byRoles[k]})
-	}
+	out.Request = narrowRequest(signed.Request, local.Request)
 	out.Approve = ApproveSet{
 		Read:         narrowApprove(signed.Approve.Read, local.Approve.Read),
 		Write:        narrowApprove(signed.Approve.Write, local.Approve.Write),
@@ -379,7 +447,8 @@ func Default(env string, signer, org protocol.KeyringRef) *Policy {
 	admin := []string{keyring.RoleAdmin}
 	one := Approve{Roles: admin, Count: 1}
 	return &Policy{Env: env, Version: 1, Signer: signer, Org: org, Rules: Rules{
-		Request:   []Rule{{Roles: admin, Modes: []protocol.Mode{protocol.ModeIrreversible, protocol.ModeRead, protocol.ModeWrite}}},
+		Request: []Rule{{Roles: admin, Modes: []protocol.Mode{protocol.ModeIrreversible, protocol.ModeRead, protocol.ModeWrite},
+			Expose: []string{KindDevices, KindProcesses}}},
 		Approve:   ApproveSet{Read: one, Write: one, Irreversible: one},
 		AlwaysAsk: []string{},
 		History:   History{Roles: admin, Runners: []string{All}},

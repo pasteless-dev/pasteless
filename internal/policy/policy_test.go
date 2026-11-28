@@ -83,7 +83,7 @@ func (w *world) orgRef() protocol.KeyringRef {
 
 func (w *world) policy(version int) *Policy {
 	return &Policy{Env: "prod", Version: version, Signer: ref(w.alice), Org: w.orgRef(), Rules: Rules{
-		Request: []Rule{{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead, protocol.ModeWrite}}},
+		Request: []Rule{{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead, protocol.ModeWrite}, Expose: []string{}}},
 		Approve: ApproveSet{
 			Read:         Approve{Roles: []string{"sre"}, Count: 1},
 			Write:        Approve{Roles: []string{"sre"}, Count: 1},
@@ -101,14 +101,14 @@ func TestDefaultIsValid(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range []protocol.Mode{protocol.ModeRead, protocol.ModeWrite, protocol.ModeIrreversible} {
-		if !p.AllowsRequest([]string{"admin"}, m) || !p.CanApprove([]string{"admin"}, m) {
+		if !p.AllowsRequest([]string{"admin"}, m, nil) || !p.CanApprove([]string{"admin"}, m) {
 			t.Errorf("mode %s", m)
 		}
 		if !p.Complete(m, [][]string{{"admin"}}) {
 			t.Errorf("one approval is not enough for %s", m)
 		}
 	}
-	if p.AllowsRequest([]string{"sre"}, protocol.ModeRead) {
+	if p.AllowsRequest([]string{"sre"}, protocol.ModeRead, nil) {
 		t.Error("another role")
 	}
 	if !p.AdvisorAllowed("anything") || !p.ReadsHistory("any-runner") {
@@ -164,7 +164,7 @@ func TestValidateRefusals(t *testing.T) {
 	if err := p.Validate(); err != nil {
 		t.Errorf("empty lists: %v", err)
 	}
-	if p.AllowsRequest([]string{"sre", "admin"}, protocol.ModeRead) || p.AdvisorAllowed("x") {
+	if p.AllowsRequest([]string{"sre", "admin"}, protocol.ModeRead, nil) || p.AdvisorAllowed("x") {
 		t.Error("an empty policy allows something")
 	}
 }
@@ -181,7 +181,7 @@ func manyStrings(n int) []string {
 func TestRuleSemantics(t *testing.T) {
 	w := newWorld(t)
 	p := w.policy(1)
-	p.Request = append(p.Request, Rule{Roles: []string{"dev"}, Modes: []protocol.Mode{protocol.ModeRead}})
+	p.Request = append(p.Request, Rule{Roles: []string{"dev"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{}})
 	for _, c := range []struct {
 		roles []string
 		mode  protocol.Mode
@@ -197,7 +197,7 @@ func TestRuleSemantics(t *testing.T) {
 		{nil, protocol.ModeRead, false},
 		{[]string{"sre"}, "other", false},
 	} {
-		if got := p.AllowsRequest(c.roles, c.mode); got != c.want {
+		if got := p.AllowsRequest(c.roles, c.mode, nil); got != c.want {
 			t.Errorf("%v %s: %v", c.roles, c.mode, got)
 		}
 	}
@@ -391,8 +391,8 @@ func TestNarrow(t *testing.T) {
 	signed := &w.policy(1).Rules
 	local := &Rules{
 		Request: []Rule{
-			{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead}},
-			{Roles: []string{"admin"}, Modes: []protocol.Mode{protocol.ModeIrreversible, protocol.ModeRead}}},
+			{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{}},
+			{Roles: []string{"admin"}, Modes: []protocol.Mode{protocol.ModeIrreversible, protocol.ModeRead}, Expose: []string{}}},
 		Approve: ApproveSet{
 			Read:         Approve{Roles: []string{"admin", "sre"}, Count: 2},
 			Write:        Approve{Roles: []string{"dev"}, Count: 1},
@@ -403,11 +403,11 @@ func TestNarrow(t *testing.T) {
 	}
 	n := Narrow(signed, local)
 	// request: sre may read (both), admin may read? signed gives admin nothing for read.
-	want := []Rule{{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead}}}
+	want := []Rule{{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{}}}
 	if !reflect.DeepEqual(n.Request, want) {
 		t.Errorf("request: %+v", n.Request)
 	}
-	if n.AllowsRequest([]string{"sre"}, protocol.ModeWrite) || n.AllowsRequest([]string{"admin"}, protocol.ModeIrreversible) {
+	if n.AllowsRequest([]string{"sre"}, protocol.ModeWrite, nil) || n.AllowsRequest([]string{"admin"}, protocol.ModeIrreversible, nil) {
 		t.Error("narrowed policy allows what the local file does not")
 	}
 	if got := n.Approve.Read; !reflect.DeepEqual(got, Approve{Roles: []string{"sre"}, Count: 2}) {
@@ -478,7 +478,7 @@ func TestNarrowNeverAllowsMore(t *testing.T) {
 				}
 			}
 			if len(ms) > 0 {
-				r.Request = append(r.Request, Rule{Roles: nonEmpty(), Modes: ms})
+				r.Request = append(r.Request, Rule{Roles: nonEmpty(), Modes: ms, Expose: []string{}})
 			}
 		}
 		ap := func() Approve { return Approve{Roles: nonEmpty(), Count: 1 + rnd.Intn(3)} }
@@ -504,12 +504,12 @@ func TestNarrowNeverAllowsMore(t *testing.T) {
 						rs = append(rs, r)
 					}
 				}
-				if n.AllowsRequest(rs, m) && !(a.AllowsRequest(rs, m) && b.AllowsRequest(rs, m)) {
+				if n.AllowsRequest(rs, m, nil) && !(a.AllowsRequest(rs, m, nil) && b.AllowsRequest(rs, m, nil)) {
 					// The roles of different rules do not mix, in a or in b, but a role
 					// set may match one rule in a and another in b. The result must
 					// still be allowed by both, role by role.
 					for _, r := range rs {
-						if n.AllowsRequest([]string{r}, m) && !(a.AllowsRequest([]string{r}, m) && b.AllowsRequest([]string{r}, m)) {
+						if n.AllowsRequest([]string{r}, m, nil) && !(a.AllowsRequest([]string{r}, m, nil) && b.AllowsRequest([]string{r}, m, nil)) {
 							t.Fatalf("%v %s: allowed by the narrowed rules only\n%+v\n%+v\n%+v", rs, m, a, b, n)
 						}
 					}
@@ -560,6 +560,51 @@ func FuzzParseLocal(f *testing.F) {
 			return
 		}
 		_ = Narrow(r, r)
-		_ = r.AllowsRequest([]string{"a"}, protocol.ModeRead)
+		_ = r.AllowsRequest([]string{"a"}, protocol.ModeRead, nil)
 	})
+}
+
+func TestRuleExposure(t *testing.T) {
+	p := Default("prod", protocol.KeyringRef{}, protocol.KeyringRef{}).Rules
+	p.Request = []Rule{
+		{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{KindProcesses}},
+		{Roles: []string{"admin"}, Modes: []protocol.Mode{protocol.ModeRead, protocol.ModeWrite}, Expose: []string{KindDevices, KindProcesses}},
+		{Roles: []string{"dev"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{}},
+	}
+	cases := []struct {
+		roles  []string
+		mode   protocol.Mode
+		expose []string
+		want   bool
+	}{
+		{[]string{"sre"}, protocol.ModeRead, nil, true},
+		{[]string{"sre"}, protocol.ModeRead, []string{"processes"}, true},
+		{[]string{"sre"}, protocol.ModeRead, []string{"device:/dev/sda"}, false},
+		{[]string{"sre"}, protocol.ModeRead, []string{"device:/dev/sda", "processes"}, false},
+		{[]string{"admin"}, protocol.ModeWrite, []string{"device:/dev/sda", "processes"}, true},
+		{[]string{"dev"}, protocol.ModeRead, nil, true},
+		{[]string{"dev"}, protocol.ModeRead, []string{"processes"}, false},
+		{[]string{"admin"}, protocol.ModeIrreversible, nil, false},
+		// One rule must cover every kind: two roles in two rules do not add up.
+		{[]string{"sre", "dev"}, protocol.ModeRead, []string{"processes"}, true},
+	}
+	for _, c := range cases {
+		if got := p.AllowsRequest(c.roles, c.mode, c.expose); got != c.want {
+			t.Errorf("%v %s %v: got %v, want %v", c.roles, c.mode, c.expose, got, c.want)
+		}
+	}
+	bad := p
+	bad.Request = []Rule{{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{"everything"}}}
+	if bad.Validate() == nil {
+		t.Error("an unknown kind was accepted")
+	}
+	bad.Request[0].Expose = []string{KindProcesses, KindDevices}
+	if bad.Validate() == nil {
+		t.Error("kinds that are not sorted were accepted")
+	}
+	// The default policy allows both kinds.
+	d := Default("prod", protocol.KeyringRef{}, protocol.KeyringRef{}).Rules
+	if !d.AllowsRequest([]string{"admin"}, protocol.ModeRead, []string{"processes", "device:/dev/sda"}) {
+		t.Error("the default policy does not allow exposures")
+	}
 }

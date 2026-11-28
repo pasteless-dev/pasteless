@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,8 @@ const (
 	MaxEnv      = 128  // bytes
 	MaxName     = 128  // bytes
 	MaxSecrets  = 32
+	MaxExpose   = 8   // exposures in one request (ADR 0013)
+	MaxDevice   = 256 // bytes in the path of a device
 	MaxSecret   = 256 // bytes
 	MaxFacts    = 256
 	MaxText     = 4096          // bytes, for one fact value or one explanation
@@ -136,6 +139,7 @@ type Request struct {
 	Command string     `json:"command"`
 	Mode    Mode       `json:"mode"`
 	Secrets []string   `json:"secrets"`
+	Expose  []string   `json:"expose"`
 	Label   string     `json:"label"`
 	Nonce   string     `json:"nonce"` // 32 lowercase hex digits
 	User    KeyringRef `json:"user"`
@@ -169,6 +173,9 @@ func (r *Request) Validate() error {
 		if err := checkText("request: secret", s, MaxSecret, false); err != nil {
 			return err
 		}
+	}
+	if err := CheckExpose("request", r.Expose); err != nil {
+		return err
 	}
 	if err := checkText("request: label", r.Label, MaxLabel, true); err != nil {
 		return err
@@ -231,6 +238,7 @@ type Review struct {
 	Env         string          `json:"env"`
 	Command     string          `json:"command"`
 	Mode        Mode            `json:"mode"`
+	Expose      []string        `json:"expose"`
 	Facts       []Fact          `json:"facts"`
 	Eligible    bool            `json:"eligible"`
 	Reasons     []string        `json:"reasons"`
@@ -288,6 +296,9 @@ func (r *Review) Validate() error {
 	}
 	if !r.Mode.valid() {
 		return fmt.Errorf("review: bad mode %q", string(r.Mode))
+	}
+	if err := CheckExpose("review", r.Expose); err != nil {
+		return err
 	}
 	if len(r.Facts) > MaxFacts {
 		return errors.New("review: too many facts")
@@ -452,6 +463,7 @@ type Record struct {
 	Command     string     `json:"command"`
 	Mode        Mode       `json:"mode"`
 	Secrets     []string   `json:"secrets"`
+	Expose      []string   `json:"expose"`
 	Requester   KeyID      `json:"requester"`
 	User        Hash       `json:"user"`
 	DecidedBy   []KeyID    `json:"decided_by"`
@@ -488,6 +500,9 @@ func (r *Record) Validate() error {
 	}
 	if len(r.Secrets) > MaxSecrets {
 		return errors.New("record: too many secrets")
+	}
+	if err := CheckExpose("record", r.Expose); err != nil {
+		return err
 	}
 	if _, err := r.Requester.PublicKey(); err != nil {
 		return fmt.Errorf("record: requester: %w", err)
@@ -610,3 +625,65 @@ func (h Hash) Valid() bool { return h.valid() }
 
 // Check refuses a reference with a bad pin or a version below 1.
 func (r KeyringRef) Check() error { return r.validate("keyring ref") }
+
+// ---- exposures (ADR 0013) ----
+
+// The exposures that a request can name. A device is "device:" and the path.
+const (
+	ExposeProcesses  = "processes"
+	ExposeDevicePref = "device:"
+)
+
+// ExposeKind returns the kind of an exposure, as the policy names it:
+// "processes" or "devices". It returns "" for a text that is not an exposure.
+func ExposeKind(e string) string {
+	switch {
+	case e == ExposeProcesses:
+		return "processes"
+	case strings.HasPrefix(e, ExposeDevicePref):
+		return "devices"
+	}
+	return ""
+}
+
+// ExposeDevice returns the path of a device exposure, or "" and false.
+func ExposeDevice(e string) (string, bool) {
+	p, ok := strings.CutPrefix(e, ExposeDevicePref)
+	return p, ok
+}
+
+// CheckExpose checks a list of exposures: at most MaxExpose entries, sorted,
+// with no duplicate, each one `processes` or `device:/dev/...`.
+func CheckExpose(what string, l []string) error {
+	if len(l) > MaxExpose {
+		return fmt.Errorf("%s: too many exposures", what)
+	}
+	for i, e := range l {
+		switch {
+		case e == ExposeProcesses:
+		case strings.HasPrefix(e, ExposeDevicePref):
+			if err := checkDevicePath(strings.TrimPrefix(e, ExposeDevicePref)); err != nil {
+				return fmt.Errorf("%s: %w", what, err)
+			}
+		default:
+			return fmt.Errorf("%s: unknown exposure %q", what, e)
+		}
+		if i > 0 && l[i-1] >= e {
+			return fmt.Errorf("%s: exposures must be sorted, with no duplicate", what)
+		}
+	}
+	return nil
+}
+
+func checkDevicePath(p string) error {
+	if !strings.HasPrefix(p, "/dev/") || len(p) > MaxDevice {
+		return errors.New("a device path must start with /dev/ and have at most 256 bytes")
+	}
+	if err := checkText("device path", p, MaxDevice, false); err != nil {
+		return err
+	}
+	if path.Clean(p) != p || p == "/dev/" {
+		return errors.New("a device path must be clean: no .., no //, no final /")
+	}
+	return nil
+}

@@ -92,7 +92,7 @@ func makeVectors(t *testing.T) policyVectors {
 	same := rs(nil)
 	addN("a local file that is the same", rs(nil), same)
 	addN("a local file that allows only read", rs(nil), rs(func(r *Rules) {
-		r.Request = []Rule{{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead}}}
+		r.Request = []Rule{{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{}}}
 	}))
 	addN("a local file with higher counts and other roles", rs(nil), rs(func(r *Rules) {
 		r.Approve = ApproveSet{
@@ -113,6 +113,21 @@ func makeVectors(t *testing.T) policyVectors {
 		r.Advisor = Advisor{Services: []string{"m"}}
 	}))
 	addN("no advisor in the local file", rs(nil), rs(func(r *Rules) { r.Advisor = Advisor{Services: []string{}} }))
+	both := []string{KindDevices, KindProcesses}
+	withKinds := func(kinds []string) func(*Rules) {
+		return func(r *Rules) {
+			r.Request = []Rule{{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead, protocol.ModeWrite}, Expose: kinds}}
+		}
+	}
+	addN("exposure: the local file removes devices", rs(withKinds(both)), rs(withKinds([]string{KindProcesses})))
+	addN("exposure: the signed rules allow none", rs(withKinds([]string{})), rs(withKinds(both)))
+	addN("exposure: two rules with different kinds", rs(func(r *Rules) {
+		r.Request = []Rule{
+			{Roles: []string{"admin"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: both},
+			{Roles: []string{"sre"}, Modes: []protocol.Mode{protocol.ModeRead, protocol.ModeWrite}, Expose: []string{KindProcesses}}}
+	}), rs(func(r *Rules) {
+		r.Request = []Rule{{Roles: []string{"admin", "sre"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: both}}
+	}))
 	return v
 }
 
