@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -26,6 +27,7 @@ type Spec struct {
 	Dir      string        // the working directory. "": the current directory
 	Env      []string      // the process environment. nil: the environment of this process
 	Hide     []string      // paths that the command must not see
+	Expose   []string      // `processes` and `device:PATH` (ADR 0013)
 	Timeout  time.Duration // 0: no limit
 	// Notice is the path of a file that shows in place of each hidden file. Run
 	// makes it. "": /dev/null, so a hidden file looks empty.
@@ -131,13 +133,21 @@ func hidePath(p string) (kind, real string) {
 // Args returns the arguments of bwrap for a command. The command line is the
 // last argument group.
 func Args(s Spec) []string {
-	a := []string{"--die-with-parent", "--new-session", "--unshare-pid"}
+	hostProcesses := slices.Contains(s.Expose, "processes")
+	a := []string{"--die-with-parent", "--new-session"}
+	if !hostProcesses {
+		a = append(a, "--unshare-pid")
+	}
 	if s.Writable {
 		a = append(a, "--bind", "/", "/")
 	} else {
 		a = append(a, "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--tmpfs", "/var/tmp")
 	}
-	a = append(a, "--proc", "/proc", "--dev", "/dev")
+	if !hostProcesses { // with the exposure, the /proc of the host comes with the root
+		a = append(a, "--proc", "/proc")
+	}
+	a = append(a, "--dev", "/dev")
+	a = append(a, deviceArgs(s.Expose)...)
 	notice := s.Notice
 	if notice == "" {
 		notice = "/dev/null"
@@ -162,6 +172,33 @@ func Args(s Spec) []string {
 		a = append(a, "--chdir", s.Dir)
 	}
 	return append(a, "--", "bash", "-c", s.Command)
+}
+
+// deviceArgs binds the devices of the exposures into the minimal /dev. A
+// device that is a link in /dev is bound at the path of the link, and at its
+// real path.
+func deviceArgs(expose []string) []string {
+	var a []string
+	var done []string
+	bind := func(src, dst string) {
+		if !slices.Contains(done, dst) {
+			done = append(done, dst)
+			a = append(a, "--dev-bind", src, dst)
+		}
+	}
+	for _, e := range expose {
+		path, ok := strings.CutPrefix(e, "device:")
+		if !ok {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			continue
+		}
+		bind(real, real)
+		bind(real, path)
+	}
+	return a
 }
 
 // Run starts the command, waits for it, and returns what it did. It returns
@@ -189,10 +226,19 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 	if cmd.Env == nil {
 		cmd.Env = os.Environ()
 	}
-	// The default Cancel kills the bwrap process. With --die-with-parent and
-	// --unshare-pid, this ends the first process of the sandbox, and the kernel
-	// then ends every other process in it. Killing a process group does not
-	// work here: --new-session applies to the process inside bwrap.
+	// Cancel kills the bwrap process. With --die-with-parent and --unshare-pid,
+	// this ends the first process of the sandbox, and the kernel then ends every
+	// other process in it. Killing a process group does not work here:
+	// --new-session applies to the process inside bwrap. With the exposure
+	// `processes` there is no pid namespace: Cancel also kills every
+	// descendant that it finds first (a process that was already cut from its
+	// parent escapes: see ADR 0013, open question on the sub-reaper).
+	cmd.Cancel = func() error {
+		if slices.Contains(s.Expose, "processes") {
+			killDescendants(cmd.Process.Pid)
+		}
+		return cmd.Process.Kill()
+	}
 	cmd.WaitDelay = 2 * time.Second // a child that keeps the pipes open
 	cmd.Stdin = nil                 // /dev/null: the command cannot read input
 	var out, errc capture

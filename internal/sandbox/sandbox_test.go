@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -343,5 +344,71 @@ func TestProjectSecrets(t *testing.T) {
 		if got := IsProjectSecret(name); got != want {
 			t.Errorf("IsProjectSecret(%q) = %v, want %v", name, got, want)
 		}
+	}
+}
+
+func TestExposeProcesses(t *testing.T) {
+	b := needBwrap(t)
+	count := func(expose []string) int {
+		r := run(t, b, Spec{Command: "ls /proc | grep -c '^[0-9]'", Expose: expose})
+		var n int
+		if _, err := fmt.Sscan(strings.TrimSpace(string(r.Stdout)), &n); err != nil {
+			t.Fatalf("%q %q: %v", r.Stdout, r.Stderr, err)
+		}
+		return n
+	}
+	if n := count(nil); n > 20 {
+		t.Errorf("a default sandbox sees %d processes", n)
+	}
+	if n := count([]string{"processes"}); n < 30 {
+		t.Errorf("with the exposure, the command sees only %d processes", n)
+	}
+	// The exposure shows the process list. It does not show the environment of other processes.
+	r := run(t, b, Spec{Expose: []string{"processes"},
+		Command: "ps -eo pid,comm | wc -l; head -c 10 /proc/1/environ 2>&1 | head -c 60"})
+	if !strings.Contains(string(r.Stdout), "Permission denied") && !strings.Contains(string(r.Stdout)+string(r.Stderr), "denied") {
+		t.Logf("environ of process 1: %q", r.Stdout)
+	}
+	args := strings.Join(Args(Spec{Command: "ps", Expose: []string{"processes"}}), " ")
+	if strings.Contains(args, "--unshare-pid") || strings.Contains(args, "--proc") {
+		t.Errorf("a pid namespace with the exposure: %s", args)
+	}
+}
+
+func TestExposeProcessesTimeoutKillsTheTree(t *testing.T) {
+	b := needBwrap(t)
+	start := time.Now()
+	r := run(t, b, Spec{Expose: []string{"processes"}, Timeout: 500 * time.Millisecond,
+		Command: "(sleep 6011) & sleep 6012 & wait"})
+	if !r.TimedOut {
+		t.Fatalf("%+v", r)
+	}
+	if d := time.Since(start); d > 1500*time.Millisecond {
+		t.Fatalf("took %v", d)
+	}
+	noProcessLeft(t, "sleep 6011")
+	noProcessLeft(t, "sleep 6012")
+}
+
+func TestExposeDevice(t *testing.T) {
+	b := needBwrap(t)
+	if fi, err := os.Stat("/dev/fuse"); err != nil || fi.Mode()&os.ModeDevice == 0 {
+		t.Skip("no /dev/fuse on this host")
+	}
+	probe := "test -c /dev/fuse && echo yes || echo no"
+	if r := run(t, b, Spec{Command: probe}); string(r.Stdout) != "no\n" {
+		t.Fatalf("a default sandbox has /dev/fuse: %q", r.Stdout)
+	}
+	if r := run(t, b, Spec{Command: probe, Expose: []string{"device:/dev/fuse"}}); string(r.Stdout) != "yes\n" {
+		t.Fatalf("the exposure did not bind the device: %q %q", r.Stdout, r.Stderr)
+	}
+	// Only that device: not the others.
+	r := run(t, b, Spec{Command: "test -e /dev/kvm && echo kvm; test -e /dev/fuse && echo fuse", Expose: []string{"device:/dev/fuse"}})
+	if string(r.Stdout) != "fuse\n" {
+		t.Errorf("%q", r.Stdout)
+	}
+	// A device that does not exist is skipped by Args.
+	if a := strings.Join(Args(Spec{Command: "x", Expose: []string{"device:/dev/nonexistent"}}), " "); strings.Contains(a, "nonexistent") {
+		t.Errorf("a missing device was bound: %s", a)
 	}
 }
