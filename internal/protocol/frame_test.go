@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -241,5 +242,37 @@ func TestErrorCodesOfADR0012(t *testing.T) {
 	}
 	if _, err := ParseFrame([]byte(`{"error":{"code":"nope","text":"x"}}`)); err == nil {
 		t.Error("unknown code accepted")
+	}
+}
+
+func TestChainFramesSplitAndKeepTheOrder(t *testing.T) {
+	// Versions of about 20 KB each: three of them do not fit in one line.
+	big := strings.Repeat("x", 15000)
+	var envs []Envelope
+	for i := 0; i < 5; i++ {
+		e := Sign("application/test", []byte(big), testKey("chain"+string(rune('a'+i))))
+		envs = append(envs, e)
+	}
+	pin := Hash("sha256:" + strings.Repeat("a", 64))
+	frames := ChainFrames(pin, 3, envs)
+	if len(frames) < 2 {
+		t.Fatalf("%d frames", len(frames))
+	}
+	next, total := 3, 0
+	for _, f := range frames {
+		if f.Keyrings.From != next || f.Keyrings.Pin != pin {
+			t.Fatalf("from %d, want %d", f.Keyrings.From, next)
+		}
+		if _, err := f.Line(); err != nil {
+			t.Fatalf("a frame does not fit: %v", err)
+		}
+		next += len(f.Keyrings.Versions)
+		total += len(f.Keyrings.Versions)
+	}
+	if total != 5 {
+		t.Errorf("%d versions in the frames, want 5", total)
+	}
+	if got := ChainFrames(pin, 1, nil); len(got) != 0 {
+		t.Errorf("no versions: %d frames", len(got))
 	}
 }

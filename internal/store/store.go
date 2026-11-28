@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -523,3 +524,35 @@ func WriteAtomic(path string, data []byte) error { return replaceFile(path, data
 
 // ReadSmall reads a file of at most max bytes.
 func ReadSmall(path string, max int64) ([]byte, error) { return readFile(path, max) }
+
+// RunnerInfo is a runner directory in the data directory.
+type RunnerInfo struct {
+	Name string // the exact name, from the file `name`
+	Path string
+}
+
+// ListRunners returns the runners that have a directory, in the order of their
+// names. A directory with no readable `name` file is left out.
+func (s *Store) ListRunners() ([]RunnerInfo, error) {
+	ents, err := os.ReadDir(s.path("runners"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []RunnerInfo
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		dir := s.path("runners", e.Name())
+		b, err := readFile(filepath.Join(dir, "name"), 1024)
+		if err != nil || len(b) == 0 || EncodeName(string(b)) != e.Name() {
+			continue
+		}
+		out = append(out, RunnerInfo{Name: string(b), Path: dir})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}

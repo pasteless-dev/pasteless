@@ -23,15 +23,14 @@ The column **When** has one of these values:
 
 The steps of the plan, from the first end-to-end path to the full product.
 Done: protocol, keyring, policy, relay, storage, invite, `couldyou`, the
-sandbox (with the exposures), and the runner (`pasteless serve`: state,
-checks, queues, reviews, decisions, the run, history records, and the loop to
-the relay). An end-to-end test runs `couldyou`, the relay, the runner with the
-real sandbox, and a scripted approval UI. What is missing for a demo with
-people is the approval UI.
+sandbox (with the exposures), the runner (`pasteless serve`), and the plain
+text approval UI (`pasteless`). An end-to-end test runs `couldyou`, the relay,
+the runner with the real sandbox and the approval UI. What is missing for a
+demo with people is the way to add a requester: the commands `pasteless
+invite` and `couldyou --join` need the approval UI to answer a `join`.
 
 | Item | Where | When |
 |---|---|---|
-| Line-based approver: `pasteless` with no TUI | ADR 0012 | next |
 | Commands `pasteless invite` and `pasteless join` | [design 5.8](design.md#58-invite-and-join), [ADR 0011](decisions/0011-invite-and-join.md) | next |
 | Runner hardening: verb rules, secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
 | ADR for the verb rules, with the list of verbs and how `always_ask` matches | [ADR 0009](decisions/0009-policy-message.md), ADR 0013 | v1 |
@@ -89,12 +88,14 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Other systems than Linux; file locks on network file systems | ADR 0010 | later |
 | Confirmation before the UI signs a join; invites on disk; names; a shorter secret; the invite of a member | ADR 0011 | v1 |
 | `hello` has no answer, so a client cannot learn the version | ADR 0012, ADR 0008 | v1 |
-| The approver gets the runner key from `public.json`, not through the relay | ADR 0012 | v1 |
+| The approval UI gets the runner key from `public.json`, not through the relay | ADR 0012 | v1 |
 | Large outputs: several blobs, or a limit from the policy | ADR 0012 | later |
 | The runner never removes old requests, statuses and blobs | ADR 0012 | later |
 | Exit code 125 for `withheld` | ADR 0012 | later |
 | The requester key lasts 7 days and has no rotation | ADR 0012, ADR 0011 | v1 |
 | Records are written but not sent | ADR 0012 | v1 |
+| Plain text approval UI: a review that the runner replaces while the user types an answer gets that answer | [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
+| Plain text approval UI: show the result of a request (`done`, the exit code) and reconnect to the relay when it drops | ADR 0012 | later |
 | A review that nobody decides stays until a decision arrives: no timer makes a new one after 60 minutes | [ADR 0004](decisions/0004-review-expiry.md), [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | One organization for each runner: say it in the design | ADR 0012 | v1 |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |

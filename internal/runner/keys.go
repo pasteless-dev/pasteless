@@ -261,37 +261,11 @@ func (k *ChainKeys) PolicyVersion() int {
 
 // ---- what the runner sends when it connects ----
 
-// chainFrames splits a chain into `keyrings` frames that fit in a line.
-func chainFrames(pin protocol.Hash, envs []protocol.Envelope) []*protocol.Frame {
-	var out []*protocol.Frame
-	from := 1
-	for len(envs) > 0 {
-		n := 0
-		f := &protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: from,
-			Versions: []protocol.Envelope{}, Policies: []protocol.PolicyFrame{}}}
-		for n < len(envs) {
-			f.Keyrings.Versions = envs[:n+1]
-			if _, err := f.Line(); err != nil {
-				break
-			}
-			n++
-		}
-		if n == 0 {
-			return out // one version does not fit: the relay cannot keep this chain
-		}
-		f.Keyrings.Versions = envs[:n]
-		envs = envs[n:]
-		from += n
-		out = append(out, f)
-	}
-	return out
-}
-
 // Upload returns the frames that a runner sends after hello: the chains that
 // it has, and its policy (design 2.4).
 func (k *ChainKeys) Upload() []*protocol.Frame {
 	org := k.Org()
-	out := chainFrames(org.Pin(), org.Envelopes())
+	out := protocol.ChainFrames(org.Pin(), 1, org.Envelopes())
 	var pins []protocol.Hash
 	for _, m := range org.Latest().Members {
 		pins = append(pins, m.User)
@@ -299,7 +273,7 @@ func (k *ChainKeys) Upload() []*protocol.Frame {
 	sort.Slice(pins, func(i, j int) bool { return pins[i] < pins[j] })
 	for _, pin := range pins {
 		if c := k.userChain(pin); c != nil {
-			out = append(out, chainFrames(pin, c.Envelopes())...)
+			out = append(out, protocol.ChainFrames(pin, 1, c.Envelopes())...)
 		}
 	}
 	if env, v, err := k.st.LoadPolicy(org.Pin(), k.env); err == nil {

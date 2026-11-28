@@ -1,0 +1,409 @@
+package approval
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pasteless-dev/pasteless/internal/couldyou"
+	"github.com/pasteless-dev/pasteless/internal/keyring"
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/runner"
+	"github.com/pasteless-dev/pasteless/internal/sandbox"
+	"github.com/pasteless-dev/pasteless/internal/store"
+)
+
+// syncBuf is a terminal that the test reads while the UI writes to it.
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timeout: %s", what)
+}
+
+// lab is a relay, a data directory, and a terminal for the UI.
+type lab struct {
+	t       *testing.T
+	paths   relay.Paths
+	dataDir string
+	reqDir  string
+	out     *syncBuf
+	typed   *io.PipeWriter
+	in      *io.PipeReader
+	done    chan error
+	cancel  context.CancelFunc
+}
+
+func newLab(t *testing.T) *lab {
+	t.Helper()
+	if err := (sandbox.Bwrap{}).Check(); err != nil {
+		t.Skipf("bwrap does not work here: %v", err)
+	}
+	r := relay.New(relay.Config{Dir: privateDir(t)})
+	if err := r.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	rdone := make(chan struct{})
+	go func() { r.Serve(ctx); close(rdone) }()
+	t.Cleanup(func() { cancel(); r.Close(); <-rdone })
+	l := &lab{t: t, paths: r.Paths(), dataDir: privateDir(t), reqDir: privateDir(t), out: &syncBuf{}}
+	l.in, l.typed = io.Pipe()
+	t.Cleanup(func() { l.typed.Close() })
+	return l
+}
+
+func (l *lab) options() Options {
+	return Options{DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI), In: l.in, Out: l.out,
+		Wd: "/tmp", RunnerName: "dev", Settle: 15 * time.Second,
+		Spawn: func(ctx context.Context, name string) (func(), error) {
+			return l.serve(name), nil
+		}}
+}
+
+// serve runs a runner in this process, as `pasteless serve` does.
+func (l *lab) serve(name string) func() {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err := runner.Serve(ctx, runner.ServeOptions{Name: name, DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI),
+			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: l.t.Logf})
+		if err != nil {
+			l.t.Logf("serve %s: %v", name, err)
+		}
+	}()
+	stop := func() { cancel(); <-done }
+	l.t.Cleanup(stop)
+	return stop
+}
+
+func (l *lab) start(o Options) {
+	ctx, cancel := context.WithCancel(context.Background())
+	l.cancel = cancel
+	l.done = make(chan error, 1)
+	go func() { l.done <- Run(ctx, o) }()
+	l.t.Cleanup(func() { cancel() })
+}
+
+func (l *lab) type_(line string) {
+	l.t.Helper()
+	if _, err := io.WriteString(l.typed, line+"\n"); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+// addRequester gives the requester of couldyou a key, as an invite would.
+func (l *lab) addRequester() {
+	l.t.Helper()
+	st, _ := store.Open(l.dataDir, false)
+	id, err := store.LoadIdentity(st)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	k, _, err := store.LoadOrCreateKey(store.RequesterKeyPath(l.reqDir))
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	pub, x := k.PublicKeys()
+	exp := time.Now().Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
+	v, err := id.User.Propose(id.Device.Signer(), keyring.UserChange{Add: "requester",
+		Key: protocol.NewKeyID(pub), X25519: protocol.NewX25519ID(x), Name: "sandbox", Expires: &exp})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	if err := id.User.Append(v); err != nil {
+		l.t.Fatal(err)
+	}
+	if err := st.SaveUserChain(id.User); err != nil {
+		l.t.Fatal(err)
+	}
+	// Tell the relay, as another device of the user would.
+	nc, err := net.Dial("unix", l.paths.UI)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	defer nc.Close()
+	for _, f := range []*protocol.Frame{
+		{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice, Keyrings: []protocol.KeyringRef{}}},
+		{Keyrings: &protocol.KeyringsFrame{Pin: id.User.Pin(), From: id.User.Version(), Versions: []protocol.Envelope{v}, Policies: []protocol.PolicyFrame{}}},
+	} {
+		line, err := f.Line()
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		protocol.WriteLine(nc, line)
+	}
+	bufio.NewReader(nc) // the relay keeps the copy when the connection closes
+	time.Sleep(100 * time.Millisecond)
+	rf, err := store.NewRequesterFile(id.User.Pin(), "dev", "sandbox")
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	if err := store.WriteRequester(l.reqDir, rf); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+func (l *lab) couldyou(args ...string) (string, string, int) {
+	var out, errb bytes.Buffer
+	code := couldyou.Execute(args, &out, &errb, couldyou.Config{Dir: l.reqDir, Socket: l.paths.Couldyou, Every: 20 * time.Millisecond})
+	return out.String(), errb.String(), code
+}
+
+// asyncCouldyou runs couldyou in the background.
+type result struct {
+	out, errs string
+	code      int
+}
+
+func (l *lab) asyncCouldyou(args ...string) chan result {
+	ch := make(chan result, 1)
+	go func() {
+		o, e, c := l.couldyou(args...)
+		ch <- result{o, e, c}
+	}()
+	return ch
+}
+
+func get(t *testing.T, ch chan result) result {
+	t.Helper()
+	select {
+	case r := <-ch:
+		return r
+	case <-time.After(20 * time.Second):
+		t.Fatal("couldyou did not finish")
+	}
+	return result{}
+}
+
+func TestFirstStartStartsARunnerAndApproves(t *testing.T) {
+	l := newLab(t)
+	l.start(l.options())
+	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
+	text := l.out.String()
+	for _, want := range []string{"First start:", "No runner detected, starting one in /tmp. Use pasteless --no-serve"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	l.addRequester()
+
+	res := l.asyncCouldyou("echo", "hello")
+	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "[a] approve") })
+	review := l.out.String()
+	for _, want := range []string{"ON DEV — READ", "echo hello", "request dev:1", "From: sandbox, a requester of"} {
+		if !strings.Contains(review, want) {
+			t.Errorf("missing %q in the review:\n%s", want, review)
+		}
+	}
+	l.type_("a")
+	r := get(t, res)
+	if r.out != "hello\n" || r.errs != "" || r.code != 0 {
+		t.Fatalf("%+v", r)
+	}
+	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.out.String(), "Approved dev:1.") })
+}
+
+func TestDeclineAndSkip(t *testing.T) {
+	l := newLab(t)
+	l.start(l.options())
+	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
+	l.addRequester()
+
+	res := l.asyncCouldyou("echo", "no")
+	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "echo no") })
+	l.type_("d")
+	r := get(t, res)
+	if !strings.HasPrefix(r.errs, "couldyou: declined dev:1") || r.code != couldyou.NoResult {
+		t.Fatalf("%+v", r)
+	}
+
+	// Skip: the request waits at the runner. r brings the review back.
+	res = l.asyncCouldyou("echo", "later")
+	waitFor(t, "the second review", func() bool { return strings.Contains(l.out.String(), "echo later") })
+	l.type_("s")
+	waitFor(t, "the skip", func() bool { return strings.Contains(l.out.String(), "Skipped dev:2") })
+	select {
+	case r := <-res:
+		t.Fatalf("a skipped request finished: %+v", r)
+	case <-time.After(300 * time.Millisecond):
+	}
+	before := strings.Count(l.out.String(), "ON DEV")
+	l.type_("r")
+	waitFor(t, "the review again", func() bool { return strings.Count(l.out.String(), "ON DEV") > before })
+	l.type_("a")
+	if r := get(t, res); r.out != "later\n" || r.code != 0 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestWrongAnswerAsksAgain(t *testing.T) {
+	l := newLab(t)
+	l.start(l.options())
+	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
+	l.addRequester()
+	res := l.asyncCouldyou("echo", "x")
+	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "[a] approve") })
+	l.type_("maybe")
+	waitFor(t, "the question again", func() bool { return strings.Contains(l.out.String(), "Type a, d or s") })
+	select {
+	case r := <-res:
+		t.Fatalf("a wrong answer decided: %+v", r)
+	case <-time.After(300 * time.Millisecond):
+	}
+	l.type_("A") // a capital letter counts
+	if r := get(t, res); r.out != "x\n" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestOffersToAddARunnerThatWaits(t *testing.T) {
+	l := newLab(t)
+	// A first start makes the keyrings, then stops.
+	st, _ := store.Open(l.dataDir, true)
+	if _, err := store.FirstStart(st, "alice", "laptop"); err != nil {
+		t.Fatal(err)
+	}
+	// `pasteless serve other` runs by itself, and waits for the keyring.
+	l.serve("other")
+	rd, _ := st.Runner("other")
+	waitFor(t, "public.json", func() bool { _, err := os.Stat(filepath.Join(rd.Path, "public.json")); return err == nil })
+
+	o := l.options()
+	o.Spawn = func(context.Context, string) (func(), error) {
+		t.Error("the UI started a runner, but one runs")
+		return func() {}, nil
+	}
+	l.start(o)
+	waitFor(t, "the question", func() bool {
+		return strings.Contains(l.out.String(), `Add the runner "other" to your environments? [y/N]`)
+	})
+	l.type_("y")
+	waitFor(t, "the connection", func() bool { return strings.Contains(l.out.String(), "Connected to the runner other") })
+	if strings.Contains(l.out.String(), "No runner detected") {
+		t.Error("the UI says that no runner runs")
+	}
+}
+
+func TestNoServe(t *testing.T) {
+	l := newLab(t)
+	o := l.options()
+	o.NoServe = true
+	o.Spawn = func(context.Context, string) (func(), error) {
+		t.Error("a runner was started with --no-serve")
+		return func() {}, nil
+	}
+	l.start(o)
+	waitFor(t, "the message", func() bool { return strings.Contains(l.out.String(), "No local runner.") })
+	l.typed.Close() // the input ends: the UI stops
+	select {
+	case err := <-l.done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the UI did not stop at the end of the input")
+	}
+}
+
+func TestIgnoresAReviewThatIsNotValid(t *testing.T) {
+	l := newLab(t)
+	l.start(l.options())
+	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
+
+	st, _ := store.Open(l.dataDir, false)
+	id, _ := store.LoadIdentity(st)
+	// A runner with another name, and a key that is in no keyring, sends a review.
+	nc, err := net.Dial("unix", l.paths.Runners)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	send := func(f *protocol.Frame) {
+		line, err := f.Line()
+		if err != nil {
+			t.Fatal(err)
+		}
+		protocol.WriteLine(nc, line)
+	}
+	send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner, Env: "evil",
+		Keyrings: []protocol.KeyringRef{}}})
+	w := &reviewWorld{t: t, id: id}
+	evil, _ := store.NewKeyPair()
+	send(&protocol.Frame{Sealed: w.review(evil, "evil", []protocol.KeyID{id.Device.KeyID()}, nil)})
+	waitFor(t, "the warning", func() bool { return strings.Contains(l.out.String(), "I ignored a review that is not valid") })
+	if strings.Contains(l.out.String(), "kubectl get pods") {
+		t.Error("the UI showed a review that the runner did not sign")
+	}
+}
+
+func TestStopsWhenTheContextEnds(t *testing.T) {
+	l := newLab(t)
+	l.start(l.options())
+	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
+	l.cancel()
+	select {
+	case err := <-l.done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the UI did not stop")
+	}
+	// The runner that the UI started stops too: it leaves the relay.
+	waitFor(t, "the runner to leave the relay", func() bool {
+		nc, err := net.Dial("unix", l.paths.Couldyou)
+		if err != nil {
+			return false
+		}
+		defer nc.Close()
+		for _, f := range []*protocol.Frame{
+			{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRequester, Keyrings: []protocol.KeyringRef{}}},
+			{Ref: ptr(1), Environments: &protocol.Empty{}},
+		} {
+			line, _ := f.Line()
+			protocol.WriteLine(nc, line)
+		}
+		nc.SetReadDeadline(time.Now().Add(time.Second))
+		line, err := protocol.ReadLine(bufio.NewReader(nc))
+		if err != nil {
+			return false
+		}
+		f, err := protocol.ParseFrame(line)
+		return err == nil && f.Online != nil && len(f.Online.Envs) == 0
+	})
+}
+
+func ptr(n uint64) *uint64 { return &n }

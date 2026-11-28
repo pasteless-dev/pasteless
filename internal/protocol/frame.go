@@ -331,3 +331,30 @@ func (f *Frame) MaySend(role Role) bool {
 	}
 	return oneOf(kind, allowed[role]...)
 }
+
+// ChainFrames splits versions of a keyring into `keyrings` frames that each
+// fit in a line (ADR 0007). envs starts at version `from`. A client sends
+// these frames to a relay when it connects, and when it signs a new version.
+// If one version does not fit in a frame, the frames end before it.
+func ChainFrames(pin Hash, from int, envs []Envelope) []*Frame {
+	var out []*Frame
+	for len(envs) > 0 {
+		n := 0
+		f := &Frame{Keyrings: &KeyringsFrame{Pin: pin, From: from, Versions: []Envelope{}, Policies: []PolicyFrame{}}}
+		for n < len(envs) {
+			f.Keyrings.Versions = envs[:n+1]
+			if _, err := f.Line(); err != nil {
+				break
+			}
+			n++
+		}
+		if n == 0 {
+			return out
+		}
+		f.Keyrings.Versions = envs[:n]
+		envs = envs[n:]
+		from += n
+		out = append(out, f)
+	}
+	return out
+}

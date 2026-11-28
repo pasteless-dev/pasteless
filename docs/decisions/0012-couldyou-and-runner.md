@@ -1,4 +1,4 @@
-# 0012. `couldyou`, the runner and the line-based approver
+# 0012. `couldyou`, the runner and the plain text approval UI
 Status: accepted
 Date: 2026-11-28
 
@@ -31,10 +31,10 @@ We decide these before we write the code.
 |---|---|---|
 | `couldyou` | `cmd/couldyou`, `internal/couldyou` | `protocol`, `keyring`, `invite`, and the key code of `store` |
 | `pasteless serve` | `internal/runner`, `internal/sandbox` | all of the above, and `policy` |
-| `pasteless` (line-based approver) | `internal/approver` | all of the above |
+| `pasteless` (plain text approval UI) | `internal/approval` | all of the above |
 
 `couldyou` is a small, separate binary. It must not import `runner`,
-`sandbox` or `approver`: a sandbox that has `couldyou` must not get the code
+`sandbox` or `approval`: a sandbox that has `couldyou` must not get the code
 of the runner.
 
 ### The requester directory
@@ -326,8 +326,8 @@ history.jsonl     the signed records, one for each line
   the status `ignored (runner stopped)`. The agent can send it again.
 - Nothing is removed. Cleaning old files is a later decision.
 
-### The line-based approver (`pasteless`)
-In the skeleton, `pasteless` (no arguments) is a line-based program. It
+### The plain text approval UI (`pasteless`)
+In the skeleton, `pasteless` (no arguments) is a plain text program. It
 replaces the TUI of a later step. It does these steps:
 
 1. It loads the identity (`store.LoadIdentity`) and the device key. On the
@@ -375,7 +375,7 @@ path: the runner accepts only a signed decision, even on one machine.
 - Unit tests for each package, with the vectors of the earlier ADRs.
 - A test of the sandbox that skips when bwrap does not work. All other tests
   use a fake executor.
-- One integration test: a relay, a runner, a scripted approver and
+- One integration test: a relay, a runner, a scripted approval UI and
   `couldyou`, in one process, with temporary directories and sockets. It
   covers: the normal path, a decline, a wrong signature, an expired
   requester, an unknown requester, a repeated request, a repeated request
@@ -397,7 +397,7 @@ path: the runner accepts only a signed decision, even on one machine.
   write a command that prints less. A later step can use several blobs.
 - A runner that starts with no keyring waits. A `pasteless` on the same
   machine adds it after one answer from the user.
-- The approver reads `public.json` from the data directory, not the key
+- The approval UI reads `public.json` from the data directory, not the key
   through the relay (section 5.9). This works only for a runner of the same
   user on the same machine, which is the case for a local runner.
 
@@ -405,7 +405,7 @@ path: the runner accepts only a signed decision, even on one machine.
 - **`hello` has no answer.** `couldyou` cannot learn the protocol version.
   Version 1 is the only version, so this has no effect now. We need an
   answer before version 2 (ADR 0008 lists it).
-- **The runner key through the relay.** Section 5.9 says the approver gets
+- **The runner key through the relay.** Section 5.9 says the approval UI gets
   the runner key through the relay. This ADR uses `public.json`. We should
   add a frame, or use the relay path.
 - **Large outputs.** Several blobs, or a limit that the policy sets?
@@ -436,7 +436,7 @@ Notes after acceptance (2026-11-28), from the code of the requester side:
   the status and the output again.
 - `internal/couldyou` imports `store`, which imports `policy`. The ADR table
   names fewer packages. It still imports no code of the runner, the sandbox or
-  the approver.
+  the approval UI.
 - The sandbox (`internal/sandbox`) differs from the ADR text in two places.
   The start check runs a command with the same arguments as a real command,
   not only `bwrap --ro-bind / / true`, so that it finds a host where
@@ -459,3 +459,10 @@ Notes after acceptance (2026-11-28), from the code of the requester side:
   and waits 5 seconds for the answer. It answers `watch` once with the reviews
   at the head of the queues: new reviews reach the devices by the routing of the
   relay.
+- The plain text approval UI (`internal/approval`) differs from the steps above
+  in four places. It adds a runner that it started itself with no question,
+  and asks "Add the runner NAME to your environments? [y/N]" for another
+  runner that has a `public.json` and is in no keyring. It ignores a review
+  that fails its checks, with a warning on the terminal. The answer `s` puts a
+  review aside, and `r` brings the skipped reviews back. It does not show the
+  result of a request after the user decided.
