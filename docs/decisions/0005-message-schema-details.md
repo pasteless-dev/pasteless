@@ -50,3 +50,6 @@ schema, so the choices are recorded here.
 - Whether the schema belongs in `design.md` as a table instead of here.
 
 Docs updated: none yet (`design.md` 4.7 keeps the examples).
+
+Note (2026-11-28): ADR 0013 adds the field `expose` (a sorted list, at most 8
+entries) to `request`, `review` and `record`.

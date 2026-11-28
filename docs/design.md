@@ -589,6 +589,7 @@ package, with test vectors.
  "command": "kubectl get pods -n web",
  "mode": "read",
  "secrets": [],
+ "expose": [],
  "label": "fix login",
  "nonce": "b1946ac92492d2347c6235b4d2611184",
  "user": {"pin": "sha256:…", "version": 9}}
@@ -599,6 +600,9 @@ package, with test vectors.
 - `mode`: `read`, `write` or `irreversible` (section 6.3). `couldyou` uses
   `read` when the agent gives no mode.
 - `secrets`: the secret files that the command needs (section 6.4).
+- `expose`: the parts of the host that the command needs, beyond the
+  default sandbox: `processes`, or `device:/dev/NAME` (section 6.3 and
+  ADR 0013).
 - `label`: text from the agent about this request, at most 64
   characters. The review shows it as text from the agent. It is not the
   name of the requester (section 5.4).
@@ -622,6 +626,7 @@ package, with test vectors.
  "env": "prod",
  "command": "kubectl get pods -n web",
  "mode": "read",
+ "expose": [],
  "facts": [ … ],
  "eligible": true,
  "reasons": [],
@@ -692,7 +697,7 @@ or
 {"env": "prod", "seq": 1042,
  "id": "prod:42", "request": "sha256:…", "review": "sha256:…",
  "command": "kubectl get pods -n web", "mode": "read",
- "secrets": [], "requester": "ed25519:7c21…", "user": "sha256:<pin>",
+ "secrets": [], "expose": [], "requester": "ed25519:7c21…", "user": "sha256:<pin>",
  "decided_by": ["ed25519:aa01…"], "verdict": "accept strong",
  "status": "done", "exit": 0, "output_bytes": 1234,
  "org": {"pin": "sha256:…", "version": 31}}
@@ -765,7 +770,7 @@ options. Thus `couldyou join a b` runs the unix command `join a b`.
 
 ```
 couldyou [--on ENV] [--read | --write | --irreversible] [--secret FILE]...
-         [-t SECONDS] [--label TEXT] [--] COMMAND...
+         [--expose WHAT]... [-t SECONDS] [--label TEXT] [--] COMMAND...
 couldyou --resume ID [-t SECONDS]
 couldyou --join STRING
 couldyou --environments
@@ -784,6 +789,9 @@ couldyou --help
 - `--secret` names a secret file or an agent socket that the command
   needs (section 6.4). Without it, all of them are hidden, in every
   mode.
+- `--expose` names a part of the host that the command needs:
+  `processes` or `device:/dev/NAME` (section 6.3). Without it, the
+  command sees the default sandbox.
 - `couldyou` does not pass stdin to the command (open question 7.18).
 - `couldyou` waits `SECONDS` (default 90), then prints `pending ID`.
 - Exit status: the exit code of the command when it ran. 125 when there
@@ -1271,20 +1279,36 @@ working directory, with the process environment that the runner got
 from its launcher (section 2.1). Only the command line comes from the
 agent: no variable, no file, no directory.
 
-**What a command sees of the host.** The sandbox has its own process
-list, and a minimal `/dev`:
+**What a command sees of the host.** By default, the sandbox has its own
+process list and a minimal `/dev`:
 
 - `/proc` shows only the processes of the sandbox. `ps` and `top` do not
-  show the other processes of the host, and `kill` cannot reach them.
-  This is a protection: a command cannot read the memory or the
-  environment of the approval UI or of the runner. The files of
-  `/proc` that are not about a process work (`/proc/cpuinfo`,
-  `/proc/meminfo`, `/proc/loadavg`, `/proc/uptime`).
+  show the other processes of the host, and `kill` cannot reach them. This
+  also protects the approval UI and the runner, which a command could
+  otherwise signal. The files of `/proc` that are not about a process work
+  (`/proc/cpuinfo`, `/proc/meminfo`, `/proc/loadavg`, `/proc/uptime`).
 - `/sys` is the `/sys` of the host. A command can read it, for example the
   state of the battery or of the network cards. It cannot write to it.
 - `/dev` has only `null`, `zero`, `random`, `urandom`, `tty`, `pts`, `shm`
   and `fd`. A command cannot open disks, graphics cards or other devices,
   so `smartctl` or `nvidia-smi` fail.
+- The groups of the unix user still count for file permissions, although
+  `id` shows them as `nogroup`. `journalctl` and `/var/log` work.
+
+**Exposures.** A request can ask for more with `--expose` (ADR 0013), as it
+asks for secret files. The review shows the exposure with the secrets.
+
+- `processes`: the command sees all processes of the host. It can read
+  their command lines, and it can send signals to the processes of the
+  runner's unix user. It cannot read their memory or their environment:
+  the user namespace of the sandbox refuses this `[tested 2026-11-28,
+  Linux 6.12, bubblewrap 0.12.0]`.
+- `device:/dev/NAME`: the command can open this device, if the unix user
+  of the runner can.
+
+The policy says which roles may ask for which exposures (ADR 0013). The
+advisor sees the exposure. `processes` can be auto-accepted, as secrets can.
+A request with `device:` is not eligible (section 6.8).
 
 Each request declares a mode. The declaration is in the signed
 request. The agent sets it, so Pasteless never trusts it to allow
@@ -1428,7 +1452,7 @@ review.
 |---|---|
 | The request | The requester key and its name. Its user, and the roles of the user. The environment. The mode. The secret files that it names. |
 | The location | The host, the unix user and the working directory of the runner. |
-| Enforcement | File system read-only: yes or no. Remote writes: enforced or not. Secrets exposed, and the others hidden. Output checked for exact values: yes or no. |
+| Enforcement | File system read-only: yes or no. Remote writes: enforced or not. Secrets exposed, and the others hidden. Host processes and devices exposed. Output checked for exact values: yes or no. |
 | Rules | The command is on the always-ask list. Its verbs read, write, or make irreversible changes. The declared mode matches the verbs. The command cannot be classified (`eval`, `base64 -d | sh`, variables that make the command). |
 | Text of the command | A tripwire matched: text that speaks to a reviewer ("approved by the user", "answer accept"). A canary value matched: a false credential that only a thief can know. |
 | Policy | The policy version. The number of approvals that this mode needs. |
@@ -1443,7 +1467,8 @@ configures. The agent never chooses these commands.
 - The runner starts the advisor for the request at the head of each
   queue. The advisor is a command that a flag of `pasteless serve`
   names. Usually it calls a model service.
-- The advisor gets the request, the facts, the diff and the history.
+- The advisor gets the request, with its secrets and its exposures as
+  fields of their own, the facts, the diff and the history.
 - It answers: accept or reject, strong or weak; whether the declared
   mode is correct (for `write`: whether the change can be undone),
   strong or weak; and an explanation. The explanation says what the
@@ -1471,7 +1496,8 @@ A review is **not eligible** when one of these facts is true:
   policy);
 - the command cannot be classified;
 - a tripwire or a canary value matched;
-- the mode is `irreversible`.
+- the mode is `irreversible`;
+- the request exposes a device (ADR 0013).
 
 A request whose declaration is clearly wrong is not in this list: the
 runner or the approval UI denies it (section 6.3). A weak doubt of the
@@ -1890,6 +1916,22 @@ If this is added, the input is explicit, for example `--input FILE`:
 - **Recommendation:** later, with its own ADR. Until then, `--help` and
   the paragraph of `couldyou --join` tell the agent to put the data in
   the command.
+
+### 7.19 Devices and auto-accept (later)
+
+A request that exposes a device (`device:/dev/NAME`) is not eligible for
+auto-accept (section 6.8). A readable block device shows every file on it,
+also the files that the sandbox hides. The advisor cannot judge this from
+the text of a command.
+
+This also stops harmless commands that only read the health of a disk
+(`smartctl`, `nvme smart-log`). We must reconsider it with real use.
+Options: a policy that marks single devices as safe for auto-accept; a list
+of read-only commands that are safe with a device; auto-accept for
+character devices only.
+
+- **Recommendation:** keep the exclusion in version 1, and decide with real
+  use. ADR 0013 has the details.
 
 ## 8. Alternatives considered
 
