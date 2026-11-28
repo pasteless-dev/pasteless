@@ -1,0 +1,299 @@
+package runner
+
+import (
+	"crypto/ecdh"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pasteless-dev/pasteless/internal/keyring"
+	"github.com/pasteless-dev/pasteless/internal/policy"
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/store"
+)
+
+// world is the keyrings of a user with one runner and one requester.
+type world struct {
+	t      *testing.T
+	id     *store.Identity
+	runner *store.KeyPair
+	req    *store.KeyPair
+	rules  *policy.Rules
+	now    time.Time
+	nonce  int
+}
+
+type testKeys struct{ w *world }
+
+func (k testKeys) Org() *keyring.OrgChain { return k.w.id.Org }
+func (k testKeys) User(pin protocol.Hash, version int) (*keyring.UserState, error) {
+	if pin != k.w.id.User.Pin() {
+		return nil, keyring.ErrUnknownUser
+	}
+	if s := k.w.id.User.State(version); s != nil {
+		return s, nil
+	}
+	return nil, keyring.ErrUnknownUser
+}
+func (k testKeys) Rules() *policy.Rules { return k.w.rules }
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	st, err := store.Open(privateDir(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.FirstStart(st, "alice", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{t: t, id: id, runner: newKey(t), req: newKey(t), now: time.Now()}
+	rpub, rx := w.runner.PublicKeys()
+	if err := id.AddLocalRunner("dev", rpub, rx, false); err != nil {
+		t.Fatal(err)
+	}
+	qpub, qx := w.req.PublicKeys()
+	exp := w.now.Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
+	v, err := id.User.Propose(id.Device.Signer(), keyring.UserChange{Add: "requester",
+		Key: protocol.NewKeyID(qpub), X25519: protocol.NewX25519ID(qx), Name: "sandbox", Expires: &exp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := id.User.Append(v); err != nil {
+		t.Fatal(err)
+	}
+	w.rules = &policy.Default("dev", id.UserRef(), id.OrgRef()).Rules
+	return w
+}
+
+func (w *world) verifier() *Verifier {
+	return &Verifier{Env: "dev", Key: w.runner, Keys: testKeys{w}, Now: func() time.Time { return w.now },
+		Device: func(p string) error {
+			if p == "/dev/sda" || p == "/dev/null" {
+				return nil
+			}
+			return errors.New("no such device")
+		}}
+}
+
+// request makes a sealed request from the requester. mutate can change it.
+func (w *world) request(mutate func(*protocol.Request)) *protocol.Sealed {
+	return w.requestWith(w.req, w.runner, "dev", mutate)
+}
+
+func (w *world) requestWith(signer, to *store.KeyPair, env string, mutate func(*protocol.Request)) *protocol.Sealed {
+	w.t.Helper()
+	w.nonce++
+	req := &protocol.Request{To: w.runner.KeyID(), Env: "dev", Command: "ls", Mode: protocol.ModeRead,
+		Secrets: []string{}, Expose: []string{}, Nonce: strings.Repeat("0", 28) + hex4(w.nonce),
+		User: protocol.KeyringRef{Pin: w.id.User.Pin(), Version: w.id.User.Version()}}
+	if mutate != nil {
+		mutate(req)
+	}
+	// The message is signed as it is: the test wants requests that are not valid.
+	b, err := json.Marshal(req)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	e, err := protocol.SignWith(protocol.TypeRequest, b, signer.Signer())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	_, x := to.PublicKeys()
+	s, err := protocol.SealEnvelope(protocol.SealedRequest, env, []*ecdh.PublicKey{x}, e)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return s
+}
+
+func hex4(n int) string {
+	const d = "0123456789abcdef"
+	return string([]byte{d[n>>12&15], d[n>>8&15], d[n>>4&15], d[n&15]})
+}
+
+func TestCheckAcceptsAGoodRequest(t *testing.T) {
+	w := newWorld(t)
+	v, ref := w.verifier().Check(w.request(nil))
+	if ref != nil {
+		t.Fatalf("refused: %v", ref)
+	}
+	if v.Reject != "" || v.Request.Command != "ls" || v.Requester.Key != w.req.KeyID() ||
+		v.Member.User != w.id.User.Pin() || !v.Member.HasRole(keyring.RoleAdmin) {
+		t.Fatalf("%+v", v)
+	}
+	if h, _ := v.Envelope.Hash(); h != v.Hash {
+		t.Error("the hash is not the hash of the message")
+	}
+	// An exposure that the default policy allows.
+	v, ref = w.verifier().Check(w.request(func(r *protocol.Request) {
+		r.Expose = []string{"device:/dev/sda", "processes"}
+		r.Mode = protocol.ModeWrite
+	}))
+	if ref != nil || v.Reject != "" {
+		t.Fatalf("exposure: %v %+v", ref, v)
+	}
+}
+
+func TestCheckRefusals(t *testing.T) {
+	w := newWorld(t)
+	other := newKey(t)
+	cases := []struct {
+		name string
+		s    func() *protocol.Sealed
+		code string
+	}{
+		{"a user that is not a member", func() *protocol.Sealed {
+			return w.request(func(r *protocol.Request) { r.User.Pin = testRef("e").Pin })
+		}, protocol.ErrNotMember},
+		{"a key that is not in the keyring", func() *protocol.Sealed {
+			return w.requestWith(other, w.runner, "dev", nil)
+		}, protocol.ErrUnknownKey},
+		{"a user keyring version that does not exist", func() *protocol.Sealed {
+			return w.request(func(r *protocol.Request) { r.User.Version = 99 })
+		}, protocol.ErrUnknownKey},
+		{"a version before the key joined", func() *protocol.Sealed {
+			return w.request(func(r *protocol.Request) { r.User.Version = 1 })
+		}, protocol.ErrUnknownKey},
+		{"a request for another runner key", func() *protocol.Sealed {
+			return w.request(func(r *protocol.Request) { r.To = other.KeyID() })
+		}, protocol.ErrBadRequest},
+		{"a request for another environment", func() *protocol.Sealed {
+			return w.request(func(r *protocol.Request) { r.Env = "prod" })
+		}, protocol.ErrBadRequest},
+		{"a sealed envelope for another environment", func() *protocol.Sealed {
+			return w.requestWith(w.req, w.runner, "prod", nil)
+		}, protocol.ErrBadRequest},
+		{"sealed for another key", func() *protocol.Sealed {
+			return w.requestWith(w.req, other, "dev", nil)
+		}, protocol.ErrBadRequest},
+	}
+	for _, c := range cases {
+		v, ref := w.verifier().Check(c.s())
+		if ref == nil || ref.Code != c.code {
+			t.Errorf("%s: got %v %+v, want %s", c.name, ref, v, c.code)
+		}
+	}
+	// A key that has expired.
+	ver := w.verifier()
+	ver.Now = func() time.Time { return w.now.Add(8 * 24 * time.Hour) }
+	if _, ref := ver.Check(w.request(nil)); ref == nil || ref.Code != protocol.ErrExpiredKey {
+		t.Errorf("expired: %v", ref)
+	}
+	// The wrong kind of sealed envelope.
+	s := w.request(nil)
+	s.Type = protocol.SealedStatus
+	if _, ref := w.verifier().Check(s); ref == nil || ref.Code != protocol.ErrBadRequest {
+		t.Errorf("type: %v", ref)
+	}
+}
+
+func TestCheckSignature(t *testing.T) {
+	w := newWorld(t)
+	// A request that the requester key did not sign: another key signs, but the
+	// envelope names the requester key.
+	req := &protocol.Request{To: w.runner.KeyID(), Env: "dev", Command: "ls", Mode: protocol.ModeRead,
+		Secrets: []string{}, Expose: []string{}, Nonce: strings.Repeat("0", 32),
+		User: protocol.KeyringRef{Pin: w.id.User.Pin(), Version: w.id.User.Version()}}
+	b, _ := json.Marshal(req)
+	e, _ := protocol.SignWith(protocol.TypeRequest, b, w.req.Signer())
+	e.Signatures[0].Sig = flipSig(e.Signatures[0].Sig)
+	_, x := w.runner.PublicKeys()
+	s, err := protocol.SealEnvelope(protocol.SealedRequest, "dev", []*ecdh.PublicKey{x}, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ref := w.verifier().Check(s); ref == nil || ref.Code != protocol.ErrBadSignature {
+		t.Errorf("a changed signature: %v", ref)
+	}
+	// Two signatures are not allowed for a request.
+	e2, _ := protocol.SignWith(protocol.TypeRequest, b, w.req.Signer())
+	e2.Signatures = append(e2.Signatures, e2.Signatures[0])
+	s2, _ := protocol.SealEnvelope(protocol.SealedRequest, "dev", []*ecdh.PublicKey{x}, e2)
+	if _, ref := w.verifier().Check(s2); ref == nil || ref.Code != protocol.ErrBadRequest {
+		t.Errorf("two signatures: %v", ref)
+	}
+	// Garbage in the sealed envelope.
+	g, _ := protocol.Seal(protocol.SealedRequest, "dev", []*ecdh.PublicKey{x}, []byte("not json"))
+	if _, ref := w.verifier().Check(g); ref == nil || ref.Code != protocol.ErrBadRequest {
+		t.Errorf("garbage: %v", ref)
+	}
+}
+
+func flipSig(sig string) string {
+	b := []byte(sig)
+	if b[0] == 'A' {
+		b[0] = 'B'
+	} else {
+		b[0] = 'A'
+	}
+	return string(b)
+}
+
+func TestCheckRejectReasons(t *testing.T) {
+	w := newWorld(t)
+	narrow := func(mut func(*policy.Rules)) *policy.Rules {
+		r := *w.rules
+		mut(&r)
+		return &r
+	}
+	cases := []struct {
+		name   string
+		mutate func(*protocol.Request)
+		rules  *policy.Rules
+		want   string
+	}{
+		{"a good request", nil, nil, ""},
+		{"a command that is too long", func(r *protocol.Request) { r.Command = strings.Repeat("a", 2001) }, nil, "too long"},
+		{"control characters", func(r *protocol.Request) { r.Command = "ls\x07" }, nil, "control characters"},
+		{"an empty command", func(r *protocol.Request) { r.Command = "" }, nil, "bad request"},
+		{"a mode that does not exist", func(r *protocol.Request) { r.Mode = "delete" }, nil, "bad request"},
+		{"an exposure that does not exist", func(r *protocol.Request) { r.Expose = []string{"network"} }, nil, "unknown exposure"},
+		{"secrets", func(r *protocol.Request) { r.Secrets = []string{".env"} }, nil, "secrets not supported"},
+		{"a device that does not exist", func(r *protocol.Request) { r.Expose = []string{"device:/dev/nope"} }, nil, "device not found"},
+		{"no policy", nil, &policy.Rules{}, "mode not allowed"},
+		{"a mode that the policy does not allow", func(r *protocol.Request) { r.Mode = protocol.ModeIrreversible },
+			narrow(func(r *policy.Rules) {
+				r.Request = []policy.Rule{{Roles: []string{"admin"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{}}}
+			}), "mode not allowed"},
+		{"an exposure that the policy does not allow", func(r *protocol.Request) { r.Expose = []string{"processes"} },
+			narrow(func(r *policy.Rules) {
+				r.Request = []policy.Rule{{Roles: []string{"admin"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{}}}
+			}), "exposure not allowed"},
+		{"an exposure of a kind that the policy allows", func(r *protocol.Request) { r.Expose = []string{"processes"} },
+			narrow(func(r *policy.Rules) {
+				r.Request = []policy.Rule{{Roles: []string{"admin"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{"processes"}}}
+			}), ""},
+	}
+	for _, c := range cases {
+		w.rules = &policy.Default("dev", w.id.UserRef(), w.id.OrgRef()).Rules
+		if c.rules != nil {
+			if c.rules.Request == nil && c.name == "no policy" {
+				w.rules = nil
+			} else {
+				w.rules = c.rules
+			}
+		}
+		v, ref := w.verifier().Check(w.request(c.mutate))
+		if ref != nil {
+			t.Errorf("%s: refused: %v", c.name, ref)
+			continue
+		}
+		if v.Reject != c.want {
+			t.Errorf("%s: reject %q, want %q", c.name, v.Reject, c.want)
+		}
+	}
+}
+
+func TestDeviceNode(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/dev/null": true, "/dev/zero": true, "/dev/nonexistent": false,
+		"/etc/passwd": false, "/dev": false, "/dev/pts": false,
+	} {
+		if got := DeviceNode(path) == nil; got != want {
+			t.Errorf("DeviceNode(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
