@@ -48,11 +48,11 @@ func TestIntakeAcceptsAndQueues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.Queue == nil || in.Queue.ID != "dev:1" || !in.Fresh || len(in.Answers) != 1 {
+	if in.Entry == nil || in.Entry.ID != "dev:1" || !in.Fresh || len(in.Answers) != 1 || len(in.Reviews) != 1 {
 		t.Fatalf("%+v", in)
 	}
 	st := w.open(in.Answers[0].Sealed)
-	if st.Status != protocol.StatusQueued || st.ID != "dev:1" || st.Request != in.Queue.Hash ||
+	if st.Status != protocol.StatusQueued || st.ID != "dev:1" || st.Request != in.Entry.Hash ||
 		st.Exit != nil || st.Org.Pin != w.id.Org.Pin() {
 		t.Fatalf("%+v", st)
 	}
@@ -61,14 +61,14 @@ func TestIntakeAcceptsAndQueues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.Queue != nil || again.Fresh || len(again.Answers) != 1 ||
+	if len(again.Reviews) != 0 || again.Fresh || len(again.Answers) != 1 ||
 		w.open(again.Answers[0].Sealed).ID != "dev:1" || w.open(again.Answers[0].Sealed).Status != protocol.StatusQueued {
 		t.Fatalf("%+v", again)
 	}
 	// Another request gets the next ID.
 	in2, _ := c.HandleRequest(w.request(nil))
-	if in2.Queue == nil || in2.Queue.ID != "dev:2" {
-		t.Fatalf("%+v", in2)
+	if in2.Entry == nil || in2.Entry.ID != "dev:2" || len(in2.Reviews) != 0 {
+		t.Fatalf("the second request of a user waits behind the first: %+v", in2)
 	}
 }
 
@@ -80,7 +80,7 @@ func TestIntakeRefusesWithAnErrorFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(in.Answers) != 1 || in.Answers[0].Error == nil || in.Answers[0].Error.Code != protocol.ErrUnknownKey ||
-		in.Queue != nil || in.Entry != nil {
+		len(in.Reviews) != 0 || in.Entry != nil {
 		t.Fatalf("%+v", in)
 	}
 	if fr := in.Answers[0].Frame(); fr.Error == nil || fr.Validate() != nil {
@@ -99,7 +99,7 @@ func TestIntakeRejectsWithAnIDAndAFinalStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.Queue != nil || len(in.Answers) != 2 {
+	if len(in.Reviews) != 0 || len(in.Answers) != 2 || len(in.Finished) != 1 {
 		t.Fatalf("%+v", in)
 	}
 	if q := w.open(in.Answers[0].Sealed); q.Status != protocol.StatusQueued || q.ID != "dev:1" {
@@ -116,7 +116,7 @@ func TestIntakeRejectsWithAnIDAndAFinalStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(again.Answers) != 1 || w.open(again.Answers[0].Sealed).Status != protocol.StatusRejected || again.Queue != nil {
+	if len(again.Answers) != 1 || w.open(again.Answers[0].Sealed).Status != protocol.StatusRejected || len(again.Reviews) != 0 {
 		t.Fatalf("%+v", again)
 	}
 	if got, err := c2.StatusFor("dev:1"); err != nil || got == nil {
@@ -132,11 +132,11 @@ func TestFinishOnlyOnce(t *testing.T) {
 	c := w.core(privateDir(t))
 	in, _ := c.HandleRequest(w.request(nil))
 	exit := 0
-	first, ok, err := c.Finish(in.Queue, protocol.Status{Status: protocol.StatusDone, Exit: &exit})
+	first, ok, err := c.Finish(in.Entry, protocol.Status{Status: protocol.StatusDone, Exit: &exit})
 	if err != nil || !ok {
 		t.Fatalf("%v %v", ok, err)
 	}
-	second, ok, err := c.Finish(in.Queue, protocol.Status{Status: protocol.StatusDeclined})
+	second, ok, err := c.Finish(in.Entry, protocol.Status{Status: protocol.StatusDeclined})
 	if err != nil || ok || second != first {
 		t.Fatalf("a second final status: %v %v", ok, err)
 	}
@@ -152,19 +152,19 @@ func TestIgnoreOpenAtStart(t *testing.T) {
 	a, _ := c.HandleRequest(w.request(nil))
 	b, _ := c.HandleRequest(w.request(nil))
 	exit := 0
-	c.Finish(a.Queue, protocol.Status{Status: protocol.StatusDone, Exit: &exit})
+	c.Finish(a.Entry, protocol.Status{Status: protocol.StatusDone, Exit: &exit})
 
 	// The runner stops and starts again.
 	c2 := w.core(dir)
 	open, err := c2.IgnoreOpen()
-	if err != nil || len(open) != 1 || open[0].ID != b.Queue.ID {
+	if err != nil || len(open) != 1 || open[0].ID != b.Entry.ID {
 		t.Fatalf("%+v %v", open, err)
 	}
-	got, _ := c2.StatusFor(b.Queue.ID)
+	got, _ := c2.StatusFor(b.Entry.ID)
 	if st := w.open(got); st.Status != protocol.StatusIgnored || st.Exit != nil {
 		t.Fatalf("%+v", st)
 	}
-	if st := w.open(mustFinal(t, c2, a.Queue.ID)); st.Status != protocol.StatusDone {
+	if st := w.open(mustFinal(t, c2, a.Entry.ID)); st.Status != protocol.StatusDone {
 		t.Fatalf("the finished request changed: %+v", st)
 	}
 	if more, _ := c2.IgnoreOpen(); len(more) != 0 {

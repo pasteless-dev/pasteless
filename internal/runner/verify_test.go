@@ -16,6 +16,7 @@ import (
 
 // world is the keyrings of a user with one runner and one requester.
 type world struct {
+	users  map[protocol.Hash]*keyring.UserChain // other members
 	t      *testing.T
 	id     *store.Identity
 	runner *store.KeyPair
@@ -28,16 +29,28 @@ type world struct {
 type testKeys struct{ w *world }
 
 func (k testKeys) Org() *keyring.OrgChain { return k.w.id.Org }
-func (k testKeys) User(pin protocol.Hash, version int) (*keyring.UserState, error) {
-	if pin != k.w.id.User.Pin() {
-		return nil, keyring.ErrUnknownUser
+func (k testKeys) chain(pin protocol.Hash) *keyring.UserChain {
+	if pin == k.w.id.User.Pin() {
+		return k.w.id.User
 	}
-	if s := k.w.id.User.State(version); s != nil {
-		return s, nil
+	return k.w.users[pin]
+}
+func (k testKeys) User(pin protocol.Hash, version int) (*keyring.UserState, error) {
+	if c := k.chain(pin); c != nil {
+		if s := c.State(version); s != nil {
+			return s, nil
+		}
+	}
+	return nil, keyring.ErrUnknownUser
+}
+func (k testKeys) UserLatest(pin protocol.Hash) (*keyring.UserState, error) {
+	if c := k.chain(pin); c != nil {
+		return c.Latest(), nil
 	}
 	return nil, keyring.ErrUnknownUser
 }
 func (k testKeys) Rules() *policy.Rules { return k.w.rules }
+func (k testKeys) PolicyVersion() int   { return 1 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
@@ -49,7 +62,8 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, id: id, runner: newKey(t), req: newKey(t), now: time.Now()}
+	w := &world{t: t, id: id, runner: newKey(t), req: newKey(t), now: time.Now(),
+		users: map[protocol.Hash]*keyring.UserChain{}}
 	rpub, rx := w.runner.PublicKeys()
 	if err := id.AddLocalRunner("dev", rpub, rx, false); err != nil {
 		t.Fatal(err)
@@ -296,4 +310,58 @@ func TestDeviceNode(t *testing.T) {
 			t.Errorf("DeviceNode(%q) = %v, want %v", path, got, want)
 		}
 	}
+}
+
+// member is another user of the organization, with a device and a requester.
+type member struct {
+	chain  *keyring.UserChain
+	device *store.KeyPair
+	req    *store.KeyPair
+}
+
+// addMember adds a member with the role admin to the organization, with one
+// device and one requester.
+func (w *world) addMember(name string) *member {
+	w.t.Helper()
+	st, err := store.Open(privateDir(w.t), true)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	other, err := store.FirstStart(st, name, name+"-laptop")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	m := &member{chain: other.User, device: other.Device, req: newKey(w.t)}
+	qpub, qx := m.req.PublicKeys()
+	exp := w.now.Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
+	v, err := m.chain.Propose(m.device.Signer(), keyring.UserChange{Add: "requester",
+		Key: protocol.NewKeyID(qpub), X25519: protocol.NewX25519ID(qx), Name: name + " sandbox", Expires: &exp})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if err := m.chain.Append(v); err != nil {
+		w.t.Fatal(err)
+	}
+	w.users[m.chain.Pin()] = m.chain
+	ov, err := w.id.Org.Propose(w.id.Device.Signer(), w.id.UserRef(),
+		keyring.OrgChange{Add: "member", User: m.chain.Pin(), Name: name, Roles: []string{keyring.RoleAdmin}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if err := w.id.Org.Append(ov, func(pin protocol.Hash, version int) (*keyring.UserState, error) {
+		return testKeys{w}.User(pin, version)
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+	return m
+}
+
+// requestOf makes a sealed request from a member.
+func (w *world) requestOf(m *member, mutate func(*protocol.Request)) *protocol.Sealed {
+	return w.requestWith(m.req, w.runner, "dev", func(r *protocol.Request) {
+		r.User = protocol.KeyringRef{Pin: m.chain.Pin(), Version: m.chain.Version()}
+		if mutate != nil {
+			mutate(r)
+		}
+	})
 }

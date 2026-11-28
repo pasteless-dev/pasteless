@@ -53,6 +53,7 @@ type State struct {
 	env  string
 	mu   sync.Mutex
 	next int
+	seq  int64 // the `seq` of the last history record
 	byN  map[int]*Entry
 	hash map[protocol.Hash]*Entry
 	id   map[string]*Entry
@@ -83,6 +84,9 @@ func OpenState(dir, env string) (*State, error) {
 	}
 	for n := range s.byN {
 		s.next = max(s.next, n+1)
+	}
+	if err := s.loadHistory(); err != nil {
+		return nil, err
 	}
 	return s, nil
 }

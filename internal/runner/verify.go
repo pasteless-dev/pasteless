@@ -23,9 +23,14 @@ type Keyrings interface {
 	Org() *keyring.OrgChain
 	// User returns the state of a user keyring at a version.
 	User(pin protocol.Hash, version int) (*keyring.UserState, error)
+	// UserLatest returns the latest state of a user keyring that the runner
+	// knows. It is used to find the devices that get a review.
+	UserLatest(pin protocol.Hash) (*keyring.UserState, error)
 	// Rules returns the rules of the environment, with the local file applied.
 	// It returns nil when there is no policy: then the runner rejects every request.
 	Rules() *policy.Rules
+	// PolicyVersion is the version of the signed policy that Rules comes from.
+	PolicyVersion() int
 }
 
 // Refusal is an answer with no ID: an `error` frame (ADR 0012). The runner

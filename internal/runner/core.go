@@ -4,20 +4,33 @@ import (
 	"crypto/ecdh"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
+	"sync"
+	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
-// Core is the logic of a runner that does not need a network or a clock of
-// its own: it takes a request, and gives the frames that go back. The loop
-// that talks to the relay uses it.
+// Core is the logic of a runner that does not need a network: it takes a
+// request or a decision, and gives the frames that must go out. The loop that
+// talks to the relay uses it. A Core is safe for use by several goroutines.
 type Core struct {
 	Env      string
 	Key      *store.KeyPair
 	State    *State
 	Verifier *Verifier
 	Keys     Keyrings
+	Place    Place
+	// Now is the clock of the runner. nil: the real clock. A review expires by
+	// this clock only (ADR 0004).
+	Now func() time.Time
+	// ReviewLife is how long a review lasts. 0: 60 minutes.
+	ReviewLife time.Duration
+
+	mu     sync.Mutex
+	queues map[protocol.Hash][]*Item // by the pin of the user, in arrival order
 }
 
 // Answer is one frame for the asker of a request.
@@ -29,6 +42,20 @@ type Answer struct {
 // Frame returns the answer as a frame body. The caller adds `ref` and `conn`.
 func (a Answer) Frame() *protocol.Frame {
 	return &protocol.Frame{Sealed: a.Sealed, Error: a.Error}
+}
+
+// Effects are what a step of the runner makes the loop do.
+type Effects struct {
+	// Reviews are sealed reviews that the devices must get.
+	Reviews []*protocol.Sealed
+	// Finished are the requests that got a final status. The loop sends the
+	// status to the askers that wait for it.
+	Finished []*Entry
+}
+
+func (e *Effects) add(o *Effects) {
+	e.Reviews = append(e.Reviews, o.Reviews...)
+	e.Finished = append(e.Finished, o.Finished...)
 }
 
 func (c *Core) orgRef() protocol.KeyringRef {
@@ -54,10 +81,24 @@ func (c *Core) seal(e *Entry, st protocol.Status) (*protocol.Sealed, error) {
 	return protocol.SealEnvelope(protocol.SealedStatus, c.Env, []*ecdh.PublicKey{x}, env)
 }
 
-// Finish gives an entry its final status, writes it, and returns the sealed
-// status to send. If the entry has a final status already, it returns that one
-// and false: the first decision wins (design 6.10).
+// settle holds what the history record needs besides the request and the
+// status.
+type settle struct {
+	review    *protocol.Hash
+	decidedBy []protocol.KeyID
+	outBytes  int
+}
+
+// Finish gives an entry its final status, writes it and the history record,
+// and returns the sealed status to send. If the entry has a final status
+// already, it returns that one and false: the first decision wins (design
+// 6.10). It does not change the queues: use it for a request that is not in a
+// queue.
 func (c *Core) Finish(e *Entry, st protocol.Status) (*protocol.Sealed, bool, error) {
+	return c.finish(e, st, settle{})
+}
+
+func (c *Core) finish(e *Entry, st protocol.Status, info settle) (*protocol.Sealed, bool, error) {
 	if f := c.State.Final(e); f != nil {
 		return f, false, nil
 	}
@@ -72,7 +113,41 @@ func (c *Core) Finish(e *Entry, st protocol.Status) (*protocol.Sealed, bool, err
 	if !ok {
 		return c.State.Final(e), false, nil
 	}
+	if err := c.writeRecord(e, st, info); err != nil {
+		return nil, false, err
+	}
 	return sealed, true, nil
+}
+
+// writeRecord signs and keeps the history record of a settled request.
+func (c *Core) writeRecord(e *Entry, st protocol.Status, info settle) error {
+	var req protocol.Request
+	payload, err := e.Envelope.Bytes()
+	if err != nil {
+		return err
+	}
+	if err := protocol.Decode(payload, &req); err != nil {
+		return err
+	}
+	decided := info.decidedBy
+	if decided == nil {
+		decided = []protocol.KeyID{}
+	}
+	secrets, expose := req.Secrets, req.Expose
+	if secrets == nil {
+		secrets = []string{}
+	}
+	if expose == nil {
+		expose = []string{}
+	}
+	_, err = c.State.AppendRecord(func(seq int64) (protocol.Envelope, error) {
+		rec := &protocol.Record{Env: c.Env, Seq: seq, ID: e.ID, Request: e.Hash, Review: info.review,
+			Command: req.Command, Mode: req.Mode, Secrets: secrets, Expose: expose,
+			Requester: e.Envelope.Signatures[0].KeyID, User: req.User.Pin, DecidedBy: decided,
+			Verdict: "none", Status: st.Status, Exit: st.Exit, OutputBytes: info.outBytes, Org: c.orgRef()}
+		return protocol.SignMessage(rec, c.Key.Signer())
+	})
+	return err
 }
 
 // rejected makes the final status of a request that did not run.
@@ -83,20 +158,22 @@ func rejected(reason string) protocol.Status {
 // Intake is what the runner does with a sealed request.
 type Intake struct {
 	Answers []Answer // frames for the asker, in order
-	Queue   *Entry   // set when the request must wait in a queue
 	Entry   *Entry   // the request, when the runner accepted it
 	Fresh   bool     // the runner did not have this request before
+	Effects          // reviews to send, and requests that finished
 }
 
 // HandleRequest runs the steps of ADR 0012 for a request: verify, find a
-// duplicate, give an ID, answer `queued`, and apply the checks that reject it.
-// An error means that the runner could not write its state: it sends no
-// answer, and the requester asks again.
+// duplicate, give an ID, answer `queued`, apply the checks that reject it, and
+// put it in the queue of its user. An error means that the runner could not
+// write its state: it sends no answer, and the requester asks again.
 func (c *Core) HandleRequest(s *protocol.Sealed) (*Intake, error) {
 	v, ref := c.Verifier.Check(s)
 	if ref != nil {
 		return &Intake{Answers: []Answer{{Error: &protocol.ErrorFrame{Code: ref.Code, Text: ref.Text}}}}, nil
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	e, fresh, err := c.State.Add(v.Envelope, v.Requester.X25519)
 	if err != nil {
 		return nil, fmt.Errorf("runner: cannot keep the request: %w", err)
@@ -115,15 +192,89 @@ func (c *Core) HandleRequest(s *protocol.Sealed) (*Intake, error) {
 		return out, nil // it is in the queue already
 	}
 	if v.Reject != "" {
-		final, _, err := c.Finish(e, rejected(v.Reject))
+		final, _, err := c.finish(e, rejected(v.Reject), settle{})
 		if err != nil {
 			return nil, err
 		}
 		out.Answers = append(out.Answers, Answer{Sealed: final})
+		out.Finished = append(out.Finished, e)
 		return out, nil
 	}
-	out.Queue = e
+	if err := c.enqueue(&Item{Entry: e, V: v, Decided: map[protocol.Hash]Approval{}}, &out.Effects); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// enqueue puts an item at the end of the queue of its user. If it is first, it
+// gets a review.
+func (c *Core) enqueue(it *Item, eff *Effects) error {
+	if c.queues == nil {
+		c.queues = map[protocol.Hash][]*Item{}
+	}
+	user := it.V.Member.User
+	c.queues[user] = append(c.queues[user], it)
+	return c.advance(user, eff)
+}
+
+// advance gives a review to the head of a queue when it has none. A request
+// that nobody can approve is rejected, and the next one becomes the head.
+func (c *Core) advance(user protocol.Hash, eff *Effects) error {
+	for {
+		q := c.queues[user]
+		if len(q) == 0 {
+			delete(c.queues, user)
+			return nil
+		}
+		head := q[0]
+		if head.Review != nil {
+			return nil
+		}
+		rs, err := c.makeReview(head)
+		switch {
+		case errors.Is(err, errNoApprover), errors.Is(err, errTooManyApprovers):
+			if err := c.drop(head, rejected(err.Error()), settle{}, eff); err != nil {
+				return err
+			}
+			continue
+		case err != nil:
+			return err
+		}
+		head.Review = rs
+		head.Decided = map[protocol.Hash]Approval{}
+		eff.Reviews = append(eff.Reviews, rs.Sealed)
+		return nil
+	}
+}
+
+// drop gives an item its final status and takes it out of its queue.
+func (c *Core) drop(it *Item, st protocol.Status, info settle, eff *Effects) error {
+	if _, _, err := c.finish(it.Entry, st, info); err != nil {
+		return err
+	}
+	user := it.V.Member.User
+	c.queues[user] = slices.DeleteFunc(c.queues[user], func(x *Item) bool { return x == it })
+	eff.Finished = append(eff.Finished, it.Entry)
+	return nil
+}
+
+// Heads returns the reviews at the head of each queue, for a device that
+// asks (`watch`). They are in the order of the pins of the users.
+func (c *Core) Heads() []*protocol.Sealed {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pins := make([]protocol.Hash, 0, len(c.queues))
+	for p := range c.queues {
+		pins = append(pins, p)
+	}
+	sort.Slice(pins, func(i, j int) bool { return pins[i] < pins[j] })
+	var out []*protocol.Sealed
+	for _, p := range pins {
+		if q := c.queues[p]; len(q) > 0 && q[0].Review != nil {
+			out = append(out, q[0].Review.Sealed)
+		}
+	}
+	return out
 }
 
 // IgnoreOpen gives the status `ignored` to each request that has no final
@@ -138,12 +289,13 @@ func (c *Core) IgnoreOpen() ([]*Entry, error) {
 	return open, nil
 }
 
-// StatusFor returns the sealed final status of a request that the asker names
-// by ID. It is the answer to `wait`. When there is no final status yet, it
-// returns nil and a nil error. For an ID that the runner does not know, it
-// returns ErrUnknownID.
+// ErrUnknownID is returned by StatusFor for an ID that the runner does not
+// know.
 var ErrUnknownID = errors.New("runner: unknown request ID")
 
+// StatusFor returns the sealed final status of a request that the asker names
+// by ID. It is the answer to `wait`. When there is no final status yet, it
+// returns nil and a nil error.
 func (c *Core) StatusFor(id string) (*protocol.Sealed, error) {
 	e, ok := c.State.ByID(id)
 	if !ok {
