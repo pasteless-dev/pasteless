@@ -1,0 +1,378 @@
+package couldyou
+
+import (
+	"bufio"
+	"crypto/ecdh"
+	"net"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/store"
+)
+
+func TestJoinAndRun(t *testing.T) {
+	w := newWorld(t)
+	w.runner.connect()
+	w.join()
+
+	out, errs, code := w.couldyou("echo", "hi")
+	if out != "ok\n" || errs != "" || code != 0 {
+		t.Fatalf("got stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+}
+
+func TestStreamsAndExitCode(t *testing.T) {
+	w := newWorld(t)
+	w.runner.script = func(string) answer {
+		return answer{exit: 3, stdout: "to stdout\n", stderr: "to stderr\n"}
+	}
+	w.runner.connect()
+	w.join()
+	out, errs, code := w.couldyou("--write", "--label", "fix", "make", "it")
+	if out != "to stdout\n" || errs != "to stderr\n" || code != 3 {
+		t.Fatalf("got stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+}
+
+func TestFlagsGiveLines(t *testing.T) {
+	w := newWorld(t)
+	w.runner.script = func(string) answer {
+		return answer{stdout: "x", flags: []string{"truncated", "redacted"}}
+	}
+	w.runner.connect()
+	w.join()
+	_, errs, code := w.couldyou("cmd")
+	want := "couldyou: output truncated\ncouldyou: output redacted\n"
+	if errs != want || code != 0 {
+		t.Fatalf("stderr %q, exit %d", errs, code)
+	}
+}
+
+func TestStatusLines(t *testing.T) {
+	cases := []struct {
+		name string
+		a    answer
+		want string
+	}{
+		{"declined", answer{status: protocol.StatusDeclined}, "couldyou: declined dev:1\n"},
+		{"declined why", answer{status: protocol.StatusDeclined, reason: "the advisor judges this command irreversible"},
+			"couldyou: declined dev:1 (the advisor judges this command irreversible)\n"},
+		{"rejected", answer{status: protocol.StatusRejected, reason: "too long"}, "couldyou: rejected dev:1 (too long)\n"},
+		{"withheld", answer{status: protocol.StatusWithheld, exit: 2, reason: "secret value"},
+			"couldyou: withheld dev:1 exit=2 (secret value)\ncouldyou: the output is not shown; do not try to read it another way\n"},
+		{"ignored", answer{status: protocol.StatusIgnored},
+			"couldyou: ignored dev:1 (runner stopped)\ncouldyou: nothing ran; you can send the request again\n"},
+		{"unknown key", answer{errCode: protocol.ErrUnknownKey}, "couldyou: rejected (unknown key)\n"},
+		{"not member", answer{errCode: protocol.ErrNotMember}, "couldyou: rejected (not a member)\n"},
+		{"expired key", answer{errCode: protocol.ErrExpiredKey}, "couldyou: rejected (expired key)\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			a := c.a
+			w.runner.script = func(string) answer { return a }
+			w.runner.connect()
+			w.join()
+			out, errs, code := w.couldyou("cmd")
+			if out != "" || errs != c.want || code != NoResult {
+				t.Fatalf("stdout %q, stderr %q, exit %d; want stderr %q", out, errs, code, c.want)
+			}
+		})
+	}
+}
+
+func TestPendingAndResume(t *testing.T) {
+	w := newWorld(t)
+	hold := make(chan struct{})
+	w.runner.script = func(string) answer { return answer{stdout: "late\n", hold: hold} }
+	w.runner.connect()
+	w.join()
+
+	out, errs, code := w.couldyou("-t", "1", "slow")
+	want := "couldyou: pending dev:1\ncouldyou: run couldyou --resume dev:1; do not send the request again\n"
+	if out != "" || errs != want || code != NoResult {
+		t.Fatalf("stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+	// The user has not decided yet: resume waits and says pending again.
+	_, errs, code = w.couldyou("--resume", "dev:1", "-t", "1")
+	if !strings.HasPrefix(errs, "couldyou: pending dev:1") || code != NoResult {
+		t.Fatalf("resume: stderr %q, exit %d", errs, code)
+	}
+	close(hold)
+	time.Sleep(50 * time.Millisecond)
+	out, errs, code = w.couldyou("--resume", "dev:1")
+	if out != "late\n" || errs != "" || code != 0 {
+		t.Fatalf("resume: stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+	_, errs, code = w.couldyou("--resume", "dev:99", "-t", "1")
+	if errs != "couldyou: rejected (unknown id)\n" && !strings.HasPrefix(errs, "couldyou: pending") {
+		t.Fatalf("unknown id: stderr %q, exit %d", errs, code)
+	}
+}
+
+func TestSameRequestSameID(t *testing.T) {
+	// Two requests with the same command have different nonces, so different
+	// IDs. The runner gives an ID for each.
+	w := newWorld(t)
+	w.runner.connect()
+	w.join()
+	for i := 0; i < 2; i++ {
+		if _, errs, code := w.couldyou("ls"); code != 0 {
+			t.Fatalf("run %d: %q", i, errs)
+		}
+	}
+	if w.runner.next != 2 {
+		t.Fatalf("the runner made %d IDs, want 2", w.runner.next)
+	}
+}
+
+func TestOffline(t *testing.T) {
+	w := newWorld(t) // the runner never connects
+	w.join()
+	_, errs, code := w.couldyou("ls")
+	if errs != "couldyou: rejected (environment offline)\n" || code != NoResult {
+		t.Fatalf("stderr %q, exit %d", errs, code)
+	}
+}
+
+func TestUnknownEnvironment(t *testing.T) {
+	w := newWorld(t)
+	w.runner.connect()
+	w.join()
+	_, errs, code := w.couldyou("--on", "nowhere", "ls")
+	if errs != "couldyou: unknown environment \"nowhere\"\n" || code != NoResult {
+		t.Fatalf("stderr %q, exit %d", errs, code)
+	}
+}
+
+func TestNotJoined(t *testing.T) {
+	w := newWorld(t)
+	w.runner.connect()
+	_, errs, code := w.couldyou("ls")
+	if !strings.HasPrefix(errs, "couldyou: this requester has not joined") || code != NoResult {
+		t.Fatalf("stderr %q, exit %d", errs, code)
+	}
+}
+
+func TestExpiredKey(t *testing.T) {
+	w := newWorld(t)
+	w.runner.connect()
+	w.join()
+	cfg := w.config()
+	cfg.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
+	var out, errb strings.Builder
+	code := Execute([]string{"ls"}, &out, &errb, cfg)
+	if !strings.Contains(errb.String(), "expired key") || code != NoResult {
+		t.Fatalf("stderr %q, exit %d", errb.String(), code)
+	}
+}
+
+func TestUntrustedStatusIsIgnored(t *testing.T) {
+	// A status that another key signed is dropped. The real one still counts.
+	w := newWorld(t)
+	w.runner.connect()
+	w.runner.extra = func(req *protocol.Request, h protocol.Hash, to *ecdh.PublicKey) []*protocol.Sealed {
+		other, _ := store.NewKeyPair()
+		exit := 0
+		st := &protocol.Status{ID: "dev:1", Request: h, To: protocol.NewKeyID(w.reqPub()), Status: protocol.StatusDone,
+			Exit: &exit, Flags: []string{}, Org: w.runner.org()}
+		e, _ := protocol.SignMessage(st, other.Signer())
+		s, _ := protocol.SealEnvelope(protocol.SealedStatus, "dev", []*ecdh.PublicKey{to}, e)
+		return []*protocol.Sealed{s}
+	}
+	w.join()
+	out, errs, code := w.couldyou("ls")
+	if out != "ok\n" || errs != "" || code != 0 {
+		t.Fatalf("stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+}
+
+func TestEnvironments(t *testing.T) {
+	w := newWorld(t)
+	w.join()
+	out, _, code := w.couldyou("--environments")
+	if out != "dev offline\n" || code != 0 {
+		t.Fatalf("offline: %q, exit %d", out, code)
+	}
+	w.runner.connect()
+	out, _, code = w.couldyou("--environments")
+	if out != "dev online\n" || code != 0 {
+		t.Fatalf("online: %q, exit %d", out, code)
+	}
+}
+
+func TestJoinWithBadInvite(t *testing.T) {
+	w := newWorld(t)
+	_, errs, code := w.couldyou("--join", "nonsense")
+	if !strings.HasPrefix(errs, "couldyou: bad invite") || code != NoResult {
+		t.Fatalf("stderr %q, exit %d", errs, code)
+	}
+}
+
+func TestJoinTimesOut(t *testing.T) {
+	w := newWorld(t)
+	// An invite that the approver does not know: nobody answers the join.
+	other := newWorld(t)
+	_, errs, code := w.couldyou("--join", other.newInvite("dev"), "-t", "1")
+	if errs != "couldyou: the keyring "+string(other.id.User.Pin())+" is unknown\n" && !strings.Contains(errs, "was not approved in time") {
+		t.Fatalf("stderr %q, exit %d", errs, code)
+	}
+	if code != NoResult {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestJoinWithExpiredInvite(t *testing.T) {
+	w := newWorld(t)
+	cfg := w.config()
+	cfg.Now = func() time.Time { return time.Now().Add(time.Hour) }
+	var out, errb strings.Builder
+	code := Execute([]string{"--join", w.newInvite("dev")}, &out, &errb, cfg)
+	if errb.String() != "couldyou: the invite has expired: ask the user for a new one\n" || code != NoResult {
+		t.Fatalf("stderr %q, exit %d", errb.String(), code)
+	}
+}
+
+func TestOptionErrors(t *testing.T) {
+	w := newWorld(t)
+	for _, args := range [][]string{
+		{},
+		{"--read", "--write", "ls"},
+		{"-t", "0", "ls"},
+		{"-t", "4000", "ls"},
+		{"--bogus", "ls"},
+		{"--on", "x", "--environments"},
+		{"--name", "x", "ls"},
+		{"--resume", "dev:1", "ls"},
+	} {
+		out, errs, code := w.couldyou(args...)
+		if out != "" || !strings.HasPrefix(errs, "couldyou: ") || code != NoResult {
+			t.Errorf("%v: stdout %q, stderr %q, exit %d", args, out, errs, code)
+		}
+	}
+	out, _, code := w.couldyou("--help")
+	if out != Help || code != 0 {
+		t.Errorf("--help: exit %d", code)
+	}
+	// -- ends the options: the command may start with a dash.
+	w.runner.connect()
+	w.join()
+	if _, errs, code := w.couldyou("--", "-x"); code != 0 {
+		t.Errorf("--: %q, exit %d", errs, code)
+	}
+}
+
+func TestReport(t *testing.T) {
+	exit := func(n int) *int { return &n }
+	cases := []struct {
+		r     Result
+		lines []string
+		code  int
+	}{
+		{Result{Status: &protocol.Status{Status: "done", Exit: exit(0)}}, nil, 0},
+		{Result{Status: &protocol.Status{Status: "done", Exit: exit(124), Flags: []string{"timeout"}}},
+			[]string{"couldyou: stopped after the time limit"}, 124},
+		{Result{Status: &protocol.Status{Status: "done", Exit: exit(125)}}, nil, 125},
+		{Result{Reason: protocol.ErrOffline}, []string{"couldyou: rejected (environment offline)"}, 125},
+		{Result{Reason: "weird"}, []string{"couldyou: rejected (weird)"}, 125},
+	}
+	for i, c := range cases {
+		lines, code := Report(&c.r)
+		if strings.Join(lines, "|") != strings.Join(c.lines, "|") || code != c.code {
+			t.Errorf("case %d: %q, %d; want %q, %d", i, lines, code, c.lines, c.code)
+		}
+	}
+}
+
+func TestBlobThatDoesNotMatchTheHashIsIgnored(t *testing.T) {
+	w := newWorld(t)
+	w.runner.junkBlob = true
+	w.runner.connect()
+	w.join()
+	out, errs, code := w.couldyou("ls")
+	if out != "ok\n" || errs != "" || code != 0 {
+		t.Fatalf("stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+}
+
+// proxy forwards a socket to the relay. It closes the first connection that
+// sends a request, after it forwarded the request.
+func (w *world) proxy(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(tempDir(t, "px"), "p.sock")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	var mu sync.Mutex
+	dropped := false
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				up, err := net.Dial("unix", w.paths.Couldyou)
+				if err != nil {
+					c.Close()
+					return
+				}
+				go func() { // relay to client
+					br := bufio.NewReader(up)
+					for {
+						line, err := protocol.ReadLine(br)
+						if err != nil {
+							c.Close()
+							return
+						}
+						protocol.WriteLine(c, line)
+					}
+				}()
+				br := bufio.NewReader(c)
+				for {
+					line, err := protocol.ReadLine(br)
+					if err != nil {
+						up.Close()
+						return
+					}
+					protocol.WriteLine(up, line)
+					f, err := protocol.ParseFrame(line)
+					if err == nil && f.Sealed != nil {
+						mu.Lock()
+						drop := !dropped
+						dropped = true
+						mu.Unlock()
+						if drop {
+							c.Close()
+							up.Close()
+							return
+						}
+					}
+				}
+			}()
+		}
+	}()
+	return path
+}
+
+func TestConnectionLostBeforeTheID(t *testing.T) {
+	w := newWorld(t)
+	w.runner.connect()
+	w.join()
+	cfg := w.config()
+	cfg.Socket = w.proxy(t)
+	var out, errb strings.Builder
+	code := Execute([]string{"ls"}, &out, &errb, cfg)
+	if out.String() != "ok\n" || errb.String() != "" || code != 0 {
+		t.Fatalf("stdout %q, stderr %q, exit %d", out.String(), errb.String(), code)
+	}
+	if w.runner.next != 1 {
+		t.Fatalf("the runner gave %d IDs for one request, want 1", w.runner.next)
+	}
+}

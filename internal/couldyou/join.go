@@ -1,0 +1,158 @@
+package couldyou
+
+import (
+	"errors"
+	"os"
+	"sort"
+	"time"
+	"unicode/utf8"
+
+	"github.com/pasteless-dev/pasteless/internal/invite"
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/store"
+)
+
+// DefaultJoinWait is the time that --join waits for the approval.
+const DefaultJoinWait = 120
+
+// Paragraph is what `couldyou --join` prints for the instructions of the
+// agent (ADR 0012).
+const Paragraph = `You can run commands on other machines with ` + "`couldyou COMMAND`" + `. A user
+approves each command before it runs. Say what the command does: use
+--write for a change that you can undo and --irreversible for one that you
+cannot undo. The default is --read. If couldyou prints "pending ID", run
+"couldyou --resume ID". Do not send the request again. Couldyou does not
+read stdin: put the data in the command, for example with a here-document.
+A command that uses credentials fails until you name the files with
+--secret. "couldyou --help" has the details.
+`
+
+// DefaultName is the name of a requester when the user gives none.
+func DefaultName() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "unknown"
+	}
+	name := "couldyou@" + host
+	for utf8.RuneCountInString(name) > 64 {
+		_, n := utf8.DecodeLastRuneInString(name)
+		name = name[:len(name)-n]
+	}
+	return name
+}
+
+// Join enrolls this requester with an invite (design 5.8, ADR 0011, ADR
+// 0012). It waits until the user keyring has the key, or until the time is
+// over. every is the time between two questions.
+func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration) error {
+	c.init()
+	if iv.Kind != invite.KindRequester {
+		return fail("this invite is for a %s: use pasteless join", iv.Kind)
+	}
+	if err := iv.Check(c.now()); err != nil {
+		if errors.Is(err, invite.ErrExpired) {
+			return fail("the invite has expired: ask the user for a new one")
+		}
+		return fail("%v", err)
+	}
+	k, _, err := store.LoadOrCreateKey(store.RequesterKeyPath(c.Dir))
+	if err != nil {
+		return fail("%v", err)
+	}
+	c.key = k
+	if err := c.connect(); err != nil {
+		return err
+	}
+	defer c.Close()
+	_, x := k.PublicKeys()
+	jf, err := invite.NewJoin(iv, invite.Joiner{Signer: k.Signer(), X25519: x, Name: name})
+	if err != nil {
+		return fail("%v", err)
+	}
+	if err := c.conn.send(&protocol.Frame{Join: jf}); err != nil {
+		return fail("the connection to pasteless closed")
+	}
+
+	deadline := time.Now().Add(wait)
+	for {
+		c.questions = 0
+		c.fresh = map[protocol.Hash]bool{}
+		ch, err := c.refreshUser(iv.Pin)
+		var f *Failure
+		switch {
+		case err == nil:
+			if invite.InUserChain(ch, iv, k.KeyID(), c.now()) {
+				rf, err := store.NewRequesterFile(iv.Pin, *iv.Env, name)
+				if err != nil {
+					return fail("%v", err)
+				}
+				if err := store.WriteRequester(c.Dir, rf); err != nil {
+					return fail("%v", err)
+				}
+				return nil
+			}
+		case errors.As(err, &f):
+			// The relay may not have the keyring yet: ask again.
+		default:
+			return err
+		}
+		if time.Now().Add(every).After(deadline) {
+			return fail("the join was not approved in time")
+		}
+		time.Sleep(every)
+	}
+}
+
+// EnvStatus is one line of --environments.
+type EnvStatus struct {
+	Env    string
+	Org    string
+	Online bool
+}
+
+// Environments lists the runners of the organizations of the user keyring,
+// and tells which ones are connected.
+func (c *Client) Environments() ([]EnvStatus, error) {
+	rf, err := c.loadState()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.connect(); err != nil {
+		return nil, err
+	}
+	_, orgs, err := c.syncChains(rf.Pin)
+	if err != nil {
+		return nil, err
+	}
+	ref := c.conn.nextRef()
+	if err := c.conn.send(&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}}); err != nil {
+		return nil, fail("the connection to pasteless closed")
+	}
+	online := map[string]bool{}
+	for {
+		f, err := c.conn.recvRef(ref, time.Now().Add(10*time.Second))
+		if err != nil {
+			return nil, fail("no answer to the question about environments (%v)", err)
+		}
+		if f.Online != nil {
+			for _, e := range f.Online.Envs {
+				online[e] = true
+			}
+			break
+		}
+	}
+	var out []EnvStatus
+	for _, o := range orgs {
+		st := o.Latest()
+		for _, r := range st.Runners {
+			out = append(out, EnvStatus{Env: r.Env, Org: st.Name, Online: online[r.Env]})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Env != out[j].Env {
+			return out[i].Env < out[j].Env
+		}
+		return out[i].Org < out[j].Org
+	})
+	return out, nil
+}

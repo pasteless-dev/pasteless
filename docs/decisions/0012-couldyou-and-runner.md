@@ -425,3 +425,15 @@ path: the runner accepts only a signed decision, even on one machine.
 
 Docs updated: `docs/design.md` sections 4.8 and 4.11 (the mode word, the
 `queued` status, the two streams like `ssh`, `--name`) and `docs/decisions/README.md`.
+
+Notes after acceptance (2026-11-28), from the code of the requester side:
+
+- The first start (design 5.9) now signs version 2 of the user keyring, which
+  adds the personal organization to `orgs`. Without it, `couldyou` cannot find
+  the personal runners (design 5.7).
+- If the connection closes after `couldyou` has the ID, `couldyou` prints
+  `pending ID`. This includes a loss while it gets the output. `--resume` gets
+  the status and the output again.
+- `internal/couldyou` imports `store`, which imports `policy`. The ADR table
+  names fewer packages. It still imports no code of the runner, the sandbox or
+  the approver.

@@ -1071,7 +1071,10 @@ When an approval UI starts and finds no keyring:
 2. It signs version 1 of the user keyring, with this device only.
 3. It signs version 1 of the personal organization keyring. The user is
    the only member, with the `admin` role.
-4. It signs the default policy for personal use (section 6.10), and
+4. It signs version 2 of the user keyring. This version adds the personal
+   organization to `orgs`, so that a requester finds the runners of the
+   user (section 5.7).
+5. It signs the default policy for personal use (section 6.10), and
    publishes it with the keyrings.
 
 The personal organization uses the same format and the same checks as

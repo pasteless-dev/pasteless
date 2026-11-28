@@ -47,8 +47,13 @@ func DataDir(flagValue string) (string, error) {
 	return filepath.Join(home, ".local", "share", "pasteless"), nil
 }
 
-// RequesterDir returns the directory of the key of a requester.
+// RequesterDir returns the directory of the key of a requester:
+// PASTELESS_REQUESTER_DIR, then $XDG_CONFIG_HOME/couldyou, then
+// ~/.config/couldyou (ADR 0010, ADR 0012).
 func RequesterDir() (string, error) {
+	if v := os.Getenv("PASTELESS_REQUESTER_DIR"); v != "" {
+		return filepath.Clean(v), nil
+	}
 	if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
 		return filepath.Join(v, "couldyou"), nil
 	}

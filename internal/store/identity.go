@@ -30,7 +30,8 @@ const PersonalOrgName = "personal"
 
 // FirstStart does what section 5.9 of the design says: it makes the device
 // key, version 1 of the user keyring and version 1 of the personal
-// organization keyring. It writes them to the store.
+// organization keyring. Then it adds the personal organization to the user
+// keyring (version 2). It writes them to the store.
 func FirstStart(st *Store, userName, deviceName string) (*Identity, error) {
 	if _, err := st.LoadSelf(); err == nil {
 		return nil, ErrAlreadyStarted
@@ -61,6 +62,17 @@ func FirstStart(st *Store, userName, deviceName string) (*Identity, error) {
 	}
 	id.Org, err = keyring.NewOrgChain(orgV1, id.lookup)
 	if err != nil {
+		return nil, err
+	}
+	// The user trusts the personal organization: version 2 of the user keyring
+	// lists it, so that a requester finds it (design 5.7). Version 1 of the
+	// organization names version 1 of the user keyring, so it stays valid.
+	userV2, err := user.Propose(dev.Signer(),
+		keyring.UserChange{Add: "org", Pin: id.Org.Pin(), Name: PersonalOrgName})
+	if err != nil {
+		return nil, err
+	}
+	if err := user.Append(userV2); err != nil {
 		return nil, err
 	}
 	// The chains first, then self.json: a stop in between leaves no self.json,

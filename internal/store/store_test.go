@@ -254,8 +254,11 @@ func TestFirstStartAndReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id.User.Version() != 1 || id.Org.Version() != 1 {
+	if id.User.Version() != 2 || id.Org.Version() != 1 {
 		t.Fatal("versions")
+	}
+	if o := id.User.Latest().Orgs; len(o) != 1 || o[0].Pin != id.Org.Pin() {
+		t.Fatalf("the user keyring does not list the personal organization: %+v", o)
 	}
 	m, ok := id.Org.Latest().Member(id.User.Pin())
 	if !ok || !m.HasRole(keyring.RoleAdmin) || len(id.Org.Latest().Members) != 1 {
@@ -341,7 +344,7 @@ func TestLoadIdentityRefusesBadFiles(t *testing.T) {
 	v2, _ := id.User.Propose(id.Device.Signer(), keyring.UserChange{Set: "name", Name: "alice2"})
 	must0(id.User.Append(v2))
 	must0(s.SaveUserChain(id.User))
-	short, _ := keyring.VerifyUserChain(id.User.Envelopes()[:1])
+	short, _ := keyring.VerifyUserChain(id.User.Envelopes()[:2])
 	if err := s.SaveUserChain(short); !errors.Is(err, ErrChainShorter) {
 		t.Fatalf("shorter chain: %v", err)
 	}
@@ -351,7 +354,7 @@ func TestLoadIdentityRefusesBadFiles(t *testing.T) {
 	if c, err := s.LoadUserChain(other.Pin()); err != nil || c.Pin() != other.Pin() {
 		t.Errorf("another keyring: %v", err)
 	}
-	if c, err := s.LoadUserChain(id.User.Pin()); err != nil || c.Version() != 2 {
+	if c, err := s.LoadUserChain(id.User.Pin()); err != nil || c.Version() != 3 {
 		t.Errorf("this keyring: %v", err)
 	}
 	// A bad pin.

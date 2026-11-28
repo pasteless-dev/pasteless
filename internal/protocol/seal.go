@@ -290,3 +290,30 @@ func (s *Sealed) Open(priv ecdh.KeyExchanger) ([]byte, error) {
 	}
 	return msg, nil
 }
+
+// SealEnvelope seals a signed envelope, written as JSON (ADR 0002). The
+// result is what request, review and status messages are.
+func SealEnvelope(kind, env string, to []*ecdh.PublicKey, e Envelope) (*Sealed, error) {
+	b, err := marshalNoEscape(e)
+	if err != nil {
+		return nil, err
+	}
+	return Seal(kind, env, to, b)
+}
+
+// OpenEnvelope opens a sealed envelope that holds a signed envelope, and
+// reads it strictly. It does not verify the signature.
+func (s *Sealed) OpenEnvelope(priv ecdh.KeyExchanger) (Envelope, error) {
+	b, err := s.Open(priv)
+	if err != nil {
+		return Envelope{}, err
+	}
+	var e Envelope
+	if err := Decode(b, &e); err != nil {
+		return Envelope{}, err
+	}
+	if err := checkEnvelope(&e); err != nil {
+		return Envelope{}, err
+	}
+	return e, nil
+}
