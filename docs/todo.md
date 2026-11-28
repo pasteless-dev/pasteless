@@ -1,0 +1,112 @@
+# Todo
+
+This file is the index of everything that is open. It holds no explanation.
+Each row has one line of text and a link to the place that explains it.
+
+- **Index only.** The reasons, the options and the recommendation stay in
+  the design (`design.md`, section 7) or in the ADR that the row links to.
+- **Index at once.** A new item gets its row in the same piece of work as
+  the text that raises it (`CLAUDE.md`).
+- **Remove when closed.** When an item is decided or done, remove the row.
+  Git keeps the history.
+
+The column **When** has one of these values:
+
+| When | Meaning |
+|---|---|
+| `next` | It blocks the step that we build now. |
+| `v1` | It must be decided or done before version 1. |
+| `later` | It is not for version 1. |
+| `check` | A fact that we must verify. |
+
+## Build order
+
+The steps of the plan, from the first end-to-end path to the full product.
+Done: protocol, keyring, policy, relay, storage, invite, `couldyou`, the
+sandbox, and the first parts of the runner (state, request checks, intake).
+
+| Item | Where | When |
+|---|---|---|
+| Runner: the queue of each user and the reviews | [design 6.2](design.md#62-order-one-queue-for-each-user), [ADR 0012](decisions/0012-couldyou-and-runner.md) | next |
+| Runner: decisions, the run in the sandbox, history records | [design 6.10](design.md#610-policy-and-decisions), ADR 0012 | next |
+| Runner: the loop to the relay, and `pasteless serve` | [design 2.1](design.md#21-the-components), ADR 0012 | next |
+| Sandbox: the field `expose`, and the sub-reaper that ends a command with no pid namespace | [ADR 0013](decisions/0013-exposures.md) | next |
+| Line-based approver: `pasteless` with no TUI | ADR 0012 | next |
+| Commands `pasteless invite` and `pasteless join` | [design 5.8](design.md#58-invite-and-join), [ADR 0011](decisions/0011-invite-and-join.md) | next |
+| Runner hardening: verb rules, secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, `after_record` rule, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
+| ADR for the verb rules, with the list of verbs and how `always_ask` matches | [ADR 0009](decisions/0009-policy-message.md), ADR 0013 | v1 |
+| Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
+| Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
+| Flows for a device, a runner and a member (`pasteless join`) | [design 5.8](design.md#58-invite-and-join) | v1 |
+| Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
+| A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
+| `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
+
+## Decisions to make
+
+From the section "Open questions" of the design, and from the ADRs. Each row
+says where the options are.
+
+### Design, section 7
+
+| Item | Where | When |
+|---|---|---|
+| Hosted sandboxes that do not keep files: `couldyou --join --print-key` | [design 7.4](design.md#74-hosted-sandboxes-that-do-not-keep-files) | later |
+| History readers in an organization | [design 7.5](design.md#75-history-readers-in-an-organization) | v1 |
+| Diffs beyond the working directory | [design 7.6](design.md#76-diffs-beyond-the-working-directory) | later |
+| Freshness in an organization | [design 7.7](design.md#77-freshness-in-an-organization) | later |
+| MCP versions | [design 7.8](design.md#78-mcp-versions-later-with-web-chats) | later |
+| Very large organizations | [design 7.9](design.md#79-very-large-organizations) | later |
+| Admin control of devices and requesters | [design 7.10](design.md#710-admin-control-of-devices-and-requesters-later) | later |
+| Proof of the agent provider | [design 7.11](design.md#711-proof-of-the-agent-provider-later) | later |
+| Admin keys held by automation | [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
+| Automatic rotation of requester keys | [design 7.13](design.md#713-automatic-rotation-of-requester-keys-later) | later |
+| Aliases for environments | [design 7.14](design.md#714-aliases-for-environments-later) | later |
+| `couldyou mcp` | [design 7.15](design.md#715-couldyou-mcp-later) | later |
+| Checks after the run (strace) | [design 7.16](design.md#716-checks-after-the-run-later) | later |
+| Accurate declarations | [design 7.17](design.md#717-accurate-declarations-later) | later |
+| Input for the command (`--input FILE`) | [design 7.18](design.md#718-input-for-the-command-later) | later |
+| Devices and auto-accept: reconsider the exclusion | [design 7.19](design.md#719-devices-and-auto-accept-later), [ADR 0013](decisions/0013-exposures.md) | later |
+| Enforcing eligibility: a modified approval UI can ignore `eligible` | [design 7.20](design.md#720-enforcing-eligibility-later) | v1 |
+
+Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
+
+### ADRs
+
+| Item | Where | When |
+|---|---|---|
+| Minimum Go 1.26 for people who build from source; the TUI library | [ADR 0001](decisions/0001-go-and-layout.md) | v1 |
+| `golang.org/x/crypto` or AES-256-GCM; a way to change suites later | [ADR 0002](decisions/0002-encryption-format.md) | later |
+| Use a library for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | later |
+| A closed list of groups and names for `facts`; the schema as a table in the design | [ADR 0005](decisions/0005-message-schema-details.md) | later |
+| `set roles` with an empty list; remove an expired requester; rotation as a change kind | [ADR 0006](decisions/0006-keyring-format.md) | later |
+| Is `watch` necessary; can a requester upload its keyring; check that only the relay sets `conn` | [ADR 0007](decisions/0007-wire-frames.md) | v1 |
+| A wrong first copy of a chain can block the right one at the relay | [ADR 0008](decisions/0008-relay-behavior.md) (Consequences) | later |
+| Runners as readers of records; the limit of 256 connections | ADR 0008 | later |
+| Separation of duties; matching in `always_ask`; one policy for all environments; names of services | ADR 0009 | v1 |
+| A passphrase for the device key; the OS keyring and hardware keys | [ADR 0010](decisions/0010-key-and-state-storage.md) | later |
+| Other systems than Linux; file locks on network file systems | ADR 0010 | later |
+| Confirmation before the UI signs a join; invites on disk; names; a shorter secret; the invite of a member | ADR 0011 | v1 |
+| `hello` has no answer, so a client cannot learn the version | ADR 0012, ADR 0008 | v1 |
+| The approver gets the runner key from `public.json`, not through the relay | ADR 0012 | v1 |
+| Large outputs: several blobs, or a limit from the policy | ADR 0012 | later |
+| The runner never removes old requests, statuses and blobs | ADR 0012 | later |
+| Exit code 125 for `withheld` | ADR 0012 | later |
+| The requester key lasts 7 days and has no rotation | ADR 0012, ADR 0011 | v1 |
+| Records are written but not sent | ADR 0012 | v1 |
+| One organization for each runner: say it in the design | ADR 0012 | v1 |
+| Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
+| Sub-reaper or cgroup to end a command with no pid namespace | ADR 0013 | next |
+| More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |
+
+## Facts to check
+
+Each of these has the tag `[unverified: ...]` in the text. Remove the tag
+when the fact is checked.
+
+| Item | Where | When |
+|---|---|---|
+| Support for HPKE with ChaCha20-Poly1305 in other languages (Python `cryptography`) | [ADR 0002](decisions/0002-encryption-format.md) | check |
+| Size and API of maintained Go libraries for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | check |
+| Paths on macOS (`~/Library/Application Support`) | [ADR 0010](decisions/0010-key-and-state-storage.md) | check |
+| The oldest bwrap version with `--overlay-src` and `--tmp-overlay` | [ADR 0012](decisions/0012-couldyou-and-runner.md) | check |

@@ -9,6 +9,8 @@ and the `couldyou` client. The protocol and its test vectors live here.
 - `docs/decisions/`: ADRs. They say why, and are not rewritten. A new ADR
   supersedes an old one. `README.md` there is the index with the status of
   each ADR.
+- `docs/todo.md`: the index of everything that is open. It has one row for
+  each item, with a link to the place that explains it.
 
 ## Rules
 
@@ -39,6 +41,29 @@ later.
    private details in this repository.
 
 Only the user moves an ADR from `proposed` to `accepted`.
+
+## Index every todo item
+
+`docs/todo.md` must list every open item. A todo that is only in a chat, in
+a comment or in one ADR is lost.
+
+1. **Index it at once.** When you write a todo item, add its row to
+   `docs/todo.md` in the same piece of work. A todo item is:
+   - an open question in `docs/design.md` section 7;
+   - an entry in "Open questions" of an ADR, or a note in an ADR that says
+     "later" or "to reconsider";
+   - a fact with the tag `[unverified: ...]`;
+   - a step of the build order that we agreed on;
+   - a `TODO` comment in the code (write the row, and make the comment point
+     to the document that explains it).
+2. **One line, with a link.** The row says what is open, links to the text
+   that explains it, and has a value in the column "When". Do not copy the
+   explanation into `docs/todo.md`.
+3. **Remove it when it is closed.** When the user decides an item or it is
+   built, remove the row in the same piece of work.
+4. **Check before you finish.** Before you commit a change that touches
+   `docs/design.md` section 7, an ADR or an `[unverified]` tag, look at
+   `docs/todo.md` and make sure that it matches.
 
 ## Writing style: Simplified Technical English
 
