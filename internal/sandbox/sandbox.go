@@ -1,0 +1,196 @@
+// Package sandbox runs one approved command in a bwrap sandbox (design 5.14,
+// 6.3, ADR 0012). Nothing else in Pasteless starts a command of an agent.
+package sandbox
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"time"
+)
+
+// Exit codes that the runner reports (ADR 0012).
+const (
+	ExitTimeout = 124 // as timeout(1)
+)
+
+// Spec describes one command.
+type Spec struct {
+	Command  string        // a shell command line, run with bash -c
+	Writable bool          // false: the file system is read-only (mode read)
+	Dir      string        // the working directory. "": the current directory
+	Env      []string      // the process environment. nil: the environment of this process
+	Hide     []string      // paths that the command must not see
+	Timeout  time.Duration // 0: no limit
+}
+
+// Result is what a command did. Exit is 124 after a timeout, and 128 plus the
+// signal number when a signal ended the command.
+type Result struct {
+	Exit      int
+	Stdout    []byte
+	Stderr    []byte
+	Truncated bool // the output of a stream was cut in the middle
+	TimedOut  bool
+}
+
+// Flags returns the flags of a status for this result (design 4.7).
+func (r *Result) Flags() []string {
+	flags := []string{}
+	if r.Truncated {
+		flags = append(flags, "truncated")
+	}
+	if r.TimedOut {
+		flags = append(flags, "timeout")
+	}
+	return flags
+}
+
+// Executor runs commands. The runner uses this interface, so that tests can
+// use a fake.
+type Executor interface {
+	Run(ctx context.Context, s Spec) (*Result, error)
+}
+
+// Bwrap runs commands with bubblewrap.
+type Bwrap struct {
+	Path string // the program. "": bwrap in PATH
+}
+
+func (b Bwrap) program() string {
+	if b.Path != "" {
+		return b.Path
+	}
+	return "bwrap"
+}
+
+// Check runs a command in a sandbox with the same arguments as a real
+// command. A runner that fails this check must not start (design 5.14).
+func (b Bwrap) Check() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	res, err := b.Run(ctx, Spec{Command: "true", Dir: "/"})
+	if err != nil {
+		return err
+	}
+	if res.Exit != 0 {
+		return fmt.Errorf("sandbox: bwrap does not work here: %s", firstLine(res.Stderr))
+	}
+	return nil
+}
+
+func firstLine(b []byte) string {
+	for i, c := range b {
+		if c == '\n' {
+			b = b[:i]
+			break
+		}
+	}
+	if len(b) == 0 {
+		return "(no message)"
+	}
+	return string(b)
+}
+
+// hidePath says how to hide a path, or "" when there is nothing to hide.
+// A directory gets a new empty file system. A file or a socket gets
+// /dev/null. A link is followed: the target is what holds the secret.
+func hidePath(p string) (kind, real string) {
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return "", ""
+	}
+	fi, err := os.Stat(real)
+	if err != nil {
+		return "", ""
+	}
+	if fi.IsDir() {
+		return "dir", real
+	}
+	return "file", real
+}
+
+// Args returns the arguments of bwrap for a command. The command line is the
+// last argument group.
+func Args(s Spec) []string {
+	a := []string{"--die-with-parent", "--new-session", "--unshare-pid"}
+	if s.Writable {
+		a = append(a, "--bind", "/", "/")
+	} else {
+		a = append(a, "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--tmpfs", "/var/tmp")
+	}
+	a = append(a, "--proc", "/proc", "--dev", "/dev")
+	var done []string
+	for _, p := range s.Hide {
+		kind, real := hidePath(p)
+		if kind == "" || slices.Contains(done, real) {
+			continue
+		}
+		done = append(done, real)
+		if kind == "dir" {
+			a = append(a, "--tmpfs", real)
+		} else {
+			a = append(a, "--ro-bind", "/dev/null", real)
+		}
+	}
+	if s.Dir != "" {
+		a = append(a, "--chdir", s.Dir)
+	}
+	return append(a, "--", "bash", "-c", s.Command)
+}
+
+// Run starts the command, waits for it, and returns what it did. It returns
+// an error only when it could not start the sandbox: a command that fails is
+// a result.
+func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
+	if s.Command == "" {
+		return nil, errors.New("sandbox: empty command")
+	}
+	if s.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, s.Timeout)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, b.program(), Args(s)...)
+	cmd.Env = s.Env
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
+	}
+	// The default Cancel kills the bwrap process. With --die-with-parent and
+	// --unshare-pid, this ends the first process of the sandbox, and the kernel
+	// then ends every other process in it. Killing a process group does not
+	// work here: --new-session applies to the process inside bwrap.
+	cmd.WaitDelay = 2 * time.Second // a child that keeps the pipes open
+	cmd.Stdin = nil                 // /dev/null: the command cannot read input
+	var out, errc capture
+	cmd.Stdout, cmd.Stderr = &out, &errc
+
+	err := cmd.Run()
+	res := &Result{}
+	var timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+	switch {
+	case cmd.ProcessState == nil:
+		return nil, fmt.Errorf("sandbox: cannot start %s: %w", b.program(), err)
+	case timedOut:
+		res.TimedOut, res.Exit = true, ExitTimeout
+	default:
+		res.Exit = exitCode(cmd.ProcessState)
+	}
+	var truncOut, truncErr bool
+	res.Stdout, truncOut = out.bytes()
+	res.Stderr, truncErr = errc.bytes()
+	res.Truncated = truncOut || truncErr
+	return res, nil
+}
+
+func exitCode(ps *os.ProcessState) int {
+	if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return 128 + int(ws.Signal())
+	}
+	return ps.ExitCode()
+}

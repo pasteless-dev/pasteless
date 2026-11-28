@@ -1,0 +1,305 @@
+package sandbox
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// work makes a directory in the package directory, not in /tmp: in mode read,
+// /tmp is a new empty file system.
+func work(t *testing.T) string {
+	t.Helper()
+	d, err := os.MkdirTemp(".", "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs, _ := filepath.Abs(d)
+	t.Cleanup(func() { os.RemoveAll(abs) })
+	return abs
+}
+
+func needBwrap(t *testing.T) Bwrap {
+	t.Helper()
+	b := Bwrap{}
+	if err := b.Check(); err != nil {
+		t.Skipf("bwrap does not work here: %v", err)
+	}
+	return b
+}
+
+func run(t *testing.T, b Bwrap, s Spec) *Result {
+	t.Helper()
+	if s.Timeout == 0 {
+		s.Timeout = 20 * time.Second
+	}
+	r, err := b.Run(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestArgs(t *testing.T) {
+	d := work(t)
+	os.Mkdir(filepath.Join(d, "dir"), 0o700)
+	os.WriteFile(filepath.Join(d, "file"), []byte("x"), 0o600)
+	os.Symlink(filepath.Join(d, "dir"), filepath.Join(d, "link"))
+	hide := []string{filepath.Join(d, "dir"), filepath.Join(d, "file"), filepath.Join(d, "link"),
+		filepath.Join(d, "missing")}
+
+	a := Args(Spec{Command: "ls", Dir: "/work", Hide: hide})
+	line := strings.Join(a, " ")
+	for _, want := range []string{
+		"--die-with-parent", "--new-session", "--unshare-pid", "--ro-bind / /", "--tmpfs /tmp",
+		"--tmpfs " + filepath.Join(d, "dir"), "--ro-bind /dev/null " + filepath.Join(d, "file"),
+		"--chdir /work", "-- bash -c ls",
+	} {
+		if !strings.Contains(line, want) {
+			t.Errorf("missing %q in %s", want, line)
+		}
+	}
+	if strings.Contains(line, "missing") {
+		t.Error("a path that does not exist was listed")
+	}
+	if n := strings.Count(line, "--tmpfs "+filepath.Join(d, "dir")); n != 1 {
+		t.Errorf("the directory and its link must be hidden once, not %d times", n)
+	}
+	if strings.Contains(line, "--bind / /") {
+		t.Error("read mode must not bind the root as writable")
+	}
+
+	w := strings.Join(Args(Spec{Command: "ls", Writable: true}), " ")
+	if !strings.Contains(w, "--bind / /") || strings.Contains(w, "--ro-bind / /") || strings.Contains(w, "--tmpfs /tmp") {
+		t.Errorf("writable mode: %s", w)
+	}
+	// The command is one argument, and cannot add a bwrap option.
+	a = Args(Spec{Command: "--bind /etc /x; ls"})
+	if a[len(a)-1] != "--bind /etc /x; ls" || a[len(a)-4] != "--" {
+		t.Errorf("the command is not the last argument after --: %v", a)
+	}
+}
+
+func TestStreamsAndExit(t *testing.T) {
+	b := needBwrap(t)
+	r := run(t, b, Spec{Command: "echo out; echo err >&2; exit 3"})
+	if string(r.Stdout) != "out\n" || string(r.Stderr) != "err\n" || r.Exit != 3 || len(r.Flags()) != 0 {
+		t.Fatalf("%+v", r)
+	}
+	if r := run(t, b, Spec{Command: "nonexistent-program-xyz"}); r.Exit != 127 {
+		t.Errorf("command not found: exit %d", r.Exit)
+	}
+	if r := run(t, b, Spec{Command: "kill -9 $$"}); r.Exit != 137 {
+		t.Errorf("a signal: exit %d, want 137", r.Exit)
+	}
+}
+
+func TestReadModeCannotWrite(t *testing.T) {
+	b := needBwrap(t)
+	d := work(t)
+	r := run(t, b, Spec{Command: "touch f", Dir: d})
+	if r.Exit == 0 {
+		t.Error("a write worked in read mode")
+	}
+	if _, err := os.Stat(filepath.Join(d, "f")); err == nil {
+		t.Error("the file exists")
+	}
+	r = run(t, b, Spec{Command: "touch f", Dir: d, Writable: true})
+	if r.Exit != 0 {
+		t.Errorf("write mode: %s", r.Stderr)
+	}
+	if _, err := os.Stat(filepath.Join(d, "f")); err != nil {
+		t.Errorf("write mode left no file: %v", err)
+	}
+	// /tmp is writable in read mode, and is thrown away.
+	r = run(t, b, Spec{Command: "touch /tmp/pasteless-sandbox-test && echo ok"})
+	if string(r.Stdout) != "ok\n" {
+		t.Errorf("tmp: %s", r.Stderr)
+	}
+	if _, err := os.Stat("/tmp/pasteless-sandbox-test"); err == nil {
+		os.Remove("/tmp/pasteless-sandbox-test")
+		t.Error("a file in /tmp left the sandbox")
+	}
+}
+
+func TestHiddenPaths(t *testing.T) {
+	b := needBwrap(t)
+	d := work(t)
+	os.Mkdir(filepath.Join(d, "secrets"), 0o700)
+	os.WriteFile(filepath.Join(d, "secrets", "key"), []byte("TOPSECRET"), 0o600)
+	os.WriteFile(filepath.Join(d, "token"), []byte("TOPSECRET"), 0o600)
+	os.WriteFile(filepath.Join(d, "visible"), []byte("fine"), 0o600)
+	hide := []string{filepath.Join(d, "secrets"), filepath.Join(d, "token")}
+	for _, writable := range []bool{false, true} {
+		r := run(t, b, Spec{Dir: d, Hide: hide, Writable: writable,
+			Command: "cat secrets/key token visible; ls secrets | wc -l"})
+		out := string(r.Stdout) + string(r.Stderr)
+		if strings.Contains(out, "TOPSECRET") {
+			t.Errorf("writable=%v: a hidden file was read: %q", writable, out)
+		}
+		if !strings.Contains(out, "fine") {
+			t.Errorf("writable=%v: a visible file was hidden: %q", writable, out)
+		}
+	}
+	// The files are still there for the host.
+	if b, _ := os.ReadFile(filepath.Join(d, "token")); string(b) != "TOPSECRET" {
+		t.Error("the host file changed")
+	}
+}
+
+func TestStdinIsClosed(t *testing.T) {
+	b := needBwrap(t)
+	r := run(t, b, Spec{Command: "cat; echo done", Timeout: 5 * time.Second})
+	if string(r.Stdout) != "done\n" || r.TimedOut {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestEnvironmentAndDir(t *testing.T) {
+	b := needBwrap(t)
+	d := work(t)
+	r := run(t, b, Spec{Command: "pwd; echo $PASTELESS_TEST", Dir: d,
+		Env: []string{"PASTELESS_TEST=yes", "PATH=" + os.Getenv("PATH")}})
+	if string(r.Stdout) != d+"\nyes\n" {
+		t.Fatalf("%q %q", r.Stdout, r.Stderr)
+	}
+	// The command does not get the variables of the runner when Env is given.
+	t.Setenv("PASTELESS_LEAK", "x")
+	r = run(t, b, Spec{Command: "echo ${PASTELESS_LEAK:-none}", Env: []string{"PATH=" + os.Getenv("PATH")}})
+	if string(r.Stdout) != "none\n" {
+		t.Errorf("leak: %q", r.Stdout)
+	}
+}
+
+func TestTimeoutKillsTheSandbox(t *testing.T) {
+	b := needBwrap(t)
+	start := time.Now()
+	r := run(t, b, Spec{Command: "sleep 6001 & sleep 6002; wait", Timeout: 500 * time.Millisecond})
+	if !r.TimedOut || r.Exit != ExitTimeout || !slices.Equal(r.Flags(), []string{"timeout"}) {
+		t.Fatalf("%+v", r)
+	}
+	if d := time.Since(start); d > 1500*time.Millisecond {
+		t.Fatalf("took %v: the command was not killed at once", d)
+	}
+	noProcessLeft(t, "sleep 6001")
+}
+
+func TestTimeoutWithAChildThatKeepsThePipe(t *testing.T) {
+	b := needBwrap(t)
+	start := time.Now()
+	// The child ignores nothing, but holds stdout: the runner must not wait for it.
+	r := run(t, b, Spec{Command: "(sleep 6003) & echo before; sleep 6004", Timeout: 500 * time.Millisecond})
+	if !r.TimedOut || string(r.Stdout) != "before\n" {
+		t.Fatalf("%+v", r)
+	}
+	if d := time.Since(start); d > 1500*time.Millisecond {
+		t.Fatalf("took %v: the runner waited for the child", d)
+	}
+	noProcessLeft(t, "sleep 6003")
+}
+
+// noProcessLeft fails when a process with this command line runs. The tests
+// use numbers in the commands that no other program uses.
+func noProcessLeft(t *testing.T, cmdline string) {
+	t.Helper()
+	time.Sleep(200 * time.Millisecond)
+	out, _ := exec.Command("pgrep", "-f", "^"+cmdline).Output()
+	if len(strings.TrimSpace(string(out))) > 0 {
+		exec.Command("pkill", "-f", "^"+cmdline).Run()
+		t.Errorf("a process of the command still runs: %q", out)
+	}
+}
+
+func TestLargeOutputIsCutInTheMiddle(t *testing.T) {
+	b := needBwrap(t)
+	r := run(t, b, Spec{Command: "head -c 100000 /dev/zero | tr '\\0' a; printf 'END'; echo err >&2"})
+	if !r.Truncated || !slices.Equal(r.Flags(), []string{"truncated"}) {
+		t.Fatalf("flags %v", r.Flags())
+	}
+	out := string(r.Stdout)
+	marker := "[... 83" // 100003 - 16384 = 83619 bytes omitted
+	if !strings.Contains(out, marker) || !strings.HasSuffix(out, "END") || len(out) > HeadBytes+TailBytes+64 {
+		t.Fatalf("len %d, marker %v, end %q", len(out), strings.Contains(out, marker), out[len(out)-10:])
+	}
+	if string(r.Stderr) != "err\n" {
+		t.Errorf("stderr %q", r.Stderr)
+	}
+}
+
+func TestBwrapMissing(t *testing.T) {
+	_, err := Bwrap{Path: "/nonexistent/bwrap"}.Run(context.Background(), Spec{Command: "true"})
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if err := (Bwrap{Path: "/nonexistent/bwrap"}).Check(); err == nil {
+		t.Fatal("Check passed")
+	}
+	if _, err := (Bwrap{}).Run(context.Background(), Spec{}); err == nil {
+		t.Fatal("an empty command was accepted")
+	}
+}
+
+func TestCapture(t *testing.T) {
+	cases := []struct {
+		name  string
+		size  int
+		chunk int
+		trunc bool
+	}{
+		{"empty", 0, 1, false},
+		{"small", 100, 7, false},
+		{"exactly the limit", HeadBytes + TailBytes, 1000, false},
+		{"one byte more", HeadBytes + TailBytes + 1, 1000, true},
+		{"large, one write", 1 << 20, 1 << 20, true},
+		{"large, small writes", 200000, 13, true},
+	}
+	for _, c := range cases {
+		var cp capture
+		data := make([]byte, c.size)
+		for i := range data {
+			data[i] = byte('a' + i%26)
+		}
+		for off := 0; off < len(data); off += c.chunk {
+			end := min(off+c.chunk, len(data))
+			cp.Write(data[off:end])
+		}
+		out, trunc := cp.bytes()
+		if trunc != c.trunc {
+			t.Errorf("%s: truncated=%v", c.name, trunc)
+		}
+		if !c.trunc {
+			if string(out) != string(data) {
+				t.Errorf("%s: output changed", c.name)
+			}
+			continue
+		}
+		if !strings.HasPrefix(string(out), string(data[:HeadBytes])) || !strings.HasSuffix(string(out), string(data[len(data)-TailBytes:])) {
+			t.Errorf("%s: the head or the tail is wrong", c.name)
+		}
+		if len(cp.head) != HeadBytes || len(cp.tail) != TailBytes {
+			t.Errorf("%s: kept %d and %d bytes", c.name, len(cp.head), len(cp.tail))
+		}
+	}
+}
+
+func TestHiddenLists(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+	t.Setenv("SSH_AUTH_SOCK", "/run/user/1000/agent.sock")
+	p := StatePaths("/data/x")
+	for _, want := range []string{"/data/x", "/run/user/1000/pasteless"} {
+		if !slices.Contains(p, want) {
+			t.Errorf("StatePaths misses %s: %v", want, p)
+		}
+	}
+	s := DefaultSecrets("/home/u")
+	for _, want := range []string{"/home/u/.ssh", "/home/u/.aws", "/home/u/.kube", "/run/user/1000/agent.sock"} {
+		if !slices.Contains(s, want) {
+			t.Errorf("DefaultSecrets misses %s", want)
+		}
+	}
+}

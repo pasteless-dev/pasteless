@@ -437,3 +437,11 @@ Notes after acceptance (2026-11-28), from the code of the requester side:
 - `internal/couldyou` imports `store`, which imports `policy`. The ADR table
   names fewer packages. It still imports no code of the runner, the sandbox or
   the approver.
+- The sandbox (`internal/sandbox`) differs from the ADR text in two places.
+  The start check runs a command with the same arguments as a real command,
+  not only `bwrap --ro-bind / / true`, so that it finds a host where
+  `--unshare-pid` or `--proc` fail. A timeout kills the bwrap process, not a
+  process group: `--new-session` applies to the process inside bwrap, and
+  `--die-with-parent` with `--unshare-pid` ends everything in the sandbox.
+- A path to hide that is under `/tmp` works in mode `read`: bwrap makes the
+  parent directories in the new `/tmp`.
