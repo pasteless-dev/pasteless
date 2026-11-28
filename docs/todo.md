@@ -23,14 +23,13 @@ The column **When** has one of these values:
 
 The steps of the plan, from the first end-to-end path to the full product.
 Done: protocol, keyring, policy, relay, storage, invite, `couldyou`, the
-sandbox, and the first parts of the runner (state, request checks, intake).
+sandbox (with the exposures), and the logic of the runner (state, request
+checks, queues, reviews, decisions, the run, history records). What is left
+of the runner is the loop that connects it to the relay.
 
 | Item | Where | When |
 |---|---|---|
-| Runner: the queue of each user and the reviews | [design 6.2](design.md#62-order-one-queue-for-each-user), [ADR 0012](decisions/0012-couldyou-and-runner.md) | next |
-| Runner: decisions, the run in the sandbox, history records | [design 6.10](design.md#610-policy-and-decisions), ADR 0012 | next |
 | Runner: the loop to the relay, and `pasteless serve` | [design 2.1](design.md#21-the-components), ADR 0012 | next |
-| Sandbox: the field `expose`, and the sub-reaper that ends a command with no pid namespace | [ADR 0013](decisions/0013-exposures.md) | next |
 | Line-based approver: `pasteless` with no TUI | ADR 0012 | next |
 | Commands `pasteless invite` and `pasteless join` | [design 5.8](design.md#58-invite-and-join), [ADR 0011](decisions/0011-invite-and-join.md) | next |
 | Runner hardening: verb rules, secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, `after_record` rule, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
@@ -96,7 +95,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Records are written but not sent | ADR 0012 | v1 |
 | One organization for each runner: say it in the design | ADR 0012 | v1 |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
-| Sub-reaper or cgroup to end a command with no pid namespace | ADR 0013 | next |
+| Sub-reaper or cgroup to end a command with no pid namespace: today a process that was cut from its parent escapes the kill | [ADR 0013](decisions/0013-exposures.md) | next |
 | More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |
 
 ## Facts to check

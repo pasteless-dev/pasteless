@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/sandbox"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
@@ -28,9 +29,14 @@ type Core struct {
 	Now func() time.Time
 	// ReviewLife is how long a review lasts. 0: 60 minutes.
 	ReviewLife time.Duration
+	// Exec runs the approved commands.
+	Exec sandbox.Executor
+	// Run says how a command runs.
+	Run RunConfig
 
-	mu     sync.Mutex
-	queues map[protocol.Hash][]*Item // by the pin of the user, in arrival order
+	mu      sync.Mutex
+	running bool                      // a command runs: one at a time
+	queues  map[protocol.Hash][]*Item // by the pin of the user, in arrival order
 }
 
 // Answer is one frame for the asker of a request.

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/keyring"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
 
@@ -34,8 +33,9 @@ var builtinAlwaysAsk = []string{"sudo", "doas", "pkexec", "reboot", "poweroff", 
 type Item struct {
 	Entry   *Entry
 	V       *Verified
-	Review  *ReviewState // the current review, or nil while the item waits behind another
-	Decided map[protocol.Hash]Approval
+	Review  *ReviewState               // the current review, or nil while the item waits behind another
+	Decided map[protocol.Hash]Approval // by the pin of the user: a user counts once
+	Ready   bool                       // the approvals are complete
 	Running bool
 }
 
@@ -239,6 +239,3 @@ func (c *Core) makeReview(it *Item) (*ReviewState, error) {
 	}
 	return &ReviewState{Msg: rv, Hash: hash, Sealed: sealed, Expires: expires}, nil
 }
-
-// roleSet is a helper for the tests and the decisions.
-func memberRoles(m keyring.Member) []string { return slices.Clone(m.Roles) }
