@@ -32,7 +32,7 @@ programs.
 | Item | Where | When |
 |---|---|---|
 | Runner hardening: verb rules, secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
-| ADR for the verb rules, with the list of verbs and how `always_ask` matches | [ADR 0009](decisions/0009-policy-message.md), ADR 0013 | v1 |
+| Verb rules: accept ADR 0014, then build `internal/verbs` with its corpus and use it in the runner (the rejection, the facts, the eligibility) | [ADR 0014](decisions/0014-verb-rules.md), [ADR 0013](decisions/0013-exposures.md) | next |
 | Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
 | Flows for a device, a runner and a member (`pasteless join`) | [design 5.8](design.md#58-invite-and-join) | v1 |
@@ -83,7 +83,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | The relay tests wait with a fixed sleep (`settle`) for the relay to process frames: use a barrier, as a question that the relay answers | [ADR 0008](decisions/0008-relay-behavior.md) | later |
 | A wrong first copy of a chain can block the right one at the relay | [ADR 0008](decisions/0008-relay-behavior.md) (Consequences) | later |
 | Runners as readers of records; the limit of 256 connections | ADR 0008 | later |
-| Separation of duties; matching in `always_ask`; one policy for all environments; names of services | ADR 0009 | v1 |
+| Separation of duties; one policy for all environments; names of services (the matching of `always_ask` is in ADR 0014) | ADR 0009 | v1 |
 | A passphrase for the device key; the OS keyring and hardware keys | [ADR 0010](decisions/0010-key-and-state-storage.md) | later |
 | Other systems than Linux; file locks on network file systems | ADR 0010 | later |
 | Confirmation before the UI signs a join; invites on disk; names; a shorter secret; the invite of a member | ADR 0011 | v1 |
@@ -98,6 +98,9 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Plain text approval UI: show the result of a request (`done`, the exit code) and reconnect to the relay when it drops | ADR 0012 | later |
 | A review that nobody decides stays until a decision arrives: no timer makes a new one after 60 minutes | [ADR 0004](decisions/0004-review-expiry.md), [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | One organization for each runner: say it in the design | ADR 0012 | v1 |
+| Verb rules, open questions: the dependency `mvdan.cc/sh/v3`, removing `BASH_ENV` and `ENV`, the version of the rules in the review, the list of irreversible deletes, `xargs` and `find -exec` with `{}` | ADR 0014 | v1 |
+| Verb rules: stricter rules that the owner of a host adds, and a way to grow the table from the unclassified commands of the history | ADR 0014 | later |
+| Facts to check: the maintenance of `mvdan.cc/sh/v3` (maintainers, age) | ADR 0014 | check |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | Sub-reaper or cgroup to end a command with no pid namespace: today a process that was cut from its parent escapes the kill | [ADR 0013](decisions/0013-exposures.md) | next |
 | More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |

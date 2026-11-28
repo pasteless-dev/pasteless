@@ -18,3 +18,4 @@ The rows with status `proposed` are the open questions.
 | [0011](0011-invite-and-join.md) | The invite string and the `join` message | accepted |
 | [0012](0012-couldyou-and-runner.md) | `couldyou`, the runner and the plain text approval UI | accepted |
 | [0013](0013-exposures.md) | Exposures: what a command may see of the host | accepted |
+| [0014](0014-verb-rules.md) | Verb rules | proposed |
