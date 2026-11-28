@@ -374,9 +374,12 @@ func (d *Decision) Validate() error {
 
 // ---- Status ----
 
-// Status values (design 4.8). `pending` is not here: it is made by the
-// client when it stops waiting, and nobody signs it.
+// Status values (design 4.8, ADR 0012). `pending` is not here: it is made by
+// the client when it stops waiting, and nobody signs it. `queued` is an
+// interim answer that carries the ID. A runner never stores it, `wait` never
+// returns it, and a record never has it.
 const (
+	StatusQueued   = "queued"
 	StatusDone     = "done"
 	StatusWithheld = "withheld"
 	StatusDeclined = "declined"
@@ -393,7 +396,8 @@ type Status struct {
 	Exit    *int       `json:"exit"`   // null when nothing ran
 	Reason  string     `json:"reason"` // "" when there is none
 	Flags   []string   `json:"flags"`
-	Output  *BlobRef   `json:"output"` // null when there is no output
+	Stdout  *BlobRef   `json:"stdout"` // null when the stream is empty or not sent
+	Stderr  *BlobRef   `json:"stderr"`
 	Org     KeyringRef `json:"org"`
 }
 
@@ -409,7 +413,7 @@ func (s *Status) Validate() error {
 	if _, err := s.To.PublicKey(); err != nil {
 		return fmt.Errorf("status: to: %w", err)
 	}
-	if !oneOf(s.Status, StatusDone, StatusWithheld, StatusDeclined, StatusRejected, StatusIgnored) {
+	if !oneOf(s.Status, StatusQueued, StatusDone, StatusWithheld, StatusDeclined, StatusRejected, StatusIgnored) {
 		return fmt.Errorf("status: bad status %q", s.Status)
 	}
 	ran := s.Status == StatusDone || s.Status == StatusWithheld
@@ -422,8 +426,16 @@ func (s *Status) Validate() error {
 	if err := checkNames("status: flag", s.Flags, MaxName); err != nil {
 		return err
 	}
-	if o := s.Output; o != nil && (!o.Blob.valid() || o.Bytes < 0) {
-		return errors.New("status: bad output")
+	for _, o := range []*BlobRef{s.Stdout, s.Stderr} {
+		if o != nil && (!o.Blob.valid() || o.Bytes < 0) {
+			return errors.New("status: bad output")
+		}
+	}
+	if (s.Stdout != nil || s.Stderr != nil) && s.Status != StatusDone {
+		return errors.New("status: only a done request has output")
+	}
+	if s.Status == StatusQueued && (s.Reason != "" || len(s.Flags) > 0) {
+		return errors.New("status: queued has no reason and no flags")
 	}
 	return s.Org.validate("status: org")
 }

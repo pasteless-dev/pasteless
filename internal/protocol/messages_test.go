@@ -42,7 +42,7 @@ func TestRoundTrips(t *testing.T) {
 		&Decision{Approve: &approve, User: ref(), Org: ref(),
 			At: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)},
 		&Status{ID: "prod:42", Request: h("5"), To: kid("req"), Status: StatusDone, Exit: &exit,
-			Flags: []string{"redacted"}, Output: &BlobRef{Blob: h("d"), Bytes: 12}, Org: ref()},
+			Flags: []string{"redacted"}, Stdout: &BlobRef{Blob: h("d"), Bytes: 12}, Org: ref()},
 		&Record{Env: "prod", Seq: 1042, ID: "prod:42", Request: h("5"), Review: &approve,
 			Command: "ls", Mode: ModeRead, Secrets: []string{}, Requester: kid("req"), User: h("a"),
 			DecidedBy: []KeyID{kid("dev")}, Verdict: "accept strong", Status: StatusDone, Exit: &exit,
@@ -292,4 +292,46 @@ func FuzzUnmarshalRequest(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestStatusQueuedAndOutput(t *testing.T) {
+	exit := 0
+	blob := &BlobRef{Blob: h("d"), Bytes: 3}
+	base := func() *Status {
+		return &Status{ID: "prod:1", Request: h("5"), To: kid("req"), Status: StatusQueued,
+			Flags: []string{}, Org: ref()}
+	}
+	if err := base().Validate(); err != nil {
+		t.Fatalf("queued: %v", err)
+	}
+	bad := map[string]func(*Status){
+		"queued with exit":   func(s *Status) { s.Exit = &exit },
+		"queued with reason": func(s *Status) { s.Reason = "x" },
+		"queued with flag":   func(s *Status) { s.Flags = []string{"truncated"} },
+		"queued with stdout": func(s *Status) { s.Stdout = blob },
+		"withheld stdout": func(s *Status) {
+			s.Status, s.Exit, s.Stdout = StatusWithheld, &exit, blob
+		},
+		"rejected stderr": func(s *Status) { s.Status, s.Stderr = StatusRejected, blob },
+		"bad stderr":      func(s *Status) { s.Status, s.Exit, s.Stderr = StatusDone, &exit, &BlobRef{Bytes: -1} },
+	}
+	for name, mutate := range bad {
+		s := base()
+		mutate(s)
+		if err := s.Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	done := base()
+	done.Status, done.Exit, done.Stdout, done.Stderr = StatusDone, &exit, blob, blob
+	if err := done.Validate(); err != nil {
+		t.Errorf("done with both streams: %v", err)
+	}
+	// A record never has the interim status.
+	r := &Record{Env: "prod", Seq: 1, ID: "prod:1", Request: h("5"), Command: "ls", Mode: ModeRead,
+		Secrets: []string{}, Requester: kid("req"), User: h("a"), DecidedBy: []KeyID{},
+		Verdict: "none", Status: StatusQueued, Org: ref()}
+	if err := r.Validate(); err == nil {
+		t.Error("record accepted the status queued")
+	}
 }

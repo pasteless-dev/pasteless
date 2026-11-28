@@ -225,3 +225,21 @@ func allFramesForFuzz() []*Frame {
 		{Error: &ErrorFrame{Code: ErrPending}},
 	}
 }
+
+func TestErrorCodesOfADR0012(t *testing.T) {
+	for _, code := range []string{ErrBadRequest, ErrBadSignature, ErrUnknownKey,
+		ErrExpiredKey, ErrNotMember, ErrUnknownID} {
+		line := []byte(`{"error":{"code":"` + code + `","text":"x"}}`)
+		f, err := ParseFrame(line)
+		if err != nil {
+			t.Errorf("%s: %v", code, err)
+			continue
+		}
+		if !f.MaySend(RoleRunner) {
+			t.Errorf("%s: a runner must be able to send it", code)
+		}
+	}
+	if _, err := ParseFrame([]byte(`{"error":{"code":"nope","text":"x"}}`)); err == nil {
+		t.Error("unknown code accepted")
+	}
+}
