@@ -182,7 +182,13 @@ func (s *session) request(f *protocol.Frame) {
 		return
 	}
 	for _, a := range in.Answers {
+		if a.Error != nil {
+			s.l.logf("runner: refused a request: %s: %s", a.Error.Code, a.Error.Text)
+		}
 		s.reply(f, *a.Frame())
+	}
+	if in.Entry != nil && in.Fresh {
+		s.l.logf("runner: request %s", in.Entry.ID)
 	}
 	if in.Entry != nil && s.l.Core.State.Final(in.Entry) == nil {
 		s.addWaiter(in.Entry.ID, &waiter{ref: f.Ref, conn: f.Conn})

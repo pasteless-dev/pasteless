@@ -80,6 +80,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | `set roles` with an empty list; remove an expired requester; rotation as a change kind | [ADR 0006](decisions/0006-keyring-format.md) | later |
 | Is `watch` necessary; can a requester upload its keyring; check that only the relay sets `conn` | [ADR 0007](decisions/0007-wire-frames.md) | v1 |
 | `watch` gives the reviews once: new reviews reach devices through the routing of the relay, not through `watch` | [ADR 0007](decisions/0007-wire-frames.md) | v1 |
+| The relay tests wait with a fixed sleep (`settle`) for the relay to process frames: use a barrier, as a question that the relay answers | [ADR 0008](decisions/0008-relay-behavior.md) | later |
 | A wrong first copy of a chain can block the right one at the relay | [ADR 0008](decisions/0008-relay-behavior.md) (Consequences) | later |
 | Runners as readers of records; the limit of 256 connections | ADR 0008 | later |
 | Separation of duties; matching in `always_ask`; one policy for all environments; names of services | ADR 0009 | v1 |

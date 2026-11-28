@@ -165,6 +165,24 @@ func (l *lab) asyncCouldyou(args ...string) chan result {
 	return ch
 }
 
+// waitReview waits until the UI shows text, or couldyou ends. If couldyou ends
+// first, the test fails with what couldyou said: it was refused.
+func waitReview(t *testing.T, l *lab, res chan result, text string) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(l.out.String(), text) {
+			return
+		}
+		select {
+		case r := <-res:
+			t.Fatalf("couldyou ended before the UI showed %q: %+v\nterminal:\n%s", text, r, l.out.String())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	t.Fatalf("timeout: the UI did not show %q\nterminal:\n%s", text, l.out.String())
+}
+
 func get(t *testing.T, ch chan result) result {
 	t.Helper()
 	select {
@@ -189,7 +207,7 @@ func TestFirstStartStartsARunnerAndApproves(t *testing.T) {
 	l.join()
 
 	res := l.asyncCouldyou("echo", "hello")
-	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "[a] approve") })
+	waitReview(t, l, res, "[a] approve")
 	review := l.out.String()
 	for _, want := range []string{"ON DEV — READ", "echo hello", "request dev:1", "From: test sandbox, a requester of"} {
 		if !strings.Contains(review, want) {
@@ -211,7 +229,7 @@ func TestDeclineAndSkip(t *testing.T) {
 	l.join()
 
 	res := l.asyncCouldyou("echo", "no")
-	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "echo no") })
+	waitReview(t, l, res, "echo no")
 	l.type_("d")
 	r := get(t, res)
 	if !strings.HasPrefix(r.errs, "couldyou: declined dev:1") || r.code != couldyou.NoResult {
@@ -220,7 +238,7 @@ func TestDeclineAndSkip(t *testing.T) {
 
 	// Skip: the request waits at the runner. r brings the review back.
 	res = l.asyncCouldyou("echo", "later")
-	waitFor(t, "the second review", func() bool { return strings.Contains(l.out.String(), "echo later") })
+	waitReview(t, l, res, "echo later")
 	l.type_("s")
 	waitFor(t, "the skip", func() bool { return strings.Contains(l.out.String(), "Skipped dev:2") })
 	select {
@@ -243,7 +261,7 @@ func TestWrongAnswerAsksAgain(t *testing.T) {
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
 	l.join()
 	res := l.asyncCouldyou("echo", "x")
-	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "[a] approve") })
+	waitReview(t, l, res, "[a] approve")
 	l.type_("maybe")
 	waitFor(t, "the question again", func() bool { return strings.Contains(l.out.String(), "Type a, d or s") })
 	select {
@@ -394,7 +412,7 @@ func TestInviteCommand(t *testing.T) {
 	}
 	// The requester works: a command goes through with an approval.
 	res := l.asyncCouldyou("echo", "joined")
-	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "From: test sandbox") })
+	waitReview(t, l, res, "From: test sandbox")
 	l.type_("a")
 	if r := get(t, res); r.out != "joined\n" || r.code != 0 {
 		t.Fatalf("%+v", r)

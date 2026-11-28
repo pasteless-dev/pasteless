@@ -166,7 +166,10 @@ func signedDecision(t *testing.T) protocol.Envelope {
 }
 
 // settle gives the relay time to read the hello frames.
-func settle() { time.Sleep(50 * time.Millisecond) }
+// settle waits for the relay to process what clients sent. The relay has no
+// answer to most frames, so the tests wait. A slow machine needs more time than
+// a fast one: the value was 50 ms, and one test failed on a CI runner.
+func settle() { time.Sleep(200 * time.Millisecond) }
 
 func TestSocketsAndPermissions(t *testing.T) {
 	_, p := start(t)
@@ -551,20 +554,31 @@ func TestKeyringAnswerIsSplitInFrames(t *testing.T) {
 	for i := 0; i < len(chain); i += 5 { // upload in pieces of 5
 		dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: i + 1, Versions: chain[i : i+5]}})
 	}
-	settle()
-	req.send(&protocol.Frame{Keyring: &protocol.KeyringQuestion{Pin: pin, After: 0}, Ref: u(1)})
-	total, frames, next := 0, 0, 1
-	for {
-		f := req.recv()
-		if f.Keyrings == nil || f.Keyrings.From != next {
-			t.Fatalf("%+v", f)
+	// The relay has no answer to an upload: ask until it has all the versions.
+	var total, frames int
+	for attempt := uint64(1); ; attempt++ {
+		req.send(&protocol.Frame{Keyring: &protocol.KeyringQuestion{Pin: pin, After: 0}, Ref: u(attempt)})
+		total, frames = 0, 0
+		next := 1
+		for {
+			f := req.recv()
+			if f.Error != nil && f.Error.Code == protocol.ErrUnknownKeyring {
+				break // the relay has not got the first piece yet
+			}
+			if f.Keyrings == nil || f.Keyrings.From != next {
+				t.Fatalf("%+v", f)
+			}
+			frames++
+			total += len(f.Keyrings.Versions)
+			next += len(f.Keyrings.Versions)
+			if !f.Keyrings.More {
+				break
+			}
 		}
-		frames++
-		total += len(f.Keyrings.Versions)
-		next += len(f.Keyrings.Versions)
-		if !f.Keyrings.More {
+		if total == 30 || attempt >= 100 {
 			break
 		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	if total != 30 || frames < 2 {
 		t.Fatalf("total %d in %d frames", total, frames)

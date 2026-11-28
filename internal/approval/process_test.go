@@ -34,7 +34,7 @@ func TestChildProcess(t *testing.T) {
 	l.join()
 
 	res := l.asyncCouldyou("sh", "-c", "'echo [$PASTELESS_SECRET_FOR_THE_TEST]'")
-	waitFor(t, "the review", func() bool { return strings.Contains(l.out.String(), "[a] approve") })
+	waitReview(t, l, res, "[a] approve")
 	l.type_("a")
 	if r := get(t, res); r.out != "[]\n" || r.code != 0 {
 		t.Fatalf("the command got a variable of Pasteless: %+v", r)
