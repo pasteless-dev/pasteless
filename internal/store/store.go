@@ -511,3 +511,15 @@ func (r *RunnerDir) Key() (k *KeyPair, created bool, err error) {
 // Lock takes the lock of the runner. It returns a *LockedError when another
 // runner with this name runs (design 2.1).
 func (r *RunnerDir) Lock() (*Lock, error) { return TryLock(filepath.Join(r.Path, "lock")) }
+
+// ---- helpers for the packages that keep state in a runner directory ----
+
+// MkdirPrivate makes a directory with the mode 0700, and checks it.
+func MkdirPrivate(path string) error { return mkdir(path) }
+
+// WriteAtomic writes a file with the mode 0600. A reader sees the old file or
+// the new file, never half of a file (ADR 0010).
+func WriteAtomic(path string, data []byte) error { return replaceFile(path, data, 0o600) }
+
+// ReadSmall reads a file of at most max bytes.
+func ReadSmall(path string, max int64) ([]byte, error) { return readFile(path, max) }
