@@ -65,8 +65,15 @@ writes lines that start with "couldyou: ":
   withheld ID    The command ran. The output is not shown.
   ignored ID     The runner stopped. Nothing ran. You can send it again.
 
-Secrets. All credentials are hidden from every command. A command that needs
-a credential file fails until you name the file with --secret.
+Secrets. Files that hold credentials are hidden from every command: ~/.ssh,
+~/.aws, ~/.kube, ~/.netrc, ~/.docker/config.json, shell histories, and the
+files .env, .env.*, .envrc, *.tfvars and terraform.tfstate* in the working
+directory. The owner of the machine can add more. A hidden file shows a short
+notice instead of its content. A command that needs a credential file fails
+until you name the file with --secret.
+
+The command sees only its own processes (ps does not show the host), a
+read-only /sys, and a minimal /dev with no disks or graphics cards.
 
 -t SECONDS is the time to wait for an answer (default 90, at most 3600).
 `

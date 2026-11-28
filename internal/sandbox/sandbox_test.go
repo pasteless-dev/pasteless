@@ -74,6 +74,15 @@ func TestArgs(t *testing.T) {
 		t.Error("read mode must not bind the root as writable")
 	}
 
+	// With a notice file, hidden files and directories show it.
+	n := strings.Join(Args(Spec{Command: "ls", Hide: hide, Notice: "/notice"}), " ")
+	for _, want := range []string{"--ro-bind /notice " + filepath.Join(d, "file"),
+		"--tmpfs " + filepath.Join(d, "dir") + " --ro-bind /notice " + filepath.Join(d, "dir", NoticeName)} {
+		if !strings.Contains(n, want) {
+			t.Errorf("missing %q in %s", want, n)
+		}
+	}
+
 	w := strings.Join(Args(Spec{Command: "ls", Writable: true}), " ")
 	if !strings.Contains(w, "--bind / /") || strings.Contains(w, "--ro-bind / /") || strings.Contains(w, "--tmpfs /tmp") {
 		t.Errorf("writable mode: %s", w)
@@ -137,13 +146,19 @@ func TestHiddenPaths(t *testing.T) {
 	hide := []string{filepath.Join(d, "secrets"), filepath.Join(d, "token")}
 	for _, writable := range []bool{false, true} {
 		r := run(t, b, Spec{Dir: d, Hide: hide, Writable: writable,
-			Command: "cat secrets/key token visible; ls secrets | wc -l"})
+			Command: "cat secrets/key token visible; ls secrets; cat secrets/" + NoticeName})
 		out := string(r.Stdout) + string(r.Stderr)
 		if strings.Contains(out, "TOPSECRET") {
 			t.Errorf("writable=%v: a hidden file was read: %q", writable, out)
 		}
 		if !strings.Contains(out, "fine") {
 			t.Errorf("writable=%v: a visible file was hidden: %q", writable, out)
+		}
+		// The agent learns what happened: the notice shows in place of the file,
+		// and the hidden directory has the notice only.
+		if strings.Count(out, "hidden by Pasteless") != 2 || !strings.Contains(out, "--secret") ||
+			strings.Contains(out, "key\n") {
+			t.Errorf("writable=%v: the notice is wrong: %q", writable, out)
 		}
 	}
 	// The files are still there for the host.
@@ -297,9 +312,36 @@ func TestHiddenLists(t *testing.T) {
 		}
 	}
 	s := DefaultSecrets("/home/u")
-	for _, want := range []string{"/home/u/.ssh", "/home/u/.aws", "/home/u/.kube", "/run/user/1000/agent.sock"} {
+	for _, want := range []string{"/home/u/.ssh", "/home/u/.aws", "/home/u/.kube", "/home/u/.netrc",
+		"/home/u/.config/gh", "/home/u/.docker/config.json", "/home/u/.zsh_history", "/run/user/1000/agent.sock"} {
 		if !slices.Contains(s, want) {
 			t.Errorf("DefaultSecrets misses %s", want)
+		}
+	}
+}
+
+func TestNoticeFileIsRemoved(t *testing.T) {
+	b := needBwrap(t)
+	d := work(t)
+	os.WriteFile(filepath.Join(d, "token"), []byte("x"), 0o600)
+	before, _ := filepath.Glob(filepath.Join(os.TempDir(), "pasteless-notice-*"))
+	run(t, b, Spec{Dir: d, Hide: []string{filepath.Join(d, "token")}, Command: "true"})
+	after, _ := filepath.Glob(filepath.Join(os.TempDir(), "pasteless-notice-*"))
+	if len(after) > len(before) {
+		t.Errorf("a notice file stays: %v", after)
+	}
+}
+
+func TestProjectSecrets(t *testing.T) {
+	for name, want := range map[string]bool{
+		".env": true, ".envrc": true, ".env.local": true, ".env.production": true,
+		".env.example": false, ".env.sample": false, ".env.template": false, ".env.dist": false,
+		".env.": false, "env": false, ".environment": false, "dev.env": false,
+		"prod.tfvars": true, "x.auto.tfvars.json": true, "terraform.tfstate": true,
+		"terraform.tfstate.backup": true, "terraform.tf": false, "main.tf": false,
+	} {
+		if got := IsProjectSecret(name); got != want {
+			t.Errorf("IsProjectSecret(%q) = %v, want %v", name, got, want)
 		}
 	}
 }

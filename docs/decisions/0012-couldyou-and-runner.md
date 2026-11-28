@@ -445,3 +445,9 @@ Notes after acceptance (2026-11-28), from the code of the requester side:
   `--die-with-parent` with `--unshare-pid` ends everything in the sandbox.
 - A path to hide that is under `/tmp` works in mode `read`: bwrap makes the
   parent directories in the new `/tmp`.
+- A hidden file or socket shows a notice (`NoticeText` in `internal/sandbox`)
+  in place of `/dev/null`, and a hidden directory is an empty file system
+  that holds the file `PASTELESS-HIDDEN.txt`. The default list is longer
+  (design 6.4). The runner finds the files of a project (`.env` and others)
+  with a scan of the working directory, which the runner step writes.
+  `IsProjectSecret` in `internal/sandbox` decides which names count.

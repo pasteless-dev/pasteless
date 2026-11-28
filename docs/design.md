@@ -1271,6 +1271,21 @@ working directory, with the process environment that the runner got
 from its launcher (section 2.1). Only the command line comes from the
 agent: no variable, no file, no directory.
 
+**What a command sees of the host.** The sandbox has its own process
+list, and a minimal `/dev`:
+
+- `/proc` shows only the processes of the sandbox. `ps` and `top` do not
+  show the other processes of the host, and `kill` cannot reach them.
+  This is a protection: a command cannot read the memory or the
+  environment of the approval UI or of the runner. The files of
+  `/proc` that are not about a process work (`/proc/cpuinfo`,
+  `/proc/meminfo`, `/proc/loadavg`, `/proc/uptime`).
+- `/sys` is the `/sys` of the host. A command can read it, for example the
+  state of the battery or of the network cards. It cannot write to it.
+- `/dev` has only `null`, `zero`, `random`, `urandom`, `tty`, `pts`, `shm`
+  and `fd`. A command cannot open disks, graphics cards or other devices,
+  so `smartctl` or `nvidia-smi` fail.
+
 Each request declares a mode. The declaration is in the signed
 request. The agent sets it, so Pasteless never trusts it to allow
 more: a declaration can only make the outcome stricter.
@@ -1313,10 +1328,39 @@ read-only kube context or a read-only database role for `read`.
 
 ### 6.4 Secrets
 
-The runner has a list of secret files. The default list: `~/.ssh`,
-`~/.gnupg`, `~/.aws`, `~/.kube`, `~/.netrc`, `~/.git-credentials`,
-`~/.npmrc`, password stores, browser profiles.
-The owner of the host can add files, for example `.env`.
+The runner has a list of secret files. It lists files that almost always
+hold secrets, because each hidden file can make a command fail and cost
+the user an approval. The default list (`~` is the home directory of the
+runner):
+
+- **Keys and tokens:** `~/.ssh`, `~/.gnupg`, `~/.netrc`,
+  `~/.git-credentials`, `~/.config/git/credentials`, `~/.vault-token`,
+  `~/.config/sops/age`.
+- **Clouds and CI:** `~/.aws`, `~/.kube`, `~/.config/gcloud`, `~/.azure`,
+  `~/.oci`, `~/.config/doctl`, `~/.config/gh`, `~/.config/glab-cli`,
+  `~/.docker/config.json`, `~/.terraform.d/credentials.tfrc.json`.
+- **Package registries, databases and storage:** `~/.npmrc`, `~/.yarnrc`,
+  `~/.pypirc`, `~/.cargo/credentials.toml`, `~/.gem/credentials`,
+  `~/.m2/settings.xml`, `~/.pgpass`, `~/.my.cnf`, `~/.mylogin.cnf`,
+  `~/.s3cfg`, `~/.boto`, `~/.config/rclone`.
+- **Password stores, key stores and browser profiles:** `~/.password-store`,
+  `~/.config/op`, `~/.local/share/keyrings`, `~/.local/share/kwalletd`,
+  `~/.mozilla`, `~/.config/google-chrome`, `~/.config/chromium`,
+  `~/.config/BraveSoftware`.
+- **Histories,** because people paste secrets into commands:
+  `~/.bash_history`, `~/.zsh_history`, `~/.local/share/fish/fish_history`,
+  `~/.psql_history`, `~/.mysql_history`.
+- **In the working directory and the directories below it:** `.env`,
+  `.env.*`, `.envrc`, `*.tfvars`, `*.tfvars.json` and `terraform.tfstate*`.
+  The names `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and
+  `.env.defaults` are not on the list, because they are meant to be read.
+  The runner looks for these files at each run, to a depth of 6
+  directories and at most 20,000 entries. It skips `.git` and
+  `node_modules`. If a limit stops the scan, the review shows a fact.
+  These numbers are a first choice.
+
+The owner of the host can add files. A hidden file shows a short notice
+instead of its content (see below).
 
 In every mode:
 
@@ -1326,6 +1370,12 @@ In every mode:
 2. bwrap shows these files, and hides all other files of the list.
    It also hides the sockets of the SSH agent and of the GPG agent,
    unless the request declares them (`--secret ssh-agent`).
+   A hidden file does not look empty. It holds a notice: "This file is
+   hidden by Pasteless. The user can show it to one command: run
+   couldyou again, and name the file with --secret FILE." A hidden
+   directory is empty, with the notice in the file
+   `PASTELESS-HIDDEN.txt`. Thus an agent that reads a hidden file learns
+   at once what to do.
 3. The review shows: "exposes `.env`".
 4. After the run, the runner looks in the output for the exact values
    of the exposed files. It also looks for these values in base64 and

@@ -27,7 +27,19 @@ type Spec struct {
 	Env      []string      // the process environment. nil: the environment of this process
 	Hide     []string      // paths that the command must not see
 	Timeout  time.Duration // 0: no limit
+	// Notice is the path of a file that shows in place of each hidden file. Run
+	// makes it. "": /dev/null, so a hidden file looks empty.
+	Notice string
 }
+
+// NoticeText is what a command reads in place of a hidden file, and in the
+// file NoticeName of a hidden directory (ADR 0012). It tells the agent what
+// happened and what to do.
+const NoticeText = "This file is hidden by Pasteless.\n" +
+	"The user can show it to one command: run couldyou again, and name the file with --secret FILE.\n"
+
+// NoticeName is the name of the notice file in a hidden directory.
+const NoticeName = "PASTELESS-HIDDEN.txt"
 
 // Result is what a command did. Exit is 124 after a timeout, and 128 plus the
 // signal number when a signal ended the command.
@@ -98,8 +110,9 @@ func firstLine(b []byte) string {
 }
 
 // hidePath says how to hide a path, or "" when there is nothing to hide.
-// A directory gets a new empty file system. A file or a socket gets
-// /dev/null. A link is followed: the target is what holds the secret.
+// A directory gets a new empty file system with the notice in it. A file or a
+// socket gets the notice. A link is followed: the target is what holds the
+// secret.
 func hidePath(p string) (kind, real string) {
 	real, err := filepath.EvalSymlinks(p)
 	if err != nil {
@@ -125,6 +138,10 @@ func Args(s Spec) []string {
 		a = append(a, "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--tmpfs", "/var/tmp")
 	}
 	a = append(a, "--proc", "/proc", "--dev", "/dev")
+	notice := s.Notice
+	if notice == "" {
+		notice = "/dev/null"
+	}
 	var done []string
 	for _, p := range s.Hide {
 		kind, real := hidePath(p)
@@ -134,8 +151,11 @@ func Args(s Spec) []string {
 		done = append(done, real)
 		if kind == "dir" {
 			a = append(a, "--tmpfs", real)
+			if s.Notice != "" {
+				a = append(a, "--ro-bind", notice, filepath.Join(real, NoticeName))
+			}
 		} else {
-			a = append(a, "--ro-bind", "/dev/null", real)
+			a = append(a, "--ro-bind", notice, real)
 		}
 	}
 	if s.Dir != "" {
@@ -155,6 +175,14 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, s.Timeout)
 		defer cancel()
+	}
+	if len(s.Hide) > 0 {
+		n, err := writeNotice()
+		if err != nil {
+			return nil, err
+		}
+		defer os.Remove(n)
+		s.Notice = n
 	}
 	cmd := exec.CommandContext(ctx, b.program(), Args(s)...)
 	cmd.Env = s.Env
@@ -186,6 +214,23 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 	res.Stderr, truncErr = errc.bytes()
 	res.Truncated = truncOut || truncErr
 	return res, nil
+}
+
+// writeNotice makes the file that shows in place of the hidden files.
+func writeNotice() (string, error) {
+	f, err := os.CreateTemp("", "pasteless-notice-")
+	if err != nil {
+		return "", fmt.Errorf("sandbox: %w", err)
+	}
+	_, err = f.WriteString(NoticeText)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", fmt.Errorf("sandbox: %w", err)
+	}
+	return f.Name(), nil
 }
 
 func exitCode(ps *os.ProcessState) int {
