@@ -1,5 +1,5 @@
 # 0014. Verb rules
-Status: proposed
+Status: accepted
 Date: 2026-11-29
 
 ## Context
@@ -288,5 +288,5 @@ says that the commands get the environment of the launcher.
 - **Shells other than Bash.** The runner uses `bash -c`. A host where `bash` is
   not Bash (for example a link to another shell) is out of scope.
 
-Docs updated: none yet. `docs/design.md` sections 6.3, 6.6 and 6.8 and
-`docs/decisions/0009-policy-message.md` change when this ADR is accepted.
+Docs updated: `docs/design.md` sections 6.3, 6.6 and 6.8, and a note in
+`docs/decisions/0009-policy-message.md` (the matching of `always_ask`).

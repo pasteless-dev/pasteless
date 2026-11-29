@@ -150,3 +150,6 @@ Docs updated: `docs/design.md` section 6.10 points to this ADR.
 
 Note (2026-11-28): ADR 0013 adds the field `expose` to each rule of `request`:
 the kinds of exposure (`processes`, `devices`) that the roles may ask for.
+
+Note (2026-11-29): ADR 0014 defines how an `always_ask` entry matches a
+command: the words of the entry against the normalized commands, at any depth.

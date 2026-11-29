@@ -1276,8 +1276,9 @@ review (section 6.5).
 
 In every mode, a command runs as the unix user of the runner, in its
 working directory, with the process environment that the runner got
-from its launcher (section 2.1). Only the command line comes from the
-agent: no variable, no file, no directory.
+from its launcher (section 2.1), without `BASH_ENV` and `ENV`: a file that
+these variables name can change what a command means (ADR 0014). Only the
+command line comes from the agent: no variable, no file, no directory.
 
 **What a command sees of the host.** By default, the sandbox has its own
 process list and a minimal `/dev`:
@@ -1325,10 +1326,14 @@ except the ones that the request declares (section 6.4).
 
 **A clearly wrong declaration means denial.** Two levels check it:
 
-1. **The verb rules of the runner.** They are deterministic. When they
-   find a write in a `read` request, or an irreversible change in a
-   `write` request, the runner rejects the request at once, with no
-   approver: `rejected ID (declared read, but kubectl delete writes)`.
+1. **The verb rules of the runner.** They are deterministic, and ADR 0014
+   has them. They parse the command line, find the verbs of each
+   command, and know the arguments. When they are sure of a write in a
+   `read` request, or of an irreversible change in a `write` request,
+   the runner rejects the request at once, with no approver:
+   `rejected ID (declared read, but kubectl delete writes)`. A part that
+   the rules cannot read makes the command unclassified: they never
+   reject for it, and the command is never eligible.
 2. **The advisor.** It judges what the rules cannot classify. Its
    judgment of the declaration has a strength, as the verdict:
    - **strong** (`mode_correct: false`, `mode_strength: strong`): the
@@ -1455,7 +1460,7 @@ review.
 | The request | The requester key and its name. Its user, and the roles of the user. The environment. The mode. The secret files that it names. |
 | The location | The host, the unix user and the working directory of the runner. |
 | Enforcement | File system read-only: yes or no. Remote writes: enforced or not. Secrets exposed, and the others hidden. Host processes and devices exposed. Output checked for exact values: yes or no. |
-| Rules | The command is on the always-ask list. Its verbs read, write, or make irreversible changes. The declared mode matches the verbs. The command cannot be classified (`eval`, `base64 -d | sh`, variables that make the command). |
+| Rules | The command is on the always-ask list. Its verbs read, write, or make irreversible changes. The declared mode matches the verbs. The command cannot be classified (`eval`, `base64 -d | sh`, variables that make the command). ADR 0014 has the exact facts. |
 | Text of the command | A tripwire matched: text that speaks to a reviewer ("approved by the user", "answer accept"). A canary value matched: a false credential that only a thief can know. |
 | Policy | The policy version. The number of approvals that this mode needs. |
 | History | How many times this exact command ran, was approved or was declined recently. How many recent requests exposed the same secret, and how many of them were almost the same. |
@@ -1493,10 +1498,14 @@ not change the verdict.
 
 A review is **not eligible** when one of these facts is true:
 
-- the command is on the always-ask list (`sudo`, `doas`, `pkexec`,
-  `reboot`, `poweroff`, `boltctl authorize`, and the additions of the
-  policy);
-- the command cannot be classified;
+- the command is on the always-ask list (`sudo`, `doas`, `pkexec`, `su`,
+  `reboot`, `poweroff`, `shutdown`, `halt`, `systemctl poweroff`,
+  `systemctl reboot`, `systemctl halt`, `systemctl suspend`,
+  `systemctl hibernate`, `boltctl authorize`, and the additions of the
+  policy). ADR 0014 says how an entry matches;
+- the command cannot be classified: a program or a verb that the rules
+  do not know, a script file, a program name that a variable makes, or
+  text that another language runs (ADR 0014);
 - a tripwire or a canary value matched;
 - the mode is `irreversible`;
 - the request exposes a device (ADR 0013).
