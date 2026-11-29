@@ -10,7 +10,8 @@ the invites for a device, a runner and a member. These parts are not decided:
 
 - The commands to make these invites, and the command of the joiner.
 - Which socket the joiner uses. A runner cannot send `join` on `runners.sock`
-  (ADR 0007).
+  (ADR 0007). The only other socket that has the right frames is named after
+  `couldyou`, and a joiner is not `couldyou`.
 - What the new machine stores, so that `pasteless` or `pasteless serve` works
   after the join.
 - How a machine that is not the one of the user reaches the relay. Version 1
@@ -58,21 +59,54 @@ On the new machine:
 pasteless join [--data-dir DIR] [--dir DIR] [--name TEXT] STRING
 ```
 
+`--name` is for a device only (see "Names" below).
+
 `pasteless join` reads the kind from the invite:
 - `device`: it makes this machine a device of the user.
-- `runner`: it makes a runner key for the environment of the invite.
+- `runner`: it makes a runner key for the environment of the invite. With
+  `--name` it stops: "a runner has no nickname".
 - `requester`: it stops with "use `couldyou --join`".
 - `member`: it stops with "not supported yet".
 
 ### The transport
-The joiner connects to **`couldyou.sock`** as a requester. A requester can send
-`join` and `keyring` and nothing else (ADR 0007), so the joiner has the least
-power that it needs. The path is `PASTELESS_SOCKET`, or the `couldyou.sock` of
-the relay directory (`--dir`, default `$XDG_RUNTIME_DIR/pasteless`).
+The joiner connects to the socket of the **requesters** as a requester (the
+socket is renamed below). A requester can send `request`, `join`, `wait`,
+`get`, `keyring` and `environments`, and nothing else (ADR 0007). The joiner
+sends only `join` and `keyring`, so it has the least power that it needs. The
+path is `PASTELESS_SOCKET`, or the socket of the relay directory (`--dir`,
+default `$XDG_RUNTIME_DIR/pasteless`).
 
 The joiner then asks `keyring` for the pin every second, for at most 60
 seconds (ADR 0011). It sends no secret to the relay: the HMAC is a proof, not
 the secret.
+
+### The name of the socket
+Today the socket of the requesters is named `couldyou.sock`, in the directory
+`couldyou/`. The name says that only `couldyou` uses it. This is not true any
+more: `pasteless join` uses it too, and each program that has no key yet will.
+This ADR renames it:
+
+| Now | New |
+|---|---|
+| `$XDG_RUNTIME_DIR/pasteless/couldyou/couldyou.sock` | `$XDG_RUNTIME_DIR/pasteless/requesters/requesters.sock` |
+| `/run/pasteless/couldyou.sock`, in a sandbox | `/run/pasteless/requesters.sock` |
+
+- The name follows the role of ADR 0007 and the name of `runners.sock`. A
+  requester is a party that asks, and has no authority of its own. It asks the
+  runner to run a command, or asks the approval UI to add its key to a keyring.
+  Both are requests.
+- The socket keeps its own directory. Sandboxes mount that directory, and it is
+  the only socket that they see (design 2.4).
+- `PASTELESS_SOCKET` keeps its name and its meaning.
+- Nothing is released, so the old name does not stay as an alias. `couldyou`
+  looks for the new path only.
+- **Names that we considered.** `client.sock`: all three sockets serve clients
+  (design 2.4: "one for each kind of client"), so the name does not tell them
+  apart. `guest.sock`: it says that the party has no key, but it introduces a
+  new word. We choose `requesters.sock`.
+- This changes the text of ADR 0007 (none), ADR 0008, ADR 0010, ADR 0011 and
+  ADR 0012, which say `couldyou.sock`. They are not rewritten: the index of the
+  ADRs shows the change, as it does for ADR 0007.
 
 ### What a device stores
 The join of a device makes a data directory, as a first start does, except that
@@ -99,7 +133,8 @@ so a new device gets reviews after up to 30 seconds.
    is the `env` of the invite), as `pasteless serve` does. The lock of the
    runner directory is taken during the join.
 2. It sends `join` with the runner key, the X25519 key, and `env` from the
-   invite. The `name` is the environment.
+   invite. The `name` of the message is the environment, and a runner has no
+   other name.
 3. The UI signs a new version of the organization keyring (ADR 0011, step 7). If
    the environment has no policy, the UI also signs the default policy for it,
    as for a local runner (section 5.9), and sends it to the relay.
@@ -113,6 +148,17 @@ so a new device gets reviews after up to 30 seconds.
 
 The data directory of a runner that joined has no device key and no
 `self.json`.
+
+### Names
+- **A runner has one name: its environment.** The inviter chooses it
+  (`--env NAME`, design 5.8). The joiner cannot change it.
+- **A device has a name** that the joiner chooses with `--name`. The default is
+  the name of the host, cut to 64 characters. This is the rule that ADR 0011 has
+  for a requester.
+- **Nicknames of runners are postponed.** A nickname is a name for a runner
+  other than its environment. It is not clear who has the authority to give it:
+  the inviter, the owner of the host, or an admin of the organization. Until
+  this is clear, there is no option, no field and no command for it.
 
 ### Reaching the relay
 The programs connect to the sockets that `--dir` or `PASTELESS_SOCKET` name.
@@ -128,6 +174,10 @@ a user who makes them reachable by others makes this control weaker.
   with the commands of design 5.8, once the machine reaches the sockets of the
   relay. The first one is what the use case needs.
 - A joiner never gets more power than a requester has on the relay.
+- The rename of the socket touches `internal/relay` (the paths),
+  `internal/couldyou` (the default path), their tests, the design (2.4, 3.5, 4.9,
+  4.11, 5.8 and 5.14), and the `PASTELESS_SOCKET` text. A sandbox that mounts the
+  old path must change it.
 - The approval UI of the laptop must run while the join happens, because the
   invite is in its memory (ADR 0011).
 - The code needs these changes: the kinds `device` and `runner` in the invite
@@ -139,6 +189,7 @@ a user who makes them reachable by others makes this control weaker.
 ## Open questions
 - **Names of devices.** Two devices can have the same name. Should the UI add a
   number, as for requesters (ADR 0011 asks the same)?
+- **Nicknames of runners.** Who has the authority to give them? See "Names".
 - **The 30 seconds.** Should the UI tell the runners about a new device, so that
   reviews reach it at once?
 - **Members and teams.** They need pasteless.dev. The open-source programs only
@@ -150,5 +201,6 @@ a user who makes them reachable by others makes this control weaker.
 - **A runner of another unix user.** It cannot reach the relay of this user
   (design 2.4). The transport of pasteless.dev must serve it.
 
-Docs updated: none yet. `docs/design.md` section 5.8 changes when this ADR is
-accepted (the commands).
+Docs updated: none yet. `docs/design.md` sections 2.4, 3.5, 4.9, 4.11, 5.8 and
+5.14 change when this ADR is accepted (the commands, and the name of the
+socket).

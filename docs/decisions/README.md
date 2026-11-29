@@ -19,4 +19,4 @@ The rows with status `proposed` are the open questions.
 | [0012](0012-couldyou-and-runner.md) | `couldyou`, the runner and the plain text approval UI | accepted |
 | [0013](0013-exposures.md) | Exposures: what a command may see of the host | accepted |
 | [0014](0014-verb-rules.md) | Verb rules | accepted |
-| [0015](0015-join-device-and-runner.md) | Join a device or a runner: `pasteless join` | proposed |
+| [0015](0015-join-device-and-runner.md) | Join a device or a runner: `pasteless join`, and the name of the socket of the requesters | proposed |

@@ -35,7 +35,7 @@ programs.
 | Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
 | Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
-| `pasteless join` for a device and a runner, with `pasteless invite --device` and `--runner`: accept ADR 0015, then build it | [ADR 0015](decisions/0015-join-device-and-runner.md), [design 5.8](design.md#58-invite-and-join) | next |
+| `pasteless join` for a device and a runner, with `pasteless invite --device` and `--runner`, and the rename of `couldyou.sock` to `requesters.sock`: accept ADR 0015, then build it | [ADR 0015](decisions/0015-join-device-and-runner.md), [design 5.8](design.md#58-invite-and-join) | next |
 | Members and teams are a pasteless.dev feature: the join of a member, the admin role and the making of an organization wait for its transport. Decide which commands of design 5.8 stay in the programs of this repository | [ADR 0015](decisions/0015-join-device-and-runner.md), [design 5.8](design.md#58-invite-and-join) | later |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
@@ -100,6 +100,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | A review that nobody decides stays until a decision arrives: no timer makes a new one after 60 minutes | [ADR 0004](decisions/0004-review-expiry.md), [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | One organization for each runner: say it in the design | ADR 0012 | v1 |
 | Verb rules: add the programs that the first table leaves out (`podman`, `aws`, `gcloud`, `az`, `apt`, `dnf`, `pacman`, `npm`, `pip`, `ip`) and grow the corpus | [ADR 0014](decisions/0014-verb-rules.md) | v1 |
+| Nicknames of runners are postponed: decide who has the authority to name a runner (the inviter, the owner of the host, or an admin) | [ADR 0015](decisions/0015-join-device-and-runner.md) | later |
 | Join: names of devices that are the same, and telling the runners about a new device at once | ADR 0015 | later |
 | Verb rules, open questions: the dependency `mvdan.cc/sh/v3`, removing `BASH_ENV` and `ENV`, the version of the rules in the review, the list of irreversible deletes (`rm` stays irreversible for now: revisit with the history, for example for files in `/tmp`), `xargs` and `find -exec` with `{}` | ADR 0014 | v1 |
 | Auto-accept covers only commands that the rules know, so scripts, `python`, `ssh` and `make` always need a person: revisit how to grow the coverage without weakening it | [ADR 0014](decisions/0014-verb-rules.md), [design 6.11](design.md#611-auto-accept) | later |
