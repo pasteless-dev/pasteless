@@ -14,7 +14,8 @@ the invites for a device, a runner and a member. These parts are not decided:
 - What the new machine stores, so that `pasteless` or `pasteless serve` works
   after the join.
 - How a machine that is not the one of the user reaches the relay. Version 1
-  has no pasteless.dev, and the sockets of the relay are local.
+  has no pasteless.dev, and the sockets of the relay are local. This ADR does
+  not decide it.
 - Members. A member joins an organization. Organizations other than the
   personal one of the first start (section 5.9) are a feature of pasteless.dev,
   not of the programs of this repository.
@@ -113,44 +114,22 @@ so a new device gets reviews after up to 30 seconds.
 The data directory of a runner that joined has no device key and no
 `self.json`.
 
-### Reaching the relay from another machine
-Version 1 has no pasteless.dev. A server can reach the relay of the laptop with
-`ssh` and the forwarding of unix sockets. This is a supported setup for now, and
-the documentation gives the command. On the laptop:
-
-```
-ssh -N -o StreamLocalBindUnlink=yes \
-    -R ~/pasteless/couldyou/couldyou.sock:$XDG_RUNTIME_DIR/pasteless/couldyou/couldyou.sock \
-    -R ~/pasteless/runners.sock:$XDG_RUNTIME_DIR/pasteless/runners.sock \
-    user@server
-```
-
-On the server, `--dir ~/pasteless` names the forwarded directory:
-`pasteless join --dir ~/pasteless STRING`, and later `pasteless serve --dir
-~/pasteless NAME`.
-
-- `ui.sock` is **not** forwarded. A process on the server must not act as an
-  approval UI.
-- The trust boundary grows to the unix user of the server. Any process of that
-  user can open the forwarded sockets. On `couldyou.sock` it can send requests,
-  but each request needs a requester key that is in a keyring. On
-  `runners.sock` it can claim the name of an environment that no runner has, but
-  it cannot sign a status with a key that is in a keyring, so the requesters
-  and the approval UIs refuse it. It can stop a real runner from starting, by
-  taking its name first. A server that other people use must not run this setup.
-- The forwarding stops when `ssh` stops. The runner connects again when the
-  socket comes back (ADR 0012).
-
-This is a stopgap. The transport of pasteless.dev replaces it later.
+### Reaching the relay
+The programs connect to the sockets that `--dir` or `PASTELESS_SOCKET` name.
+How a socket reaches a machine other than the one of the user is **not part of
+this ADR**. The transport of pasteless.dev will do it. Until then, a user can
+make the sockets appear on the other machine by any means that they have. The
+programs do not depend on it, and do not check how it is done. The sockets of
+the relay only have the access control of the files of a unix user (design 2.4):
+a user who makes them reachable by others makes this control weaker.
 
 ## Consequences
 - A user can put a runner on a server, and a second device on another machine,
-  with the commands of design 5.8. The first one is what the use case needs.
+  with the commands of design 5.8, once the machine reaches the sockets of the
+  relay. The first one is what the use case needs.
 - A joiner never gets more power than a requester has on the relay.
 - The approval UI of the laptop must run while the join happens, because the
   invite is in its memory (ADR 0011).
-- The forwarded sockets need a stable `ssh` connection. A reconnect with
-  `StreamLocalBindUnlink=yes` replaces a stale socket file.
 - The code needs these changes: the kinds `device` and `runner` in the invite
   commands and in `RunInvite`; the `replace` flag of an invite; the join of a
   device and of a runner (`internal/approval`, `internal/join`); the command
@@ -158,13 +137,6 @@ This is a stopgap. The transport of pasteless.dev replaces it later.
   data directories and a relay in one process.
 
 ## Open questions
-- **The mode of a forwarded socket.** Does `sshd` make the socket file with the
-  mode 0600? If not, other users of the server could open it.
-  `[unverified: OpenSSH behavior for the mode of a forwarded unix socket,
-  2026-11-29]`
-- **A shorter forwarding.** Should `pasteless` start the `ssh` command itself,
-  for example `pasteless serve --via user@server`? This is a convenience, and it
-  needs care with the keys of `ssh`.
 - **Names of devices.** Two devices can have the same name. Should the UI add a
   number, as for requesters (ADR 0011 asks the same)?
 - **The 30 seconds.** Should the UI tell the runners about a new device, so that
@@ -175,8 +147,8 @@ This is a stopgap. The transport of pasteless.dev replaces it later.
   section 5.8 (`pasteless invite --member`) belong to the programs here, and
   which to the connection with pasteless.dev, is a question for the transport
   ADR.
-- **A runner on the same machine.** A runner of another unix user cannot reach
-  the relay of this user (design 2.4). The forwarding setup can serve it too.
+- **A runner of another unix user.** It cannot reach the relay of this user
+  (design 2.4). The transport of pasteless.dev must serve it.
 
-Docs updated: none yet. `docs/design.md` section 5.8 and 2.4 change when this
-ADR is accepted (the commands, and the setup with `ssh`).
+Docs updated: none yet. `docs/design.md` section 5.8 changes when this ADR is
+accepted (the commands).
