@@ -15,8 +15,9 @@ the invites for a device, a runner and a member. These parts are not decided:
   after the join.
 - How a machine that is not the one of the user reaches the relay. Version 1
   has no pasteless.dev, and the sockets of the relay are local.
-- Members. A member joins an organization, but the design has no way to make an
-  organization other than the personal one of the first start (section 5.9).
+- Members. A member joins an organization. Organizations other than the
+  personal one of the first start (section 5.9) are a feature of pasteless.dev,
+  not of the programs of this repository.
 
 The use case that drives this ADR: a runner on a server (a VPS), and the
 approval UI on the laptop of the user.
@@ -26,9 +27,10 @@ approval UI on the laptop of the user.
 ### Scope
 This ADR covers the join of a **device** (to the user keyring) and of a
 **runner** (to the personal organization keyring). It does not cover a
-**member**: nothing makes a team organization yet. That is a todo item
-(`docs/todo.md`). An invite of kind `member` stays in the code of ADR 0011 and is
-refused by the commands below.
+**member**. Organizations with several members are a feature of pasteless.dev:
+the open-source programs know the personal organization only. A member joins
+through pasteless.dev, so the join of a member waits for its transport. The kind
+`member` stays in the invite code of ADR 0011, and the commands below refuse it.
 
 ### The commands
 On the machine of the user (the approval UI):
@@ -167,8 +169,12 @@ This is a stopgap. The transport of pasteless.dev replaces it later.
   number, as for requesters (ADR 0011 asks the same)?
 - **The 30 seconds.** Should the UI tell the runners about a new device, so that
   reviews reach it at once?
-- **Members and teams.** There is no flow to make an organization, to give an
-  admin role, or to invite a member. A design is needed first.
+- **Members and teams.** They need pasteless.dev. The open-source programs only
+  verify the organization keyrings that they get (a runner does), and the
+  protocol and the keyring format stay in this repository. Which commands of
+  section 5.8 (`pasteless invite --member`) belong to the programs here, and
+  which to the connection with pasteless.dev, is a question for the transport
+  ADR.
 - **A runner on the same machine.** A runner of another unix user cannot reach
   the relay of this user (design 2.4). The forwarding setup can serve it too.
 
