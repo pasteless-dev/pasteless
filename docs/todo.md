@@ -101,6 +101,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Verb rules: add the programs that the first table leaves out (`podman`, `aws`, `gcloud`, `az`, `apt`, `dnf`, `pacman`, `npm`, `pip`, `ip`) and grow the corpus | [ADR 0014](decisions/0014-verb-rules.md) | v1 |
 | Verb rules, open questions: the dependency `mvdan.cc/sh/v3`, removing `BASH_ENV` and `ENV`, the version of the rules in the review, the list of irreversible deletes (`rm` stays irreversible for now: revisit with the history, for example for files in `/tmp`), `xargs` and `find -exec` with `{}` | ADR 0014 | v1 |
 | Auto-accept covers only commands that the rules know, so scripts, `python`, `ssh` and `make` always need a person: revisit how to grow the coverage without weakening it | [ADR 0014](decisions/0014-verb-rules.md), [design 6.11](design.md#611-auto-accept) | later |
+| Verb rules: scratch commands. A command that only touches files in `/tmp` or `/var/tmp` (`rm`, `touch`, `mkdir`, `cp`, `mv`) is a write at most, or no effect in mode `read`, as a redirection to `/tmp` is. In mode `write`, `/tmp` is the real `/tmp`: decide with the history | [ADR 0014](decisions/0014-verb-rules.md) | later |
 | Verb rules: stricter rules that the owner of a host adds, and a way to grow the table from the unclassified commands of the history | ADR 0014 | later |
 | Facts to check: the maintenance of `mvdan.cc/sh/v3` (maintainers, age) | ADR 0014 | check |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
