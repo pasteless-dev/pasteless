@@ -256,13 +256,18 @@ func waitForKey(ctx context.Context, o *ServeOptions, keys *ChainKeys, key *stor
 }
 
 // processEnv is the environment that the commands get: the one of the runner,
-// without the variables of Pasteless itself (design 2.1).
+// without the variables of Pasteless itself (design 2.1), and without BASH_ENV
+// and ENV (design 6.3).
 func processEnv() []string {
 	var out []string
 	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "PASTELESS_") {
-			out = append(out, e)
+		// BASH_ENV and ENV name a file that a shell reads at its start. A function
+		// or an alias in it can change what a command means, and the verb rules
+		// cannot see it (ADR 0014).
+		if strings.HasPrefix(e, "PASTELESS_") || strings.HasPrefix(e, "BASH_ENV=") || strings.HasPrefix(e, "ENV=") {
+			continue
 		}
+		out = append(out, e)
 	}
 	return out
 }

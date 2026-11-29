@@ -267,6 +267,17 @@ func TestCheckRejectReasons(t *testing.T) {
 		{"an exposure that does not exist", func(r *protocol.Request) { r.Expose = []string{"network"} }, nil, "unknown exposure"},
 		{"secrets", func(r *protocol.Request) { r.Secrets = []string{".env"} }, nil, "secrets not supported"},
 		{"a device that does not exist", func(r *protocol.Request) { r.Expose = []string{"device:/dev/nope"} }, nil, "device not found"},
+		{"a sure write declared read", func(r *protocol.Request) { r.Command = "kubectl delete pod x" }, nil,
+			"declared read, but kubectl delete writes"},
+		{"an irreversible change declared write", func(r *protocol.Request) {
+			r.Command, r.Mode = "ls && rm -rf x", protocol.ModeWrite
+		}, nil, "declared write, but rm is irreversible"},
+		{"an irreversible change declared irreversible", func(r *protocol.Request) {
+			r.Command, r.Mode = "rm x", protocol.ModeIrreversible
+		}, nil, ""},
+		{"a probable write declared read is not rejected", func(r *protocol.Request) { r.Command = "echo x > f" }, nil, ""},
+		{"a part that the rules cannot read is not rejected", func(r *protocol.Request) { r.Command = "python -c 'import os'" }, nil, ""},
+		{"the always-ask list does not reject", func(r *protocol.Request) { r.Command = "sudo ls" }, nil, ""},
 		{"no policy", nil, &policy.Rules{}, "mode not allowed"},
 		{"a mode that the policy does not allow", func(r *protocol.Request) { r.Mode = protocol.ModeIrreversible },
 			narrow(func(r *policy.Rules) {

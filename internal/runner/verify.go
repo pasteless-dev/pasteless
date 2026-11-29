@@ -13,6 +13,7 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/policy"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/internal/verbs"
 )
 
 // Keyrings gives the runner the keyrings and the rules that it needs (design
@@ -165,7 +166,19 @@ func (v *Verifier) reject(req *protocol.Request, roles []string) string {
 			return "device not found"
 		}
 	}
-	return ""
+	// The verb rules (ADR 0014): a sure verb above the declared mode is a lie.
+	return verbs.Analyze(req.Command, rules.AlwaysAsk).Reason(modeClass(req.Mode))
+}
+
+// modeClass is the highest class that a mode allows.
+func modeClass(m protocol.Mode) verbs.Class {
+	switch m {
+	case protocol.ModeWrite:
+		return verbs.Write
+	case protocol.ModeIrreversible:
+		return verbs.Irreversible
+	}
+	return verbs.Read
 }
 
 // reasonOf turns the error of a request that is not valid into the short

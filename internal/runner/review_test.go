@@ -128,25 +128,34 @@ func TestOneQueueForEachUser(t *testing.T) {
 
 func TestEligibilityReasons(t *testing.T) {
 	w := newWorld(t)
+	const noAdv = "no advisor"
 	cases := []struct {
 		name   string
 		mutate func(*protocol.Request)
 		want   []string
 	}{
-		{"plain", nil, []string{"no advisor"}},
+		{"plain", nil, []string{noAdv}},
 		{"irreversible", func(r *protocol.Request) { r.Mode = protocol.ModeIrreversible },
-			[]string{"the mode is irreversible", "no advisor"}},
+			[]string{"the mode is irreversible", noAdv}},
 		{"a device", func(r *protocol.Request) { r.Expose = []string{"device:/dev/sda"} },
-			[]string{"exposes a device", "no advisor"}},
-		{"processes only", func(r *protocol.Request) { r.Expose = []string{"processes"} }, []string{"no advisor"}},
-		{"sudo", func(r *protocol.Request) { r.Command = "sudo systemctl restart x" },
-			[]string{"the command is on the always-ask list", "no advisor"}},
-		{"sudo in a pipe", func(r *protocol.Request) { r.Command = "echo y|sudo tee /x" },
-			[]string{"the command is on the always-ask list", "no advisor"}},
-		{"a word that contains sudo", func(r *protocol.Request) { r.Command = "pseudo-sudoku" }, []string{"no advisor"}},
+			[]string{"exposes a device", noAdv}},
+		{"processes only", func(r *protocol.Request) { r.Expose = []string{"processes"} }, []string{noAdv}},
+		{"sudo", func(r *protocol.Request) { r.Command = "sudo ls" },
+			[]string{"the command is on the always-ask list (sudo)", noAdv}},
+		{"sudo in a pipe", func(r *protocol.Request) { r.Command = "echo y|sudo tee /dev/null" },
+			[]string{"the command is on the always-ask list (sudo)", noAdv}},
+		{"a program that the rules do not know", func(r *protocol.Request) { r.Command = "pseudo-sudoku" },
+			[]string{"the command cannot be classified (pseudo-sudoku: the program has no rule)", noAdv}},
 		{"two words", func(r *protocol.Request) { r.Command = "boltctl authorize abc" },
-			[]string{"the command is on the always-ask list", "no advisor"}},
-		{"the first word only", func(r *protocol.Request) { r.Command = "boltctl list" }, []string{"no advisor"}},
+			[]string{"the command cannot be classified (boltctl: the program has no rule)",
+				"the command is on the always-ask list (boltctl authorize)", noAdv}},
+		{"the first word only", func(r *protocol.Request) { r.Command = "boltctl list" },
+			[]string{"the command cannot be classified (boltctl: the program has no rule)", noAdv}},
+		{"another language", func(r *protocol.Request) { r.Command = "python x.py" },
+			[]string{"the command cannot be classified (python: it runs a program in another language, or a file)", noAdv}},
+		{"a write declared write", func(r *protocol.Request) { r.Command, r.Mode = "touch x", protocol.ModeWrite }, []string{noAdv}},
+		{"a probable write declared read", func(r *protocol.Request) { r.Command = "echo hi > out.txt" },
+			[]string{"the verbs of the command may be above the declared mode (redirect >out.txt)", noAdv}},
 	}
 	for _, tc := range cases {
 		c := w.coreAt(w.now)
@@ -157,16 +166,60 @@ func TestEligibilityReasons(t *testing.T) {
 		}
 		rv, _ := w.openReview(in.Reviews[0], w.id.Device)
 		if rv.Eligible || !slices.Equal(rv.Reasons, tc.want) {
-			t.Errorf("%s: reasons %v, want %v", tc.name, rv.Reasons, tc.want)
+			t.Errorf("%s: reasons %q, want %q", tc.name, rv.Reasons, tc.want)
 		}
 	}
 	// The always-ask list of the policy adds to the built-in list.
 	w.rules.AlwaysAsk = []string{"terraform apply"}
 	c := w.coreAt(w.now)
-	in, _ := c.HandleRequest(w.request(func(r *protocol.Request) { r.Command = "cd x && terraform apply -auto-approve" }))
+	in, _ := c.HandleRequest(w.request(func(r *protocol.Request) {
+		r.Command, r.Mode = "cd x && terraform -chdir=y apply -auto-approve", protocol.ModeWrite
+	}))
+	if len(in.Reviews) != 1 {
+		t.Fatalf("%+v", in)
+	}
 	rv, _ := w.openReview(in.Reviews[0], w.id.Device)
-	if !strings.Contains(strings.Join(rv.Reasons, "|"), "always-ask") {
+	if !strings.Contains(strings.Join(rv.Reasons, "|"), "always-ask list (terraform apply)") {
 		t.Errorf("the policy entry did not count: %v", rv.Reasons)
+	}
+}
+
+// The facts of the verb rules are in the review (ADR 0014).
+func TestRuleFacts(t *testing.T) {
+	w := newWorld(t)
+	c := w.coreAt(w.now)
+	get := func(command string, mode protocol.Mode) map[string]string {
+		in, _ := c.HandleRequest(w.request(func(r *protocol.Request) { r.Command, r.Mode = command, mode }))
+		if len(in.Reviews) != 1 {
+			t.Fatalf("%q: no review: %+v", command, in)
+		}
+		rv, _ := w.openReview(in.Reviews[0], w.id.Device)
+		m := map[string]string{}
+		for _, f := range rv.Facts {
+			if f.Group == "rules" {
+				m[f.Name] = f.Value
+			}
+		}
+		// A new request waits behind this one: decline it to free the queue.
+		handle(t, c, w.declineBy(w.id.Device, w.id.User, in.Entry.Hash))
+		return m
+	}
+	m := get("ls -l", protocol.ModeRead)
+	if m["verbs"] != "read" || m["classified"] != "yes" || m["declared mode matches the verbs"] != "yes" || m["always-ask"] != "none" {
+		t.Errorf("read: %v", m)
+	}
+	m = get("kubectl apply -f x && sudo ls", protocol.ModeWrite)
+	if m["verbs"] != "write: kubectl apply" || m["always-ask"] != "sudo" || m["declared mode matches the verbs"] != "yes" {
+		t.Errorf("write: %v", m)
+	}
+	m = get("python x.py", protocol.ModeRead)
+	if m["classified"] != "no: python: it runs a program in another language, or a file" ||
+		m["declared mode matches the verbs"] != "unknown" {
+		t.Errorf("unknown: %v", m)
+	}
+	m = get("echo x > f", protocol.ModeRead)
+	if m["declared mode matches the verbs"] != "no" {
+		t.Errorf("probable write: %v", m)
 	}
 }
 

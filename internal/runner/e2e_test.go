@@ -271,6 +271,7 @@ func (e *e2e) ready() {
 
 func TestEndToEnd(t *testing.T) {
 	e := newE2E(t)
+	t.Setenv("BASH_ENV", filepath.Join(tmp(t, "eb"), "bashenv"))
 	e.ready()
 
 	// The normal path: a user approves, the command runs, the output returns.
@@ -283,11 +284,31 @@ func TestEndToEnd(t *testing.T) {
 	if out != "out\n" || errs != "err\n" || code != 3 {
 		t.Fatalf("stdout %q, stderr %q, exit %d", out, errs, code)
 	}
-	// A read request cannot write.
-	_, _, code = e.couldyou("touch", "pasteless-e2e-file")
+	// A read request cannot write. The verb rules do not see this write (a
+	// redirection is only a probable write), so the sandbox stops it.
+	_, errs, code = e.couldyou("sh", "-c", "'echo x > ./pasteless-e2e-file'")
 	if code == 0 {
 		os.Remove("pasteless-e2e-file")
 		t.Fatal("a command declared read wrote a file")
+	}
+	if _, err := os.Stat("pasteless-e2e-file"); err == nil {
+		os.Remove("pasteless-e2e-file")
+		t.Fatal("the file exists")
+	}
+	// A sure write that is declared read is rejected by the verb rules, and
+	// nothing runs (ADR 0014).
+	_, errs, code = e.couldyou("touch", "pasteless-e2e-file")
+	if code != couldyou.NoResult || !strings.Contains(errs, "rejected dev:") ||
+		!strings.Contains(errs, "(declared read, but touch writes)") {
+		t.Fatalf("the verb rules did not reject: %q exit %d", errs, code)
+	}
+	if _, err := os.Stat("pasteless-e2e-file"); err == nil {
+		os.Remove("pasteless-e2e-file")
+		t.Fatal("a rejected command ran")
+	}
+	// BASH_ENV does not reach a command (ADR 0014).
+	if out, _, _ := e.couldyou("sh", "-c", "'echo [$BASH_ENV]'"); out != "[]\n" {
+		t.Fatalf("the command got BASH_ENV: %q", out)
 	}
 	// A write request can.
 	dir := tmp(t, "ew")
@@ -307,7 +328,7 @@ func TestEndToEnd(t *testing.T) {
 	// The history has one record for each request.
 	rd, _ := e.st.Runner(e.name)
 	b, err := os.ReadFile(filepath.Join(rd.Path, "history.jsonl"))
-	if err != nil || bytes.Count(b, []byte("\n")) != 5 {
+	if err != nil || bytes.Count(b, []byte("\n")) != 7 { // seven requests, one of them rejected
 		t.Fatalf("history: %d lines, %v", bytes.Count(b, []byte("\n")), err)
 	}
 }

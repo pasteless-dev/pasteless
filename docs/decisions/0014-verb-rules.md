@@ -290,3 +290,26 @@ says that the commands get the environment of the launcher.
 
 Docs updated: `docs/design.md` sections 6.3, 6.6 and 6.8, and a note in
 `docs/decisions/0009-policy-message.md` (the matching of `always_ask`).
+
+Notes after acceptance (2026-11-29), from the code of `internal/verbs`:
+- The first table is smaller than the list above. It has `git`, `kubectl`,
+  `docker`, `systemctl`, `service`, `terraform`, `helm`, `journalctl`, the
+  read-only programs, the writers, and the special cases `find`, `sed`, `awk`,
+  `curl`, `tar`, `tee`, `dd`, `su` and `watch`. `podman`, `aws`, `gcloud`, `az`,
+  `apt`, `dnf`, `pacman`, `npm`, `pip` and `ip` have no rule yet: they are
+  unclassified, which is safe.
+- A program with verbs checks the options **before the verb**: an option that
+  the rule does not list makes the command unclassified. An option that takes a
+  value could hide the verb: `kubectl --as get delete pod x` runs `delete`.
+- A write option in a cluster of short options (`-sSo`) or as an abbreviation of
+  a long option (`--out`) is a probable write, not a sure one: GNU programs
+  accept both, and the rules must not miss them and must not reject for them.
+- `sed` has a small parser for its script (`w`, `s///w`, `e`, `s///e`), and
+  `awk` is `read` only for a literal program with none of `system`, `getline`,
+  `|`, `>`, `ENVIRON`, `fflush` and `close`.
+- The review facts of the group `rules` are in `internal/runner/review.go`. A
+  review that is not eligible gives the reason `the verbs of the command may be
+  above the declared mode (WHAT)` for a probable write.
+- The corpus has 278 commands. The metamorphic test makes 920 combinations of 23
+  writes and 40 templates, and the fuzz target ran 695,000 inputs with no
+  failure.

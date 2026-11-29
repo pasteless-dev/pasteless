@@ -24,15 +24,15 @@ The column **When** has one of these values:
 The steps of the plan, from the first end-to-end path to the full product.
 Done: protocol, keyring, policy, relay, storage, invite, `couldyou`, the
 sandbox (with the exposures), the runner (`pasteless serve`), the plain text
-approval UI (`pasteless`), and `pasteless invite` for a requester. A person can
+approval UI (`pasteless`), `pasteless invite` for a requester, and the verb rules
+(`internal/verbs`, used by the runner). A person can
 now run the first demo: `pasteless`, `invite`, `couldyou --join`, and
 `couldyou COMMAND`. Tests run the whole path, and a smoke test ran the real
 programs.
 
 | Item | Where | When |
 |---|---|---|
-| Runner hardening: verb rules, secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
-| Verb rules: build `internal/verbs` with its corpus, then use it in the runner (the rejection, the facts, the eligibility, no `BASH_ENV` and `ENV`) | [ADR 0014](decisions/0014-verb-rules.md), [ADR 0013](decisions/0013-exposures.md) | next |
+| Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
 | Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
 | Flows for a device, a runner and a member (`pasteless join`) | [design 5.8](design.md#58-invite-and-join) | v1 |
@@ -98,6 +98,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Plain text approval UI: show the result of a request (`done`, the exit code) and reconnect to the relay when it drops | ADR 0012 | later |
 | A review that nobody decides stays until a decision arrives: no timer makes a new one after 60 minutes | [ADR 0004](decisions/0004-review-expiry.md), [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | One organization for each runner: say it in the design | ADR 0012 | v1 |
+| Verb rules: add the programs that the first table leaves out (`podman`, `aws`, `gcloud`, `az`, `apt`, `dnf`, `pacman`, `npm`, `pip`, `ip`) and grow the corpus | [ADR 0014](decisions/0014-verb-rules.md) | v1 |
 | Verb rules, open questions: the dependency `mvdan.cc/sh/v3`, removing `BASH_ENV` and `ENV`, the version of the rules in the review, the list of irreversible deletes, `xargs` and `find -exec` with `{}` | ADR 0014 | v1 |
 | Auto-accept covers only commands that the rules know, so scripts, `python`, `ssh` and `make` always need a person: revisit how to grow the coverage without weakening it | [ADR 0014](decisions/0014-verb-rules.md), [design 6.11](design.md#611-auto-accept) | later |
 | Verb rules: stricter rules that the owner of a host adds, and a way to grow the table from the unclassified commands of the history | ADR 0014 | later |

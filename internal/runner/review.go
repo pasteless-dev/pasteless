@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/verbs"
 )
 
 // DefaultReviewLife is how long a review lasts, by the clock of the runner
@@ -24,10 +25,6 @@ type Place struct {
 	User string
 	Dir  string
 }
-
-// builtinAlwaysAsk is the list of design 6.8. A command that has one of
-// these makes the review not eligible for auto-accept.
-var builtinAlwaysAsk = []string{"sudo", "doas", "pkexec", "reboot", "poweroff", "boltctl authorize"}
 
 // Item is a request in a queue.
 type Item struct {
@@ -111,31 +108,9 @@ func (c *Core) approvers(it *Item) ([]device, error) {
 	return out, nil
 }
 
-// alwaysAsk reports whether the command has an entry of the always-ask list.
-// The match is wide on purpose: the words of the entry must follow each other
-// as words of the command, anywhere in it. This can only make a review not
-// eligible. A better rule is an open question (ADR 0009).
-func alwaysAsk(command string, entries []string) bool {
-	words := strings.FieldsFunc(command, func(r rune) bool {
-		return strings.ContainsRune(" \t\n;|&()<>`$'\"{}", r)
-	})
-	for _, e := range entries {
-		want := strings.Fields(e)
-		if len(want) == 0 {
-			continue
-		}
-		for i := 0; i+len(want) <= len(words); i++ {
-			if slices.Equal(words[i:i+len(want)], want) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// eligibility applies design 6.8 to a review (ADR 0012 and ADR 0013). The
-// skeleton has no advisor, so no review is eligible.
-func (c *Core) eligibility(req *protocol.Request) []string {
+// eligibility applies design 6.8 to a review (ADR 0012, ADR 0013, ADR 0014).
+// The skeleton has no advisor, so no review is eligible.
+func (c *Core) eligibility(req *protocol.Request, an *verbs.Result) []string {
 	reasons := []string{}
 	if req.Mode == protocol.ModeIrreversible {
 		reasons = append(reasons, "the mode is irreversible")
@@ -146,17 +121,70 @@ func (c *Core) eligibility(req *protocol.Request) []string {
 			break
 		}
 	}
-	entries := slices.Clone(builtinAlwaysAsk)
-	if r := c.Keys.Rules(); r != nil {
-		entries = append(entries, r.AlwaysAsk...)
+	if f, ok := an.FirstUnknown(); ok {
+		why := f.Why
+		if f.Program != "" {
+			why = f.Program + ": " + f.Why
+		}
+		reasons = append(reasons, "the command cannot be classified ("+why+")")
 	}
-	if alwaysAsk(req.Command, entries) {
-		reasons = append(reasons, "the command is on the always-ask list")
+	if len(an.AlwaysAsk) > 0 {
+		reasons = append(reasons, "the command is on the always-ask list ("+strings.Join(an.AlwaysAsk, ", ")+")")
+	}
+	if f, ok := an.FirstSure(modeClass(req.Mode)); ok {
+		reasons = append(reasons, "the verbs of the command are above the declared mode ("+f.Text()+")")
+	} else if an.Class > modeClass(req.Mode) {
+		for _, f := range an.Findings {
+			if !f.Unknown && f.Class > modeClass(req.Mode) {
+				reasons = append(reasons, "the verbs of the command may be above the declared mode ("+f.Text()+")")
+				break
+			}
+		}
 	}
 	return append(reasons, "no advisor")
 }
 
-func (c *Core) facts(req *protocol.Request) []protocol.Fact {
+// ruleFacts are the facts of the verb rules (ADR 0014).
+func ruleFacts(req *protocol.Request, an *verbs.Result) []protocol.Fact {
+	declared := modeClass(req.Mode)
+	v := "read"
+	if an.Class > verbs.Read {
+		var parts []string
+		for _, f := range an.Findings {
+			if !f.Unknown && f.Class == an.Class && len(parts) < 3 {
+				parts = append(parts, f.Text())
+			}
+		}
+		v = an.Class.String() + ": " + strings.Join(parts, ", ")
+	}
+	classified := "yes"
+	if f, ok := an.FirstUnknown(); ok {
+		why := f.Why
+		if f.Program != "" {
+			why = f.Program + ": " + f.Why
+		}
+		classified = "no: " + why
+	}
+	match := "yes"
+	switch {
+	case an.Class > declared:
+		match = "no"
+	case !an.Classified:
+		match = "unknown"
+	}
+	ask := "none"
+	if len(an.AlwaysAsk) > 0 {
+		ask = strings.Join(an.AlwaysAsk, ", ")
+	}
+	return []protocol.Fact{
+		{Group: "rules", Name: "verbs", Value: v},
+		{Group: "rules", Name: "classified", Value: classified},
+		{Group: "rules", Name: "declared mode matches the verbs", Value: match},
+		{Group: "rules", Name: "always-ask", Value: ask},
+	}
+}
+
+func (c *Core) facts(req *protocol.Request, an *verbs.Result) []protocol.Fact {
 	fsValue := "writable"
 	if req.Mode == protocol.ModeRead {
 		fsValue = "read-only"
@@ -180,7 +208,7 @@ func (c *Core) facts(req *protocol.Request) []protocol.Fact {
 			need = strconv.Itoa(a.Count)
 		}
 	}
-	return []protocol.Fact{
+	facts := []protocol.Fact{
 		{Group: "location", Name: "host", Value: c.Place.Host},
 		{Group: "location", Name: "user", Value: c.Place.User},
 		{Group: "location", Name: "directory", Value: c.Place.Dir},
@@ -192,6 +220,7 @@ func (c *Core) facts(req *protocol.Request) []protocol.Fact {
 		{Group: "policy", Name: "version", Value: strconv.Itoa(c.Keys.PolicyVersion())},
 		{Group: "policy", Name: "approvals needed", Value: need},
 	}
+	return append(facts, ruleFacts(req, an)...)
 }
 
 // makeReview signs a review of the request and seals it for the approvers. It
@@ -210,14 +239,19 @@ func (c *Core) makeReview(it *Item) (*ReviewState, error) {
 			return nil, err
 		}
 	}
-	reasons := c.eligibility(req)
+	var ask []string
+	if r := c.Keys.Rules(); r != nil {
+		ask = r.AlwaysAsk
+	}
+	an := verbs.Analyze(req.Command, ask)
+	reasons := c.eligibility(req, an)
 	expires := c.now().UTC().Add(c.life()).Truncate(time.Second)
 	rv := protocol.Review{
 		ID: it.Entry.ID, Request: it.Entry.Hash, To: to,
 		Requester: protocol.ReviewRequester{Key: it.V.Requester.Key, Name: it.V.Requester.Name,
 			User: it.V.Member.User, UserName: it.V.Member.Name, Roles: slices.Clone(it.V.Member.Roles)},
 		Env: c.Env, Command: req.Command, Mode: req.Mode,
-		Expose: slices.Clone(req.Expose), Facts: c.facts(req),
+		Expose: slices.Clone(req.Expose), Facts: c.facts(req, an),
 		Eligible: false, Reasons: reasons,
 		Policy: c.Keys.PolicyVersion(), Org: c.orgRef(),
 		AfterRecord: c.State.LastSeq(), Expires: expires,
