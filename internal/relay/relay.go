@@ -33,18 +33,18 @@ const (
 
 // Paths are the sockets of a relay.
 type Paths struct {
-	Dir      string // $XDG_RUNTIME_DIR/pasteless
-	Couldyou string // Dir/couldyou/couldyou.sock
-	Runners  string // Dir/runners.sock
-	UI       string // Dir/ui.sock
+	Dir        string // $XDG_RUNTIME_DIR/pasteless
+	Requesters string // Dir/requesters/requesters.sock
+	Runners    string // Dir/runners.sock
+	UI         string // Dir/ui.sock
 }
 
 // PathsIn returns the socket paths for a relay directory.
 func PathsIn(dir string) Paths {
 	return Paths{Dir: dir,
-		Couldyou: filepath.Join(dir, "couldyou", "couldyou.sock"),
-		Runners:  filepath.Join(dir, "runners.sock"),
-		UI:       filepath.Join(dir, "ui.sock")}
+		Requesters: filepath.Join(dir, "requesters", "requesters.sock"),
+		Runners:    filepath.Join(dir, "runners.sock"),
+		UI:         filepath.Join(dir, "ui.sock")}
 }
 
 // Config configures a relay.
@@ -115,13 +115,13 @@ const maxSocketPath = 107
 
 // Listen creates the directories and the three sockets.
 func (r *Relay) Listen() error {
-	for _, p := range []string{r.paths.Couldyou, r.paths.Runners, r.paths.UI} {
+	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI} {
 		if len(p) > maxSocketPath {
 			return fmt.Errorf("relay: the socket path is too long (%d bytes, the most is %d): use a shorter directory: %s",
 				len(p), maxSocketPath, p)
 		}
 	}
-	for _, d := range []string{r.paths.Dir, filepath.Dir(r.paths.Couldyou)} {
+	for _, d := range []string{r.paths.Dir, filepath.Dir(r.paths.Requesters)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
 		}
@@ -129,7 +129,7 @@ func (r *Relay) Listen() error {
 			return err
 		}
 	}
-	for _, p := range []string{r.paths.Couldyou, r.paths.Runners, r.paths.UI} {
+	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI} {
 		l, err := listenUnix(p)
 		if err != nil {
 			r.Close()
@@ -189,7 +189,7 @@ func (r *Relay) Close() {
 	for _, c := range cs {
 		c.close()
 	}
-	for _, p := range []string{r.paths.Couldyou, r.paths.Runners, r.paths.UI} {
+	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI} {
 		os.Remove(p)
 	}
 }

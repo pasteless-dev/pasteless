@@ -98,3 +98,6 @@ writes a second relay, or reads the sandbox rules, must know them.
 - Is the limit of 256 connections right for sandboxes that run many agents?
 
 Docs updated: none.
+
+Note (2026-11-29): ADR 0015 renames `couldyou.sock` to `requesters.sock`, and the
+directory `couldyou/` to `requesters/`.

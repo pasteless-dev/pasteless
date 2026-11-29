@@ -471,3 +471,6 @@ Notes after acceptance (2026-11-28), from the code of the requester side:
   that reads `~/.ssh/id_ed25519` got "No such file", and the agent did not learn
   that Pasteless hid the file. A working directory under `/tmp` stays visible,
   read-only, in mode `read`: the new `/tmp` is empty, and bwrap could not enter it.
+
+Note (2026-11-29): ADR 0015 renames `couldyou.sock` to `requesters.sock`, and the
+directory `couldyou/` to `requesters/`.

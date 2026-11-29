@@ -1,5 +1,5 @@
 # 0015. Join a device or a runner: `pasteless join`
-Status: proposed
+Status: accepted
 Date: 2026-11-29
 
 ## Context

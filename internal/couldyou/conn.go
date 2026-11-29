@@ -28,19 +28,19 @@ type wireError struct{ Code, Text string }
 
 func (e *wireError) Error() string { return "the other side said " + e.Code + ": " + e.Text }
 
-// SocketPath returns the path of couldyou.sock (ADR 0012): PASTELESS_SOCKET,
-// then /run/pasteless/couldyou.sock, then the socket of the relay of this user,
+// SocketPath returns the path of requesters.sock (ADR 0012, ADR 0015):
+// PASTELESS_SOCKET, then /run/pasteless/requesters.sock, then the socket of the relay of this user,
 // for a command that runs outside a sandbox.
 func SocketPath() string {
 	if v := os.Getenv("PASTELESS_SOCKET"); v != "" {
 		return v
 	}
-	const inSandbox = "/run/pasteless/couldyou.sock"
+	const inSandbox = "/run/pasteless/requesters.sock"
 	if _, err := os.Stat(inSandbox); err == nil {
 		return inSandbox
 	}
 	if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
-		return filepath.Join(rt, "pasteless", "couldyou", "couldyou.sock")
+		return filepath.Join(rt, "pasteless", "requesters", "requesters.sock")
 	}
 	return inSandbox
 }

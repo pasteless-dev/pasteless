@@ -19,7 +19,7 @@ const maxQuestions = 16
 // Client is one run of couldyou.
 type Client struct {
 	Dir    string           // the requester directory
-	Socket string           // the path of couldyou.sock
+	Socket string           // the path of requesters.sock
 	Now    func() time.Time // nil: the real clock
 
 	cache store.ChainCache

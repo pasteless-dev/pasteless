@@ -159,7 +159,7 @@ func (w *world) newInvite(env string) string {
 }
 
 func (w *world) config() Config {
-	return Config{Dir: w.reqDir, Socket: w.paths.Couldyou, Now: w.now, Every: 20 * time.Millisecond}
+	return Config{Dir: w.reqDir, Socket: w.paths.Requesters, Now: w.now, Every: 20 * time.Millisecond}
 }
 
 // join makes the requester join, with a real run of couldyou --join.
@@ -260,7 +260,7 @@ func (r *fakeRunner) connect() {
 }
 
 func (w *world) online(env string) bool {
-	nc, err := net.Dial("unix", w.paths.Couldyou)
+	nc, err := net.Dial("unix", w.paths.Requesters)
 	if err != nil {
 		return false
 	}

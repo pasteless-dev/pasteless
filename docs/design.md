@@ -220,7 +220,7 @@ machines: it forwards messages that it cannot read, make or change.
 
 ```
                           ┌────────────────────────────────┐
- sandbox A ── couldyou ──▶│ couldyou.sock     runners.sock │◀── runner chmd@laptop:code/a
+ sandbox A ── couldyou ──▶│ requesters.sock   runners.sock │◀── runner chmd@laptop:code/a
  sandbox B ── couldyou ──▶│                                │◀── runner chmd@laptop:code/b
                           │     relay           ui.sock    │◀── approval UI
                           └────────────────────────────────┘
@@ -242,7 +242,7 @@ machines: it forwards messages that it cannot read, make or change.
   `couldyou` that waited uses `--resume`.
 - **Three sockets, one for each kind of client.** The socket decides
   the role of a connection. Nothing else does.
-  - `$XDG_RUNTIME_DIR/pasteless/couldyou/couldyou.sock` is for
+  - `$XDG_RUNTIME_DIR/pasteless/requesters/requesters.sock` is for
     `couldyou`. It is alone in its directory, because sandboxes mount
     that directory (section 3.5). It is the only socket that sandboxes
     see. On it, a client can only send requests and `join` messages,
@@ -318,7 +318,7 @@ In order of importance:
 | Actor | Examples | What it can do |
 |---|---|---|
 | **The agent** | A model mistake. A prompt injection in a web page, an issue or a dependency. A compromised agent provider. | It can send any request with its requester key. It can read its requester key. It can write in the directories that its sandbox mounts. It can send many requests to learn from the results. |
-| **A third party who acts as the agent or as the user** | A process that reaches `couldyou.sock`. A key stolen from a sandbox or a host. | It can send messages to a runner, through the relay or pasteless.dev. |
+| **A third party who acts as the agent or as the user** | A process that reaches `requesters.sock`. A key stolen from a sandbox or a host. | It can send messages to a runner, through the relay or pasteless.dev. |
 | **pasteless.dev, compromised** | A breach of its servers. A compromise of its operator. | It can delay, drop or replay any message between machines. It can give a wrong keyring version. It can try to give a wrong key. It sees metadata. |
 | **A stolen device** | A lost laptop with an unlocked approval UI. | It can sign decisions and changes to the user keyring of its user, until pasteless.dev blocks its key or a signed removal reaches the runners. |
 | **A modified approval UI** | A user who changes the code of their own approval UI. | It can sign any decision with its device key. It can say anything about how it decided. |
@@ -368,7 +368,7 @@ In order of importance:
 12. **The relay cannot run, approve or read anything,** for the same
     reasons as pasteless.dev (items 1 to 5). An agent cannot connect to
     the relay as a runner or an approval UI: sandboxes see only
-    `couldyou.sock` (section 2.4).
+    `requesters.sock` (section 2.4).
 
 ### 3.4 What Pasteless does not prevent
 
@@ -447,7 +447,7 @@ Pasteless does not prepare sandboxes. The user chooses the sandbox and
 installs `couldyou` in it. Pasteless is safe only if the sandbox does
 these things:
 
-- It mounts the directory of `couldyou.sock`
+- It mounts the directory of `requesters.sock`
   (`$XDG_RUNTIME_DIR/pasteless/couldyou/`) read-only, at
   `/run/pasteless/` by default (section 4.11). Otherwise the agent can
   replace the socket with its own. It never mounts `runners.sock` or
@@ -572,7 +572,7 @@ make a command run.
 | `wait` | "Send me the `status` of request ID when there is one, or after N seconds." |
 | `get` | "Send me the blob with this hash." |
 | `keyring` | "Send me the versions of the keyring with this pin, after version N." For an organization, the answer also has the newest policy of each of its environments. |
-| `watch` | "Send me the reviews of this runner." Only an approval UI may ask it: the relay refuses it on `couldyou.sock`, and pasteless.dev refuses it from a requester. |
+| `watch` | "Send me the reviews of this runner." Only an approval UI may ask it: the relay refuses it on `requesters.sock`, and pasteless.dev refuses it from a requester. |
 | `environments` | "Which environments can I use?" The answer is `online`: the names of the runners that are connected. |
 | `error` | "I refused your message for this reason." |
 
@@ -734,7 +734,7 @@ exact lines.
 
 | Link | Transport | Connection credential | Messages |
 |---|---|---|---|
-| `couldyou` to the relay | `couldyou.sock` | None: the sandbox reaches the socket | Requests, `join`, questions |
+| `couldyou` to the relay | `requesters.sock` | None: the sandbox reaches the socket | Requests, `join`, questions |
 | Runner to the relay | `runners.sock` | None: only processes of the user reach the socket | All |
 | Approval UI to the relay | `ui.sock` | None: only processes of the user reach the socket | All |
 | `couldyou` to pasteless.dev | HTTPS | A signature of the requester key over a challenge | All |
@@ -778,8 +778,8 @@ couldyou --help
 ```
 
 - **The socket in the sandbox.** `couldyou` connects to
-  `/run/pasteless/couldyou.sock`, where the sandbox mounts
-  `couldyou.sock` of the relay (section 3.5). `PASTELESS_SOCKET` names
+  `/run/pasteless/requesters.sock`, where the sandbox mounts
+  `requesters.sock` of the relay (section 3.5). `PASTELESS_SOCKET` names
   another path.
 - Without `--on`, the request goes to the environment that the invite
   named when the requester joined. With `--on`, it goes through the
@@ -1008,13 +1008,15 @@ There is one procedure to add a key to a keyring. The owner of the
 keyring makes an invite. The new key joins with it.
 
 The exact formats of the invite string and of the `join` message, the
-bytes of the HMAC and the checks of the approval UI are in ADR 0011.
+bytes of the HMAC and the checks of the approval UI are in ADR 0011. ADR 0015
+has the commands for a device and for a runner, what each one stores, and the
+socket that the joiner uses (`requesters.sock`).
 
 | To add | Invite, on an approval UI | Join |
 |---|---|---|
 | A requester | `pasteless invite` (by the user) | `couldyou --join STRING`, in the sandbox |
 | A device | `pasteless invite --device` (by the user) | `pasteless join STRING`, on the new machine |
-| A runner | `pasteless invite --runner --env NAME --org ORG` (by an admin) | `pasteless join STRING`, on the server |
+| A runner | `pasteless invite --runner --env NAME [--replace]` (by an admin) | `pasteless join STRING`, on the server |
 | A member | `pasteless invite --member --org ORG --roles ROLES` (by an admin) | `pasteless join STRING`, on an approval UI of the new member |
 
 The procedure:

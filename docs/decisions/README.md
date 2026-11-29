@@ -12,11 +12,11 @@ The rows with status `proposed` are the open questions.
 | [0005](0005-message-schema-details.md) | Message schema details that the design left open | accepted |
 | [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | accepted |
 | [0007](0007-wire-frames.md) | Wire frames and questions | accepted (0011 changes the `join` frame, 0012 adds error codes) |
-| [0008](0008-relay-behavior.md) | Relay behavior | accepted |
+| [0008](0008-relay-behavior.md) | Relay behavior | accepted (0015 renames `couldyou.sock`) |
 | [0009](0009-policy-message.md) | The policy message | accepted |
 | [0010](0010-key-and-state-storage.md) | Where keys and state are stored | accepted |
 | [0011](0011-invite-and-join.md) | The invite string and the `join` message | accepted |
 | [0012](0012-couldyou-and-runner.md) | `couldyou`, the runner and the plain text approval UI | accepted |
 | [0013](0013-exposures.md) | Exposures: what a command may see of the host | accepted |
 | [0014](0014-verb-rules.md) | Verb rules | accepted |
-| [0015](0015-join-device-and-runner.md) | Join a device or a runner: `pasteless join`, and the name of the socket of the requesters | proposed |
+| [0015](0015-join-device-and-runner.md) | Join a device or a runner: `pasteless join`, and the name of the socket of the requesters | accepted |

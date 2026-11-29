@@ -135,7 +135,7 @@ func (l *lab) join() {
 	str := strings.Fields(text[k+len("couldyou --join "):])[0]
 	var out, errb bytes.Buffer
 	code := couldyou.Execute([]string{"--join", str, "--name", "test sandbox"}, &out, &errb,
-		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Couldyou, Every: 20 * time.Millisecond})
+		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
 	if code != 0 || !strings.Contains(out.String(), "couldyou --resume ID") {
 		l.t.Fatalf("join: exit %d\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
 	}
@@ -146,7 +146,7 @@ func (l *lab) join() {
 
 func (l *lab) couldyou(args ...string) (string, string, int) {
 	var out, errb bytes.Buffer
-	code := couldyou.Execute(args, &out, &errb, couldyou.Config{Dir: l.reqDir, Socket: l.paths.Couldyou, Every: 20 * time.Millisecond})
+	code := couldyou.Execute(args, &out, &errb, couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
 	return out.String(), errb.String(), code
 }
 
@@ -370,7 +370,7 @@ func TestStopsWhenTheContextEnds(t *testing.T) {
 	}
 	// The runner that the UI started stops too: it leaves the relay.
 	waitFor(t, "the runner to leave the relay", func() bool {
-		nc, err := net.Dial("unix", l.paths.Couldyou)
+		nc, err := net.Dial("unix", l.paths.Requesters)
 		if err != nil {
 			return false
 		}
@@ -432,7 +432,7 @@ func TestAnInviteWorksOnce(t *testing.T) {
 	other := privateDir(t)
 	var out, errb bytes.Buffer
 	code := couldyou.Execute([]string{"--join", str, "-t", "1"}, &out, &errb,
-		couldyou.Config{Dir: other, Socket: l.paths.Couldyou, Every: 20 * time.Millisecond})
+		couldyou.Config{Dir: other, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
 	if code != couldyou.NoResult || !strings.Contains(errb.String(), "not approved in time") {
 		t.Fatalf("a second use of an invite: exit %d: %q", code, errb.String())
 	}
@@ -464,7 +464,7 @@ func TestRunInvite(t *testing.T) {
 	str := strings.Fields(text[strings.Index(text, "couldyou --join ")+len("couldyou --join "):])[0]
 	var out, errb bytes.Buffer
 	code := couldyou.Execute([]string{"--join", str}, &out, &errb,
-		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Couldyou, Every: 20 * time.Millisecond})
+		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
 	if code != 0 {
 		t.Fatalf("join: exit %d: %s", code, errb.String())
 	}

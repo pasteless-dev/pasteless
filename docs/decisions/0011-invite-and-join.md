@@ -188,3 +188,6 @@ running".
   admin need to see the user keyring of the member before it signs?
 
 Docs updated: `docs/design.md` section 5.8 points to this ADR.
+
+Note (2026-11-29): ADR 0015 renames `couldyou.sock` to `requesters.sock`, and the
+directory `couldyou/` to `requesters/`.

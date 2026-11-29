@@ -69,7 +69,7 @@ func runRelay(args []string) {
 		log.Fatalf("pasteless: %v", err)
 	}
 	p := r.Paths()
-	log.Printf("relay: listening on %s, %s and %s", p.Couldyou, p.Runners, p.UI)
+	log.Printf("relay: listening on %s, %s and %s", p.Requesters, p.Runners, p.UI)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := r.Serve(ctx); err != nil {

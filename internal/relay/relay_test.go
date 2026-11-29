@@ -173,21 +173,21 @@ func settle() { time.Sleep(200 * time.Millisecond) }
 
 func TestSocketsAndPermissions(t *testing.T) {
 	_, p := start(t)
-	for _, path := range []string{p.Couldyou, p.Runners, p.UI} {
+	for _, path := range []string{p.Requesters, p.Runners, p.UI} {
 		st, err := os.Stat(path)
 		if err != nil || st.Mode().Perm() != 0o600 || st.Mode()&os.ModeSocket == 0 {
 			t.Errorf("%s: %v %v", path, st, err)
 		}
 	}
-	for _, d := range []string{p.Dir, p.Dir + "/couldyou"} {
+	for _, d := range []string{p.Dir, p.Dir + "/requesters"} {
 		if st, _ := os.Stat(d); st.Mode().Perm() != 0o700 {
 			t.Errorf("%s: %v", d, st.Mode())
 		}
 	}
-	// The directory that sandboxes mount holds only couldyou.sock.
-	es, _ := os.ReadDir(p.Dir + "/couldyou")
-	if len(es) != 1 || es[0].Name() != "couldyou.sock" {
-		t.Errorf("couldyou dir: %v", es)
+	// The directory that sandboxes mount holds only requesters.sock.
+	es, _ := os.ReadDir(p.Dir + "/requesters")
+	if len(es) != 1 || es[0].Name() != "requesters.sock" {
+		t.Errorf("requesters dir: %v", es)
 	}
 }
 
@@ -221,7 +221,7 @@ func TestSecondRelayAndStaleSocket(t *testing.T) {
 func TestHelloRules(t *testing.T) {
 	_, p := start(t)
 	t.Run("role must match the socket", func(t *testing.T) {
-		c := dial(t, p.Couldyou, runnerHello("prod"))
+		c := dial(t, p.Requesters, runnerHello("prod"))
 		c.expectError(protocol.ErrForbidden)
 		c.expectClosed()
 		c = dial(t, p.Runners, requesterHello())
@@ -232,30 +232,30 @@ func TestHelloRules(t *testing.T) {
 		c.expectClosed()
 	})
 	t.Run("a frame before hello", func(t *testing.T) {
-		c := dialRaw(t, p.Couldyou)
+		c := dialRaw(t, p.Requesters)
 		c.send(&protocol.Frame{Environments: &protocol.Empty{}})
 		c.expectError(protocol.ErrBadFrame)
 		c.expectClosed()
 	})
 	t.Run("no common version", func(t *testing.T) {
-		c := dial(t, p.Couldyou, &protocol.Hello{Protocol: []int{7}, Role: protocol.RoleRequester})
+		c := dial(t, p.Requesters, &protocol.Hello{Protocol: []int{7}, Role: protocol.RoleRequester})
 		c.expectError(protocol.ErrUnsupportedVersion)
 		c.expectClosed()
 	})
 	t.Run("hello twice", func(t *testing.T) {
-		c := dial(t, p.Couldyou, requesterHello())
+		c := dial(t, p.Requesters, requesterHello())
 		c.send(&protocol.Frame{Hello: requesterHello()})
 		c.expectError(protocol.ErrBadFrame)
 		c.expectClosed()
 	})
 	t.Run("garbage", func(t *testing.T) {
-		c := dialRaw(t, p.Couldyou)
+		c := dialRaw(t, p.Requesters)
 		protocol.WriteLine(c.nc, []byte(`{"hello":{"protocol":[1],"role":"requester","keyrings":null},"x":1}`))
 		c.expectError(protocol.ErrBadFrame)
 		c.expectClosed()
 	})
 	t.Run("a line over 64 KiB", func(t *testing.T) {
-		c := dial(t, p.Couldyou, requesterHello())
+		c := dial(t, p.Requesters, requesterHello())
 		c.nc.Write([]byte(strings.Repeat("a", protocol.MaxLine+10) + "\n"))
 		c.expectError(protocol.ErrTooLarge)
 		c.expectClosed()
@@ -274,7 +274,7 @@ func TestHelloRules(t *testing.T) {
 		settle()
 		b := dial(t, p.Runners, runnerHello("again"))
 		settle()
-		req := dial(t, p.Couldyou, requesterHello())
+		req := dial(t, p.Requesters, requesterHello())
 		req.send(&protocol.Frame{Environments: &protocol.Empty{}, Ref: u(1)})
 		f := req.recv()
 		found := false
@@ -291,8 +291,8 @@ func TestHelloRules(t *testing.T) {
 func TestRequestAndStatus(t *testing.T) {
 	_, p := start(t)
 	run := dial(t, p.Runners, runnerHello("prod"))
-	req := dial(t, p.Couldyou, requesterHello())
-	other := dial(t, p.Couldyou, requesterHello())
+	req := dial(t, p.Requesters, requesterHello())
+	other := dial(t, p.Requesters, requesterHello())
 	settle()
 
 	// A request goes to the runner, with conn.
@@ -325,7 +325,7 @@ func TestRequestAndStatus(t *testing.T) {
 
 func TestOffline(t *testing.T) {
 	_, p := start(t)
-	req := dial(t, p.Couldyou, requesterHello())
+	req := dial(t, p.Requesters, requesterHello())
 	req.send(&protocol.Frame{Sealed: sealed(t, protocol.SealedRequest, "nowhere", "runner"), Ref: u(1)})
 	f := req.expectError(protocol.ErrOffline)
 	if *f.Ref != 1 {
@@ -346,7 +346,7 @@ func TestOffline(t *testing.T) {
 
 func TestForbiddenFrames(t *testing.T) {
 	_, p := start(t)
-	req := dial(t, p.Couldyou, requesterHello())
+	req := dial(t, p.Requesters, requesterHello())
 	run := dial(t, p.Runners, runnerHello("prod"))
 	dev := dial(t, p.UI, deviceHello("dev"))
 	settle()
@@ -403,7 +403,7 @@ func TestDecisionAndQuestionsGoToTheRunner(t *testing.T) {
 	run := dial(t, p.Runners, runnerHello("prod"))
 	other := dial(t, p.Runners, runnerHello("staging"))
 	dev := dial(t, p.UI, deviceHello("dev"))
-	req := dial(t, p.Couldyou, requesterHello())
+	req := dial(t, p.Requesters, requesterHello())
 	settle()
 
 	dev.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: "prod", Envelope: signedDecision(t)}})
@@ -450,7 +450,7 @@ func TestJoinGoesToAllDevices(t *testing.T) {
 	_, p := start(t)
 	d1 := dial(t, p.UI, deviceHello("d1"))
 	d2 := dial(t, p.UI, deviceHello("d2"))
-	req := dial(t, p.Couldyou, requesterHello())
+	req := dial(t, p.Requesters, requesterHello())
 	settle()
 	req.send(&protocol.Frame{Join: &protocol.JoinFrame{Pin: hash("a"), Envelope: signedDecision(t)}, Ref: u(1)})
 	for _, d := range []*client{d1, d2} {
@@ -464,7 +464,7 @@ func TestJoinGoesToAllDevices(t *testing.T) {
 func TestKeyringCopies(t *testing.T) {
 	_, p := start(t)
 	dev := dial(t, p.UI, deviceHello("dev"))
-	req := dial(t, p.Couldyou, requesterHello())
+	req := dial(t, p.Requesters, requesterHello())
 	settle()
 
 	v1 := signedDecision(t) // any envelope will do: the relay opens nothing
@@ -540,7 +540,7 @@ func TestKeyringCopies(t *testing.T) {
 func TestKeyringAnswerIsSplitInFrames(t *testing.T) {
 	_, p := start(t)
 	dev := dial(t, p.UI, deviceHello("dev"))
-	req := dial(t, p.Couldyou, requesterHello())
+	req := dial(t, p.Requesters, requesterHello())
 	settle()
 	// Versions of about 6 KB each: 30 of them do not fit in one frame.
 	big := strings.Repeat("x", 6000)
@@ -648,7 +648,7 @@ func TestSlowClientIsClosed(t *testing.T) {
 		t.Errorf("the slow device got %d frames", n)
 	}
 	// The relay must still serve others.
-	req := dial(t, p.Couldyou, requesterHello())
+	req := dial(t, p.Requesters, requesterHello())
 	req.send(&protocol.Frame{Environments: &protocol.Empty{}, Ref: u(1)})
 	if f := req.recv(); f.Online == nil {
 		t.Fatalf("%+v", f)
