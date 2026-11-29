@@ -24,8 +24,9 @@ The column **When** has one of these values:
 The steps of the plan, from the first end-to-end path to the full product.
 Done: protocol, keyring, policy, relay, storage, invite, `couldyou`, the
 sandbox (with the exposures), the runner (`pasteless serve`), the plain text
-approval UI (`pasteless`), `pasteless invite` for a requester, and the verb rules
-(`internal/verbs`, used by the runner). A person can
+approval UI (`pasteless`), `pasteless invite` for a requester, a device and a runner,
+`pasteless join` (a device and a runner), and the verb rules (`internal/verbs`,
+used by the runner). A person can
 now run the first demo: `pasteless`, `invite`, `couldyou --join`, and
 `couldyou COMMAND`. Tests run the whole path, and a smoke test ran the real
 programs.
@@ -35,7 +36,6 @@ programs.
 | Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
 | Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
-| `pasteless join` for a device and a runner, with `pasteless invite --device` and `--runner`, and the rename of `couldyou.sock` to `requesters.sock`: accept ADR 0015, then build it | [ADR 0015](decisions/0015-join-device-and-runner.md), [design 5.8](design.md#58-invite-and-join) | next |
 | Members and teams: design the proposal flow, so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |

@@ -9,10 +9,19 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
-// inviteEnv finds the environment for an invite: the one that the user names,
-// or the only runner of the keyring.
+// InviteOptions say what invite to make (ADR 0011, ADR 0015).
+type InviteOptions struct {
+	Kind    string // "requester" (the default), "device" or "runner"
+	Env     string // requester: the environment of its requests. runner: its name
+	Replace bool   // runner: it replaces the runner that has this name
+	Life    time.Duration
+}
+
+// inviteEnv finds the environment for a requester invite: the one that the user
+// names, or the only runner of the keyring.
 func (u *UI) inviteEnv(name string) (string, error) {
 	runners := u.id.Org.Latest().Runners
 	if name != "" {
@@ -36,34 +45,82 @@ func (u *UI) inviteEnv(name string) (string, error) {
 	return "", fmt.Errorf("name the environment of the requester: %s", strings.Join(names, ", "))
 }
 
-// makeInvite makes an invite for a requester, and prints it (design 5.8,
-// ADR 0011). The invite lives in the memory of this process only.
-func (u *UI) makeInvite(env string, life time.Duration) error {
-	env, err := u.inviteEnv(env)
+// makeInvite makes an invite and prints it (design 5.8, ADR 0011, ADR 0015).
+// The invite lives in the memory of this process only.
+func (u *UI) makeInvite(o InviteOptions) error {
+	u.reload() // another program, such as `pasteless invite`, can have signed a version
+	req := invite.Request{Lifetime: o.Life}
+	var what, run string
+	switch o.Kind {
+	case "", "requester":
+		env, err := u.inviteEnv(o.Env)
+		if err != nil {
+			return err
+		}
+		req.Kind, req.Pin, req.Env = invite.KindRequester, u.id.User.Pin(), env
+		what = fmt.Sprintf("a requester that sends its commands to %q", env)
+		run = "In the sandbox of the agent, run:\n\n    couldyou --join %s\n\n"
+	case "device":
+		req.Kind, req.Pin = invite.KindDevice, u.id.User.Pin()
+		what = "a new device of yours"
+		run = "On the new machine, run:\n\n    pasteless join %s\n\n"
+	case "runner":
+		if o.Env == "" {
+			return errors.New("name the environment of the runner: invite runner NAME")
+		}
+		if _, taken := u.id.Org.Latest().RunnerFor(o.Env); taken && !o.Replace {
+			return fmt.Errorf("a runner has the name %q already: use replace to replace it", o.Env)
+		}
+		req.Kind, req.Pin, req.Env, req.Replace = invite.KindRunner, u.id.Org.Pin(), o.Env, o.Replace
+		what = fmt.Sprintf("a runner for the environment %q", o.Env)
+		if o.Replace {
+			what += " that replaces the runner that has this name now"
+		}
+		run = "On the server, run:\n\n    pasteless join %s\n\nThen start the runner with: pasteless serve " + shellWord(o.Env) + "\n\n"
+	default:
+		return fmt.Errorf("unknown kind of invite %q", o.Kind)
+	}
+	iv, err := u.inv.New(req)
 	if err != nil {
 		return err
 	}
-	iv, err := u.inv.New(invite.Request{Kind: invite.KindRequester, Pin: u.id.User.Pin(), Env: env, Lifetime: life})
-	if err != nil {
-		return err
-	}
-	u.printf("\nInvite for a requester that sends its commands to %q. It is valid until %s, and works once.\n",
-		env, iv.Expires.Local().Format("15:04:05"))
-	u.printf("In the sandbox of the agent, run:\n\n    couldyou --join %s\n\n", iv)
+	u.printf("\nInvite for %s. It is valid until %s, and works once.\n", what, iv.Expires.Local().Format("15:04:05"))
+	u.printf(run, iv)
 	return nil
 }
 
-// cmdInvite is the command `invite [ENV]` that the user types.
+// shellWord quotes a name for a command line, if it needs it.
+func shellWord(s string) string {
+	if strings.IndexFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("@%+=:,./-_", r))
+	}) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+const inviteUsage = "Use: invite [ENVIRONMENT]   or   invite device   or   invite runner NAME [replace]"
+
+// cmdInvite is the command `invite` that the user types.
 func (u *UI) cmdInvite(args []string) {
-	env := ""
-	if len(args) > 1 {
-		u.printf("Use: invite [ENVIRONMENT]\n")
+	var o InviteOptions
+	switch {
+	case len(args) == 0:
+	case args[0] == "device" && len(args) == 1:
+		o.Kind = "device"
+	case args[0] == "runner" && (len(args) == 2 || len(args) == 3 && args[2] == "replace"):
+		o.Kind, o.Env, o.Replace = "runner", args[1], len(args) == 3
+	case args[0] == "requester" && len(args) <= 2:
+		if len(args) == 2 {
+			o.Env = args[1]
+		}
+	case len(args) == 1 && args[0] != "device" && args[0] != "runner":
+		o.Env = args[0]
+	default:
+		u.printf("%s\n", inviteUsage)
 		return
 	}
-	if len(args) == 1 {
-		env = args[0]
-	}
-	if err := u.makeInvite(env, 0); err != nil {
+	if err := u.makeInvite(o); err != nil {
 		u.printf("%v\n", err)
 	}
 }
@@ -82,22 +139,35 @@ func (u *UI) exists(k protocol.KeyID) bool {
 	return false
 }
 
-// onJoin handles a `join` frame (ADR 0011). A join that is not valid gets no
-// answer: the UI writes it on the terminal, and does nothing else.
-func (u *UI) onJoin(jf *protocol.JoinFrame) {
+// onJoin handles a `join` frame (ADR 0011, ADR 0015). A join that is not valid
+// gets no answer: the UI writes it on the terminal, and does nothing else. It
+// returns true when it added a key to a keyring.
+func (u *UI) onJoin(jf *protocol.JoinFrame) bool {
 	u.reload() // another program can have signed a version
 	acc, err := u.inv.Handle(jf, u.exists)
 	if errors.Is(err, invite.ErrUnknownInvite) {
-		return // an invite of another program: it answers
+		return false // an invite of another program: it answers
 	}
 	if err != nil {
 		u.printf("\nI ignored a join: %v\n", err)
-		return
+		return false
 	}
+	switch acc.Invite.Kind {
+	case invite.KindRequester, invite.KindDevice:
+		return u.joinUserKey(acc)
+	case invite.KindRunner:
+		return u.joinRunner(acc)
+	}
+	u.printf("\nI cannot add a %s: this program does not handle this kind of invite.\n", acc.Invite.Kind)
+	return false
+}
+
+// joinUserKey adds a requester or a device to the user keyring.
+func (u *UI) joinUserKey(acc *invite.Accepted) bool {
 	changes, err := acc.UserChanges(u.now())
 	if err != nil {
 		u.printf("\nI cannot add this key: %v\n", err)
-		return
+		return false
 	}
 	v, err := u.id.User.Propose(u.id.Device.Signer(), changes...)
 	if err == nil {
@@ -108,19 +178,53 @@ func (u *UI) onJoin(jf *protocol.JoinFrame) {
 	}
 	if err != nil {
 		u.printf("\nI could not sign the new version of your keyring: %v\n", err)
-		return
+		return false
 	}
 	for _, f := range protocol.ChainFrames(u.id.User.Pin(), u.id.User.Version(), []protocol.Envelope{v}) {
 		u.send(f)
 	}
-	u.printf("\nAdded the %s %q to your keyring (version %d). Its key works for %s.\n",
-		acc.Invite.Kind, acc.Join.Name, u.id.User.Version(), "7 days")
+	extra := ""
+	if acc.Invite.Kind == invite.KindRequester {
+		extra = " Its key works for 7 days."
+	}
+	u.printf("\nAdded the %s %q to your keyring (version %d).%s\n", acc.Invite.Kind, acc.Join.Name, u.id.User.Version(), extra)
+	return true
+}
+
+// joinRunner adds a runner to the personal organization keyring, with the
+// default policy for its environment (ADR 0015).
+func (u *UI) joinRunner(acc *invite.Accepted) bool {
+	pub, err := acc.Key.PublicKey()
+	if err != nil {
+		u.printf("\nI cannot add this runner: %v\n", err)
+		return false
+	}
+	x, err := acc.Join.X25519.PublicKey()
+	if err != nil {
+		u.printf("\nI cannot add this runner: %v\n", err)
+		return false
+	}
+	env := *acc.Invite.Env
+	have := u.id.Org.Version()
+	if err := u.id.AddLocalRunner(env, pub, x, acc.Replace); err != nil {
+		if errors.Is(err, store.ErrNameTaken) {
+			u.printf("\nI did not add the runner: a runner has the name %q already.\n", env)
+		} else {
+			u.printf("\nI could not sign the new version of your keyring: %v\n", err)
+		}
+		return false
+	}
+	if err := u.publishOrg(have); err != nil {
+		u.printf("\nI signed the version, but I could not send it to the relay: %v\n", err)
+	}
+	u.printf("\nAdded the runner %q to your keyring (version %d).\n", env, u.id.Org.Version())
+	return true
 }
 
 // RunInvite is `pasteless invite`: it makes an invite, prints it, and waits
 // for the join of the new key. It does not show reviews and does not start a
 // runner. The invite lives in this process, so it must keep running.
-func RunInvite(ctx context.Context, o Options, env string, life time.Duration) error {
+func RunInvite(ctx context.Context, o Options, opt InviteOptions) error {
 	u, ctx, done, err := open(ctx, o)
 	if err != nil {
 		return err
@@ -129,7 +233,7 @@ func RunInvite(ctx context.Context, o Options, env string, life time.Duration) e
 	if err := u.connect(false); err != nil {
 		return err
 	}
-	if err := u.makeInvite(env, life); err != nil {
+	if err := u.makeInvite(opt); err != nil {
 		return err
 	}
 	for {
@@ -138,12 +242,8 @@ func RunInvite(ctx context.Context, o Options, env string, life time.Duration) e
 			if !ok {
 				return errors.New("the connection to the relay closed")
 			}
-			if f.Join != nil {
-				before := u.id.User.Version()
-				u.onJoin(f.Join)
-				if u.id.User.Version() > before {
-					return nil
-				}
+			if f.Join != nil && u.onJoin(f.Join) {
+				return nil
 			}
 		case <-time.After(time.Second):
 			if u.inv.Pending() == 0 {

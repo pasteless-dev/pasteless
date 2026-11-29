@@ -72,17 +72,22 @@ func runUI(args []string) {
 	}
 }
 
-// runInvite is `pasteless invite`: it makes an invite for a requester, prints
-// it, and waits until the requester joins (design 5.8, ADR 0011).
+// runInvite is `pasteless invite`: it makes an invite, prints it, and waits
+// until the new key joins (design 5.8, ADR 0011, ADR 0015).
 func runInvite(args []string) {
 	fs := flag.NewFlagSet("invite", flag.ExitOnError)
-	env := fs.String("env", "", "the environment that the requester uses (default: the only runner of your keyring)")
+	device := fs.Bool("device", false, "invite a new device of yours")
+	runnerKind := fs.Bool("runner", false, "invite a runner (with --env NAME)")
+	env := fs.String("env", "", "requester: the environment that it uses (default: the only runner of your keyring). runner: its name")
+	replace := fs.Bool("replace", false, "runner: it replaces the runner that has this name")
 	life := fs.Duration("lifetime", 0, "how long the invite lasts (default 10m, at most 24h)")
 	dataDir := fs.String("data-dir", "", "the data directory")
 	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
 	fs.Parse(args)
-	if fs.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: pasteless invite [--env NAME] [--lifetime DURATION]")
+	if fs.NArg() > 0 || *device && *runnerKind || *replace && !*runnerKind {
+		fmt.Fprintln(os.Stderr, "usage: pasteless invite [--env NAME] [--lifetime D]")
+		fmt.Fprintln(os.Stderr, "       pasteless invite --device [--lifetime D]")
+		fmt.Fprintln(os.Stderr, "       pasteless invite --runner --env NAME [--replace] [--lifetime D]")
 		os.Exit(2)
 	}
 	if *relayDir == "" {
@@ -92,10 +97,18 @@ func runInvite(args []string) {
 		}
 		*relayDir = d
 	}
+	kind := "requester"
+	switch {
+	case *device:
+		kind = "device"
+	case *runnerKind:
+		kind = "runner"
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	o := approval.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true, In: strings.NewReader(""), Out: os.Stdout}
-	if err := approval.RunInvite(ctx, o, *env, *life); err != nil {
+	err := approval.RunInvite(ctx, o, approval.InviteOptions{Kind: kind, Env: *env, Replace: *replace, Life: *life})
+	if err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}
 }

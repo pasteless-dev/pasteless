@@ -193,3 +193,20 @@ a user who makes them reachable by others makes this control weaker.
 Docs updated: none yet. `docs/design.md` sections 2.4, 3.5, 4.9, 4.11, 5.8 and
 5.14 change when this ADR is accepted (the commands, and the name of the
 socket).
+
+Notes after acceptance (2026-11-29), from the code:
+- The plain text approval UI has these forms: `invite` (a requester, for the only
+  runner of the keyring), `invite ENV`, `invite requester [ENV]`, `invite device`
+  and `invite runner NAME [replace]`. The separate command `pasteless invite`
+  has the options `--device`, `--runner --env NAME [--replace]` and `--env NAME`.
+- The UI reads the keyrings again from the data directory before it makes an
+  invite and before it handles a join. Another program, such as `pasteless
+  invite`, can have signed a new version.
+- A runner that joined has a `device/` directory in its data directory, with a
+  lock and no key: the store takes the lock when it writes a chain. It has no
+  device key and no `self.json`, as the ADR says.
+- The joiner verifies an organization chain with the user chains of the signers,
+  which it asks from the relay. The device join does this for the personal
+  organization only.
+- `--dir` and `PASTELESS_SOCKET` name the socket of the requesters. `--dir`
+  defaults to `$XDG_RUNTIME_DIR/pasteless`.

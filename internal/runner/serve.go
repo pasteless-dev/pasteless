@@ -88,6 +88,26 @@ func orgPin(st *store.Store, rd *store.RunnerDir) (protocol.Hash, error) {
 	return self.PersonalOrg, nil
 }
 
+// WriteOrgFile writes `org.json` in the directory of a runner: the pin of the
+// organization keyring that the runner serves (ADR 0012, ADR 0015). `pasteless
+// join` writes it, and `pasteless serve` reads it.
+func WriteOrgFile(runnerDir string, pin protocol.Hash) error {
+	if !pin.Valid() {
+		return fmt.Errorf("runner: bad pin %q", string(pin))
+	}
+	b, err := json.Marshal(orgFile{Format: orgFormat, Pin: pin})
+	if err != nil {
+		return err
+	}
+	return store.WriteAtomic(filepath.Join(runnerDir, "org.json"), b)
+}
+
+// HasOrgFile reports whether the runner directory has `org.json`.
+func HasOrgFile(runnerDir string) bool {
+	_, err := os.Stat(filepath.Join(runnerDir, "org.json"))
+	return err == nil
+}
+
 // publicFile is what `public.json` has: the public keys of the runner. The
 // approval UI reads it to add a local runner to the keyring (ADR 0012).
 type publicFile struct {

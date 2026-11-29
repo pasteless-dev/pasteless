@@ -574,3 +574,32 @@ func FuzzParseInvite(f *testing.F) {
 		}
 	})
 }
+
+func TestReplaceStaysInTheInviter(t *testing.T) {
+	in := NewInviter(nil)
+	iv, err := in.New(Request{Kind: KindRunner, Pin: hash("a"), Env: "prod", Replace: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The string does not say that the runner may replace another.
+	if strings.Contains(iv.String(), "replace") {
+		t.Error("the invite string carries the replace flag")
+	}
+	jf, err := NewJoin(iv, joiner("one", iv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, err := in.Handle(jf, nil)
+	if err != nil || !acc.Replace {
+		t.Fatalf("%+v %v", acc, err)
+	}
+	// An invite without the flag does not replace.
+	iv2, _ := in.New(Request{Kind: KindRunner, Pin: hash("a"), Env: "prod"})
+	jf2, err := NewJoin(iv2, joiner("two", iv2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acc2, err := in.Handle(jf2, nil); err != nil || acc2.Replace {
+		t.Fatalf("%+v %v", acc2, err)
+	}
+}

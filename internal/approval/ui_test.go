@@ -457,7 +457,7 @@ func TestRunInvite(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- RunInvite(ctx, o, "", 0) }()
+	go func() { done <- RunInvite(ctx, o, InviteOptions{}) }()
 
 	waitFor(t, "the invite", func() bool { return strings.Contains(l.out.String(), "couldyou --join ") })
 	text := l.out.String()
@@ -492,7 +492,7 @@ func TestRunInviteNeedsARunnerOrAName(t *testing.T) {
 	if _, err := store.FirstStart(st, "alice", "laptop"); err != nil {
 		t.Fatal(err)
 	}
-	err := RunInvite(context.Background(), l.options(), "", 0)
+	err := RunInvite(context.Background(), l.options(), InviteOptions{})
 	if err == nil || !strings.Contains(err.Error(), "no runner") {
 		t.Fatalf("%v", err)
 	}
@@ -516,7 +516,7 @@ func TestRunInviteExpires(t *testing.T) {
 		}
 		return now
 	}
-	err := RunInvite(context.Background(), o, "", time.Minute)
+	err := RunInvite(context.Background(), o, InviteOptions{Life: time.Minute})
 	if err == nil || !strings.Contains(err.Error(), "the invite is gone") {
 		t.Fatalf("%v", err)
 	}

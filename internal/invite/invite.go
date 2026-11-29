@@ -207,6 +207,7 @@ type pending struct {
 	inv      *Invite
 	used     bool
 	failures int
+	replace  bool // a runner may replace the runner of its environment (ADR 0015)
 }
 
 // NewInviter makes an Inviter. now can be nil for the real clock.
@@ -225,6 +226,10 @@ type Request struct {
 	Org      string   // member
 	Roles    []string // member
 	Lifetime time.Duration
+	// Replace lets a joining runner replace the runner that has its environment.
+	// The invite string does not carry it: the joiner must not choose it
+	// (ADR 0015).
+	Replace bool
 }
 
 // ErrTooManyPending is returned when the Inviter has MaxPending invites.
@@ -257,6 +262,9 @@ func (i *Inviter) New(r Request) (*Invite, error) {
 	if err := i.Add(iv); err != nil {
 		return nil, err
 	}
+	i.mu.Lock()
+	i.pending[iv.ID()].replace = r.Replace
+	i.mu.Unlock()
 	return iv, nil
 }
 
@@ -295,9 +303,10 @@ func (i *Inviter) Pending() int {
 
 // Accepted is a join that passed all the checks.
 type Accepted struct {
-	Invite *Invite
-	Join   *Join
-	Key    protocol.KeyID
+	Invite  *Invite
+	Join    *Join
+	Key     protocol.KeyID
+	Replace bool // the invite lets a runner replace the runner of its environment
 }
 
 // Why a join was ignored. The approval UI never sends these to the sender
@@ -366,7 +375,7 @@ func (i *Inviter) Handle(f *protocol.JoinFrame, exists func(protocol.KeyID) bool
 		return nil, ErrKeyExists
 	}
 	p.used = true
-	return &Accepted{Invite: iv, Join: &j, Key: j.Key}, nil
+	return &Accepted{Invite: iv, Join: &j, Key: j.Key, Replace: p.replace}, nil
 }
 
 func equalPtr(a, b *string) bool {
