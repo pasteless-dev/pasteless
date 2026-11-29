@@ -6,7 +6,7 @@ Date: 2026-11-29
 ADR 0011 gives the invite string, the `join` message and the checks of the
 approval UI. The plain text approval UI can already make an invite for a
 requester, and `couldyou --join` uses it. Section 5.8 of the design also lists
-the invites for a device, a runner and a member. These parts are not decided:
+the invites for a device and a runner. These parts are not decided:
 
 - The commands to make these invites, and the command of the joiner.
 - Which socket the joiner uses. A runner cannot send `join` on `runners.sock`
@@ -17,9 +17,6 @@ the invites for a device, a runner and a member. These parts are not decided:
 - How a machine that is not the one of the user reaches the relay. Version 1
   has no pasteless.dev, and the sockets of the relay are local. This ADR does
   not decide it.
-- Members. A member joins an organization. Organizations other than the
-  personal one of the first start (section 5.9) are a feature of pasteless.dev,
-  not of the programs of this repository.
 
 The use case that drives this ADR: a runner on a server (a VPS), and the
 approval UI on the laptop of the user.
@@ -28,11 +25,9 @@ approval UI on the laptop of the user.
 
 ### Scope
 This ADR covers the join of a **device** (to the user keyring) and of a
-**runner** (to the personal organization keyring). It does not cover a
-**member**. Organizations with several members are a feature of pasteless.dev:
-the open-source programs know the personal organization only. A member joins
-through pasteless.dev, so the join of a member waits for its transport. The kind
-`member` stays in the invite code of ADR 0011, and the commands below refuse it.
+**runner** (to the personal organization keyring, the one of the first start,
+section 5.9). Nothing in it depends on how an organization is made or managed.
+The keyring format and the invites are the same for every organization.
 
 ### The commands
 On the machine of the user (the approval UI):
@@ -66,7 +61,7 @@ pasteless join [--data-dir DIR] [--dir DIR] [--name TEXT] STRING
 - `runner`: it makes a runner key for the environment of the invite. With
   `--name` it stops: "a runner has no nickname".
 - `requester`: it stops with "use `couldyou --join`".
-- `member`: it stops with "not supported yet".
+- any other kind: it stops, and says that it does not handle this kind.
 
 ### The transport
 The joiner connects to the socket of the **requesters** as a requester (the
@@ -192,12 +187,6 @@ a user who makes them reachable by others makes this control weaker.
 - **Nicknames of runners.** Who has the authority to give them? See "Names".
 - **The 30 seconds.** Should the UI tell the runners about a new device, so that
   reviews reach it at once?
-- **Members and teams.** They need pasteless.dev. The open-source programs only
-  verify the organization keyrings that they get (a runner does), and the
-  protocol and the keyring format stay in this repository. Which commands of
-  section 5.8 (`pasteless invite --member`) belong to the programs here, and
-  which to the connection with pasteless.dev, is a question for the transport
-  ADR.
 - **A runner of another unix user.** It cannot reach the relay of this user
   (design 2.4). The transport of pasteless.dev must serve it.
 

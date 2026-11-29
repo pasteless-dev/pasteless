@@ -36,7 +36,7 @@ programs.
 | Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
 | `pasteless join` for a device and a runner, with `pasteless invite --device` and `--runner`, and the rename of `couldyou.sock` to `requesters.sock`: accept ADR 0015, then build it | [ADR 0015](decisions/0015-join-device-and-runner.md), [design 5.8](design.md#58-invite-and-join) | next |
-| Members and teams are a pasteless.dev feature: the join of a member, the admin role and the making of an organization wait for its transport. Decide which commands of design 5.8 stay in the programs of this repository | [ADR 0015](decisions/0015-join-device-and-runner.md), [design 5.8](design.md#58-invite-and-join) | later |
+| Members and teams: design the proposal flow, so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
