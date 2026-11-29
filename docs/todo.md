@@ -35,7 +35,8 @@ programs.
 | Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
 | Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
-| Flows for a device, a runner and a member (`pasteless join`) | [design 5.8](design.md#58-invite-and-join) | v1 |
+| `pasteless join` for a device and a runner, with `pasteless invite --device` and `--runner`: accept ADR 0015, then build it | [ADR 0015](decisions/0015-join-device-and-runner.md), [design 5.8](design.md#58-invite-and-join) | next |
+| Members and teams: a flow to make an organization, to give the admin role, and to invite a member (`pasteless join` for a member) | ADR 0015, [design 5.5](design.md#55-the-organization-keyring) | v1 |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
@@ -99,6 +100,8 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | A review that nobody decides stays until a decision arrives: no timer makes a new one after 60 minutes | [ADR 0004](decisions/0004-review-expiry.md), [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | One organization for each runner: say it in the design | ADR 0012 | v1 |
 | Verb rules: add the programs that the first table leaves out (`podman`, `aws`, `gcloud`, `az`, `apt`, `dnf`, `pacman`, `npm`, `pip`, `ip`) and grow the corpus | [ADR 0014](decisions/0014-verb-rules.md) | v1 |
+| Join: the mode of a socket that `ssh` forwards, and a command that starts the forwarding (`--via`) | ADR 0015 | check |
+| Join: names of devices that are the same, and telling the runners about a new device at once | ADR 0015 | later |
 | Verb rules, open questions: the dependency `mvdan.cc/sh/v3`, removing `BASH_ENV` and `ENV`, the version of the rules in the review, the list of irreversible deletes (`rm` stays irreversible for now: revisit with the history, for example for files in `/tmp`), `xargs` and `find -exec` with `{}` | ADR 0014 | v1 |
 | Auto-accept covers only commands that the rules know, so scripts, `python`, `ssh` and `make` always need a person: revisit how to grow the coverage without weakening it | [ADR 0014](decisions/0014-verb-rules.md), [design 6.11](design.md#611-auto-accept) | later |
 | Verb rules: scratch commands. A command that only touches files in `/tmp` or `/var/tmp` (`rm`, `touch`, `mkdir`, `cp`, `mv`) is a write at most, or no effect in mode `read`, as a redirection to `/tmp` is. In mode `write`, `/tmp` is the real `/tmp`: decide with the history | [ADR 0014](decisions/0014-verb-rules.md) | later |
