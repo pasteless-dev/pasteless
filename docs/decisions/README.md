@@ -25,3 +25,4 @@ The rows with status `proposed` are the open questions.
 | [0018](0018-auto-acceptable.md) | The auto-accept check: `auto_acceptable` and `blockers` | accepted |
 | [0019](0019-every-runner-has-an-advisor.md) | Every runner runs an advisor; the policy has no field `advisor` | accepted |
 | [0020](0020-advice-and-the-record.md) | Advice, and what the history record keeps about it | accepted |
+| [0021](0021-workers-in-the-relay.md) | Workers in the relay: a role, a socket, two frames, and no queue | proposed |

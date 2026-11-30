@@ -108,10 +108,12 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Verb rules: scratch commands. A command that only touches files in `/tmp` or `/var/tmp` (`rm`, `touch`, `mkdir`, `cp`, `mv`) is a write at most, or no effect in mode `read`, as a redirection to `/tmp` is. In mode `write`, `/tmp` is the real `/tmp`: decide with the history | [ADR 0014](decisions/0014-verb-rules.md) | later |
 | Verb rules: stricter rules that the owner of a host adds, and a way to grow the table from the unclassified commands of the history | ADR 0014 | later |
 | Facts to check: the maintenance of `mvdan.cc/sh/v3` (maintainers, age) | ADR 0014 | check |
+| Workers in the relay: accept ADR 0021, then build the role `worker`, `workers.sock`, `ready`, `no-worker` and `busy`, and a fake worker for the relay tests | [ADR 0021](decisions/0021-workers-in-the-relay.md) | later |
+| Workers in the relay, open questions: more than one job for a worker (a `capacity` in `hello`), the size of a job against the 64 KiB frame, a worker lost in the middle of a job, fairness between runners | [ADR 0021](decisions/0021-workers-in-the-relay.md) (Open questions) | later |
 | Advice in the record, open questions: reviews that were renewed, and the outcome of a command | [ADR 0020](decisions/0020-advice-and-the-record.md) (Open questions) | later |
 | Advisor command, open question: a review that shows before the advice | [ADR 0016](decisions/0016-advisor-command.md) (Open questions) | later |
 | Advisor workers: accept ADR 0017, then build them (the kind `worker`, the types `advice_request` and `advice`, `pasteless advise`, the worker program, a fake worker) | [ADR 0017](decisions/0017-advisor-workers.md) | later |
-| Advisor workers, open questions: per-task trust, several workers for one job, rotation of the key of a worker, the brief and the index of the organization, subscriptions, latency | [ADR 0017](decisions/0017-advisor-workers.md) (Open questions) | later |
+| Advisor workers, open questions: the numbers and the jitter for retries when the pool is busy, a deadline in the job, the size of a job, per-task trust, several workers for one job, rotation of the key of a worker, the brief and the index of the organization, subscriptions, latency of a model | [ADR 0017](decisions/0017-advisor-workers.md) (Open questions) | later |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | Sub-reaper or cgroup to end a command with no pid namespace: today a process that was cut from its parent escapes the kill | [ADR 0013](decisions/0013-exposures.md) | next |
 | More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |
