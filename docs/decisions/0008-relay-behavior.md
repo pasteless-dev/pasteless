@@ -101,3 +101,5 @@ Docs updated: none.
 
 Note (2026-11-29): ADR 0015 renames `couldyou.sock` to `requesters.sock`, and the
 directory `couldyou/` to `requesters/`.
+
+Note (2026-12-01): ADR 0021 adds the socket `advisors.sock` (at most 64 connections) and the routing of jobs and advice. The relay keeps one flag, idle or busy, for each advisor.

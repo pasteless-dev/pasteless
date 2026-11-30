@@ -1,5 +1,5 @@
 # 0021. Advisors in the relay
-Status: proposed
+Status: accepted
 Date: 2026-11-30
 
 ## Context
@@ -89,8 +89,8 @@ The two codes join the table of ADR 0007.
 - The code needs these changes: the role, the socket and the flag in
   `internal/relay`; the frames; the limits of the roles; the two error codes;
   the test of the relay with a fake advisor.
-- Design 2.4 (the sockets, the table of connections, the routing) and 4.6 change
-  when this ADR is accepted, and ADR 0007 and ADR 0008 get a note.
+- Design 2.4 (the sockets, the table of connections, the routing), 3.3, 3.5, 4.4,
+  4.6, 4.9, 5.14 and 8 follow this ADR. ADR 0007 and ADR 0008 have a note.
 
 ## Open questions
 - **The size of a job.** Version 0 has no diff (ADR 0022), so a job is small.
@@ -116,4 +116,4 @@ The two codes join the table of ADR 0007.
   serves them in the order of arrival. No runner can take all the advisors for
   long, because a job takes one advisor. Check this with more runners.
 
-Docs updated: none yet.
+Docs updated: `docs/design.md` sections 2.4, 3.3, 3.5, 4.4, 4.6, 4.9, 5.14 and 8.

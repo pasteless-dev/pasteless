@@ -142,3 +142,5 @@ Docs updated: `docs/design.md` sections 2.4, 4.4 and 4.6.
 
 Note (2026-11-28): ADR 0012 adds the error codes `bad-request`,
 `bad-signature`, `unknown-key`, `expired-key`, `not-member` and `unknown-id`.
+
+Note (2026-12-01): ADR 0021 adds the role `advisor`, the frame `ready`, the sealed types `advice_request` and `advice`, and the error codes `no-advisor` and `busy`. The relay adds `conn` to a job, and an advisor copies it into its advice.

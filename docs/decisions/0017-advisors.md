@@ -1,5 +1,5 @@
 # 0017. Advisors
-Status: proposed
+Status: accepted
 Date: 2026-11-30
 
 ## Context
@@ -293,7 +293,5 @@ advice command (see "The advice command asks the runner").
   seconds. Does the advisor report its latency, and does the timeout depend on
   it?
 
-Docs updated: none yet. When this ADR is accepted, `docs/design.md` changes:
-the glossary (the term job), section 5.8 (the invite of an advisor), section 4.7
-(the field `advisor` and `origin`) and section 6.7. ADR 0021 changes section
-2.4.
+Docs updated: `docs/design.md` the glossary (the term job), sections 4.7,
+5.5, 5.8 and 6.7. ADR 0021 (proposed) changes section 2.4.

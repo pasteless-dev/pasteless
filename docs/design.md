@@ -46,6 +46,7 @@ synonyms for these terms.
 | **Approval UI mode** | The setting of an approval UI for one environment that says what it may auto-accept: `read` or `write` (section 6.11). |
 | **Fact** | A statement about a request that the runner computes with code. A fact never comes from a model, and never comes from text of the agent. |
 | **Advice command** | The program that the runner starts to get advice on a request. It can call a model, ask the advisors of the organization (`pasteless advise`), or be a script. It runs on the machine of the runner. |
+| **Job** | The message that asks an advisor for advice on one request (ADR 0017). The advisor answers with advice. |
 | **Advisor** | A machine of the organization that gives advice (ADR 0017). It is in the organization keyring. It is not the advice command. Where the text says "the advisor" about a judgment of a request, it means whoever gave the advice: an advisor, or the advice command. |
 | **Advice** | What the advisor says about a request: a recommendation (accept or reject), a strength, a judgment of the declared mode, and an explanation. The advice is an opinion. A person or the auto-accept rule can follow it or ignore it, and the history record shows which. |
 | **Review** | The message from the runner to the devices: the request, the facts, the diff, the advice, the history. |
@@ -227,13 +228,15 @@ machines: it forwards messages that it cannot read, make or change.
  sandbox A ── couldyou ──▶│ requesters.sock   runners.sock │◀── runner chmd@laptop:code/a
  sandbox B ── couldyou ──▶│                                │◀── runner chmd@laptop:code/b
                           │     relay           ui.sock    │◀── approval UI
+                          │                 advisors.sock  │◀── advisor
                           └────────────────────────────────┘
 ```
 
 - **One relay for each user on each machine.** It keeps nothing on
   disk. In memory, it keeps only:
-  - the table of connections: the environment of each runner and the
-    keys of each approval UI, from their `hello`;
+  - the table of connections: the environment of each runner, the
+    keys of each approval UI and the key of each advisor, from their
+    `hello`, and for each advisor a flag: idle or busy (ADR 0021);
   - copies of keyrings and policies (below);
   - the number of each connection (`conn`, ADR 0007). It adds it when it
     forwards a request or a question to a runner. The runner copies it
@@ -244,7 +247,7 @@ machines: it forwards messages that it cannot read, make or change.
   belong to the runner. When it restarts, nothing is lost. The runners
   and the approval UIs connect again and send their keyrings, and a
   `couldyou` that waited uses `--resume`.
-- **Three sockets, one for each kind of client.** The socket decides
+- **Four sockets, one for each kind of client.** The socket decides
   the role of a connection. Nothing else does.
   - `$XDG_RUNTIME_DIR/pasteless/requesters/requesters.sock` is for
     `couldyou`. It is alone in its directory, because sandboxes mount
@@ -253,12 +256,14 @@ machines: it forwards messages that it cannot read, make or change.
     and ask `hello`, `wait`, `get`, `keyring` and `environments`.
   - `$XDG_RUNTIME_DIR/pasteless/runners.sock` is for runners.
   - `$XDG_RUNTIME_DIR/pasteless/ui.sock` is for approval UIs.
+  - `$XDG_RUNTIME_DIR/pasteless/advisors.sock` is for advisors (ADR 0017).
   Each client sends the same `hello` as to pasteless.dev, with its
   role. The relay refuses a `hello` whose role is not the role of the
-  socket. Sandboxes never see `runners.sock` and `ui.sock`, and the
-  bwrap sandbox of each command hides them (section 5.14). Thus an
-  agent cannot connect as a runner and take the name of an
-  environment, or connect as an approval UI. Later, `runners.sock` can
+  socket. Sandboxes never see `runners.sock`, `ui.sock` and
+  `advisors.sock`, and the bwrap sandbox of each command hides them
+  (section 5.14). Thus an agent cannot connect as a runner and take the
+  name of an environment, connect as an approval UI, or connect as an
+  advisor and read reviews. Later, `runners.sock` can
   be open to runners of other unix users, without `ui.sock`.
 - **It routes with the fields in clear** of the sealed envelope
   (`type`, `env`, `to`), and with what each client said in its
@@ -272,6 +277,11 @@ machines: it forwards messages that it cannot read, make or change.
   - a later `wait`, and a `get`, go to the runner of the environment,
     which keeps its statuses and outputs;
   - a history record goes to its readers;
+  - a job goes to one idle advisor whose key is in `to`, with `conn`, and
+    the relay keeps nothing about it. The advice goes back to the
+    runner by `conn`. With no such advisor, the relay answers
+    `no-advisor`, and with advisors that are all busy it answers `busy`,
+    at once (ADR 0021);
   - a `join` goes to all the connected approval UIs. Only the one that
     made the invite can verify its secret.
 - **It keeps copies of keyrings and policies, as pasteless.dev does.**
@@ -364,8 +374,8 @@ In order of importance:
    variations of a command against the advisor.
 9. **A command cannot read the keys of Pasteless.** The runner runs every
    command in a bwrap sandbox. The sandbox hides the state directory of
-   every runner, the directory of the approval UI, `runners.sock` and
-   `ui.sock`.
+   every runner, the directory of the approval UI, `runners.sock`,
+   `ui.sock` and `advisors.sock`.
 10. **A third party cannot act as the agent.** Without the requester
     key, its requests are refused.
 11. **An admin cannot act as a member.** An admin cannot add a device
@@ -458,8 +468,8 @@ these things:
 - It mounts the directory of `requesters.sock`
   (`$XDG_RUNTIME_DIR/pasteless/couldyou/`) read-only, at
   `/run/pasteless/` by default (section 4.11). Otherwise the agent can
-  replace the socket with its own. It never mounts `runners.sock` or
-  `ui.sock`.
+  replace the socket with its own. It never mounts `runners.sock`,
+  `ui.sock` or `advisors.sock`.
 - It gives no other way to the host: no container runtime socket, no
   host process namespace, no SSH agent.
 - It mounts read-only the files that the host runs without review:
@@ -541,7 +551,7 @@ recipients:
 
 - One frame for each line, as JSON. Base64 has no line breaks. A frame
   is an object with exactly one body key (`hello`, `sealed`, `decision`,
-  `join`, `policy`, `keyrings`, a question, `online` or `error`), and
+  `join`, `policy`, `keyrings`, `ready`, a question, `online` or `error`), and
   the optional numbers `ref` (chosen by the asker) and `conn` (set by the
   relay or the server, to send answers back). The fields, the answers,
   the error codes and which role may send which frame are in ADR 0007.
@@ -576,7 +586,7 @@ make a command run.
 
 | Question | Asks |
 |---|---|
-| `hello` | "These are my versions and my role." A runner also names its environment, and an approval UI its keys. |
+| `hello` | "These are my versions and my role." A runner also names its environment, an approval UI its keys, and an advisor its key. |
 | `wait` | "Send me the `status` of request ID when there is one, or after N seconds." |
 | `get` | "Send me the blob with this hash." |
 | `keyring` | "Send me the versions of the keyring with this pin, after version N." For an organization, the answer also has the newest policy of each of its environments. |
@@ -654,9 +664,13 @@ package, with test vectors.
   git repository.
 - `advice` is the advice as the advisor gave it. The runner never
   changes it. It is `null` when the review has no advice (section 6.7).
-- `origin` says where the advice comes from. It is present only with
-  `advice`. Its value is `"command"`: the command of the runner gave the
-  advice, and the runner did not verify the `name` in it (ADR 0016).
+- `origin` says where the advice comes from: `"command"`, or `"advisor"`
+  when an advisor of the organization signed it (ADR 0017). With
+  `"advisor"`, the review also has the key of that advisor in `advisor`,
+  and the approval UI shows the name that the keyring gives, not the name
+  in the advice. It is present only with `advice`. With `"command"`, the
+  command of the runner gave the advice, and the runner did not verify the
+  `name` in it (ADR 0016).
 - `auto_acceptable` and `blockers`: whether an approval UI may auto-accept
   this review, and the facts that block it (section 6.8). `blockers` is
   empty when `auto_acceptable` is true.
@@ -728,9 +742,11 @@ or
 - `no_advice` is `""` when `advice` is not `null`. Else it says why:
   `no_command` (the runner has no advice command), `failed` (the command
   did not start, or ended with an error), `timeout` (it did not end in
-  time), `bad_output` (the output is not valid advice) or `no_review`
-  (the request ended with no review). Every record has `advice` or
-  `no_advice`.
+  time), `bad_output` (the output is not valid advice), `no_review`
+  (the request ended with no review), `no_advisor` (no advisor is
+  connected) or `busy` (all advisors are busy, ADR 0017). Every record has
+  `advice` or `no_advice`. When an advisor gave the advice, `advice` also
+  has the key of the advisor.
 - The record does not say if a person or the auto-accept rule decided.
   The advice and the status show if the advice was followed (ADR 0020).
 
@@ -765,6 +781,7 @@ exact lines.
 | `couldyou` to the relay | `requesters.sock` | None: the sandbox reaches the socket | Requests, `join`, questions |
 | Runner to the relay | `runners.sock` | None: only processes of the user reach the socket | All |
 | Approval UI to the relay | `ui.sock` | None: only processes of the user reach the socket | All |
+| Advisor to the relay | `advisors.sock` | None: only processes of the user reach the socket | `ready`, advice |
 | `couldyou` to pasteless.dev | HTTPS | A signature of the requester key over a challenge | All |
 | Runner to pasteless.dev | WebSocket over HTTPS, opened by the runner | A signature of the runner key over a challenge | All |
 | Approval UI to pasteless.dev | WebSocket over HTTPS | A signature of the device key over a challenge | All |
@@ -974,7 +991,8 @@ A version:
    {"add": "member", "user": "sha256:<pin of a user keyring>",
     "name": "alice", "roles": ["sre"]},
    {"set": "roles", "user": "sha256:<pin of bob>", "roles": ["admin", "sre"]},
-   {"add": "runner", "key": "ed25519:…", "x25519": "…", "env": "prod"}],
+   {"add": "runner", "key": "ed25519:…", "x25519": "…", "env": "prod"},
+   {"add": "advisor", "key": "ed25519:…", "x25519": "…", "name": "gpu-box"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
 
@@ -984,7 +1002,8 @@ The state that the changes give:
 {"name": "acme",
  "members": [{"user": "sha256:<pin of a user keyring>", "name": "alice",
               "roles": ["sre"], "excluded": []}],
- "runners": [{"key": "ed25519:…", "x25519": "…", "env": "prod"}]}
+ "runners": [{"key": "ed25519:…", "x25519": "…", "env": "prod"}],
+ "advisors": [{"key": "ed25519:…", "x25519": "…", "name": "gpu-box"}]}
 ```
 
 - A member is the pin of a user keyring, with roles. The organization
@@ -995,6 +1014,11 @@ The state that the changes give:
   signer knew (section 4.1, rule 7). A holder checks the signature against
   the devices of that version, so that the history of the chain stays
   valid when a device is removed later.
+- An advisor is a machine that gives advice, not a member (ADR 0017). It
+  has no roles. It cannot sign a keyring version, a policy or a
+  decision, and it cannot approve. It can only sign advice. The
+  advisors that an organization invites are the advisors that can read
+  its reviews.
 - One version can contain many changes. An admin signs a set of
   changes with one gesture.
 - `excluded` is the list of keys of this member that the organization
@@ -1046,6 +1070,7 @@ socket that the joiner uses (`requesters.sock`).
 | A device | `pasteless invite --device` (by the user) | `pasteless join STRING`, on the new machine |
 | A runner | `pasteless invite --runner --env NAME [--replace]` (by an admin) | `pasteless join STRING`, on the server |
 | A member | `pasteless invite --member --org ORG --roles ROLES` (by an admin) | `pasteless join STRING`, on an approval UI of the new member |
+| An advisor | `pasteless invite --advisor` (by an admin) | `pasteless join STRING`, on the machine of the advisor |
 
 The procedure:
 
@@ -1234,8 +1259,8 @@ the runner: a denial of service.
   sandbox hides:
   - the state directory of every runner (runner keys, queues);
   - the directory of the approval UI (device key);
-  - `runners.sock` and `ui.sock`, so that a command cannot connect as a
-    runner or an approval UI.
+  - `runners.sock`, `ui.sock` and `advisors.sock`, so that a command
+    cannot connect as a runner, an approval UI or an advisor.
 - For stronger setups:
   - keep the device key in the OS keyring or in a hardware key;
   - run the runner as another unix user.
@@ -1531,6 +1556,12 @@ configures. The agent never chooses these commands.
 - The review has `origin: "command"` next to the advice. The approval UI
   shows the name that the command gave as text that the runner did not
   verify.
+- With `pasteless advise`, the runner holds the keys and the connection to
+  the relay. It gives the command a socket (descriptor 3), and the
+  command only asks. The runner makes, signs and seals a job for the
+  advisors of the keyring, and verifies the signature of the advisor on
+  the output. If this is good, the review has `origin: "advisor"`. A
+  command that changes the advice breaks the signature (ADR 0017).
 - The review content goes to the command, and to the service that the
   command calls. The user must trust both.
 - The advice command reads text that the agent wrote: the command, the diff,
@@ -2120,7 +2151,7 @@ it now.
   only connect out, as to pasteless.dev, and sandboxes see one socket.
 - **A relay that verifies keys.** The endpoints already verify
   everything that gives authority. Verification in a forwarder would be
-  code with no benefit. The roles come from the three sockets, and the
+  code with no benefit. The roles come from the four sockets, and the
   relay only keeps copies of keyrings and policies, as pasteless.dev
   does.
 - **A file format for environments.** The launcher (systemd, or
