@@ -20,3 +20,6 @@ The rows with status `proposed` are the open questions.
 | [0013](0013-exposures.md) | Exposures: what a command may see of the host | accepted |
 | [0014](0014-verb-rules.md) | Verb rules | accepted |
 | [0015](0015-join-device-and-runner.md) | Join a device or a runner: `pasteless join`, and the name of the socket of the requesters | accepted |
+| [0016](0016-advisor-command.md) | The advisor command | accepted |
+| [0017](0017-advisor-workers.md) | Advisor workers | proposed |
+| [0018](0018-auto-acceptable.md) | The auto-accept check: `auto_acceptable` and `blockers` | accepted |

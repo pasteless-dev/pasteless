@@ -388,7 +388,7 @@ In order of importance:
 4. **The user who does not read.** Pasteless cannot ensure that a user
    reads what they approve. It shows facts first, to help.
 5. **Auto-accept.** When a user turns on auto-accept, their approval UI
-   approves strong accepts that are eligible, when the advisor has no
+   approves strong accepts that are auto-acceptable, when the advisor has no
    doubt about the declaration. An advisor can be wrong.
    A modified approval UI can approve anything. A runner can require
    more than one approver (section 6.10), but it cannot know if a user
@@ -628,11 +628,12 @@ package, with test vectors.
  "mode": "read",
  "expose": [],
  "facts": [ … ],
- "eligible": true,
- "reasons": [],
+ "auto_acceptable": true,
+ "blockers": [],
  "diff": {"snapshot": "4b825dc…", "base": "9a1f…", "blob": "sha256:…", "bytes": 4210},
  "advisor": {"name": "qwen3-8b, prompt v4", "verdict": "accept", "strength": "strong",
              "mode_correct": true, "mode_strength": "strong", "explanation": "…"},
+ "origin": "command",
  "history": {"blob": "sha256:…"},
  "policy": 7, "org": {"pin": "sha256:…", "version": 31},
  "after_record": 1042,
@@ -644,9 +645,13 @@ package, with test vectors.
 - `diff` is `null` when the working directory of the runner is not a
   git repository.
 - `advisor` is the verdict as the advisor gave it. The runner never
-  changes it.
-- `eligible` and `reasons`: whether an approval UI may auto-accept this
-  review, and why not (section 6.8).
+  changes it. It is absent when the review has no verdict (section 6.7).
+- `origin` says where the verdict comes from. It is present only with
+  `advisor`. Its value is `"command"`: the command of the runner gave the
+  verdict, and the runner did not verify the `name` in it (ADR 0016).
+- `auto_acceptable` and `blockers`: whether an approval UI may auto-accept
+  this review, and the facts that block it (section 6.8). `blockers` is
+  empty when `auto_acceptable` is true.
 - `after_record`: the `seq` of the last history record of the
   environment when the runner made the review (section 6.2).
 - `expires`: the runner refuses a decision after this time, by its own
@@ -1311,7 +1316,7 @@ asks for secret files. The review shows the exposure with the secrets.
 
 The policy says which roles may ask for which exposures (ADR 0013). The
 advisor sees the exposure. `processes` can be auto-accepted, as secrets can.
-A request with `device:` is not eligible (section 6.8).
+A request with `device:` is not auto-acceptable (section 6.8).
 
 Each request declares a mode. The declaration is in the signed
 request. The agent sets it, so Pasteless never trusts it to allow
@@ -1321,7 +1326,7 @@ more: a declaration can only make the outcome stricter.
 |---|---|---|
 | `read` (the default) | The command only reads. | The file system of the host is read-only. Writes go to a temporary layer that the runner discards. A remote write (`kubectl delete`) is not enforced, unless read-only credentials are configured for `read`: the fact says "remote writes: enforced" or "not enforced". |
 | `write` | The command changes something, and the change can be undone. | The file system is writable. |
-| `irreversible` | The command changes something that cannot be undone. | The file system is writable. A user always approves the request: it is never eligible for auto-accept. |
+| `irreversible` | The command changes something that cannot be undone. | The file system is writable. A user always approves the request: it is never auto-acceptable. |
 
 In every mode, the secret files and the agent sockets are hidden,
 except the ones that the request declares (section 6.4).
@@ -1335,7 +1340,7 @@ except the ones that the request declares (section 6.4).
    the runner rejects the request at once, with no approver:
    `rejected ID (declared read, but kubectl delete writes)`. A part that
    the rules cannot read makes the command unclassified: they never
-   reject for it, and the command is never eligible.
+   reject for it, and the command is never auto-acceptable.
 2. **The advisor.** It judges what the rules cannot classify. Its
    judgment of the declaration has a strength, as the verdict:
    - **strong** (`mode_correct: false`, `mode_strength: strong`): the
@@ -1474,31 +1479,43 @@ configures. The agent never chooses these commands.
 ### 6.7 The advisor
 
 - The runner starts the advisor for the request at the head of each
-  queue. The advisor is a command that a flag of `pasteless serve`
-  names. Usually it calls a model service.
-- The advisor gets the request, with its secrets and its exposures as
-  fields of their own, the facts, the diff and the history.
+  queue. It does not start it for a request that the verb rules reject.
+  The advisor is a command that the flag `--advisor` of `pasteless serve`
+  names. The runner starts it without a shell. Usually it calls a model
+  service. ADR 0016 has the exact rules.
+- The advisor gets one JSON object on stdin: the request, with its
+  secrets (names only) and its exposures as fields of their own, the
+  facts, the diff and the history. It prints one JSON object on stdout,
+  at most 16 KiB.
 - It answers: accept or reject, strong or weak; whether the declared
   mode is correct (for `write`: whether the change can be undone),
   strong or weak; and an explanation. The explanation says what the
   user must look at.
 - The runner puts the verdict in the review as the advisor gave it. The
   runner never changes the verdict.
-- If the advisor fails or does not answer in time (30 seconds by
-  default), the review has no verdict.
-- The policy must allow the model service. The review content goes to
-  that service.
+- If the advisor fails, prints an object that is not valid, or does not
+  end in time (30 seconds by default, `--advisor-timeout`), the review
+  has no verdict. The runner kills the command and its children.
+- The runner signs the review with the verdict inside. The review is
+  thus ready after the advisor ends, or after the timeout. This is the
+  delay that an approver can see.
+- The review has `origin: "command"` next to the verdict. The approval UI
+  shows the name that the command gave as text that the runner did not
+  verify.
+- The review content goes to the command, and to the service that the
+  command calls. The user must trust both. The policy item "which model
+  service the advisor may use" is open (section 6.10, ADR 0016).
 - The advisor reads text that the agent wrote: the command, the diff,
   the label. The agent can try to steer it. This is why the
-  eligibility of section 6.8 uses facts only.
+  rule of section 6.8 for auto-accept uses facts only.
 
-### 6.8 Eligibility for auto-accept
+### 6.8 The auto-accept check
 
 After the advisor, the runner decides with the facts if the review is
-eligible for auto-accept. This rule comes after the verdict. It does
+auto-acceptable. This rule comes after the verdict. It does
 not change the verdict.
 
-A review is **not eligible** when one of these facts is true:
+A review is **not auto-acceptable** when one of these facts is true:
 
 - the command is on the always-ask list (`sudo`, `doas`, `pkexec`, `su`,
   `reboot`, `poweroff`, `shutdown`, `halt`, `systemctl poweroff`,
@@ -1517,7 +1534,7 @@ runner or the approval UI denies it (section 6.3). A weak doubt of the
 advisor about the declaration stops auto-accept in the approval UI
 (section 6.11).
 
-The review gives `eligible` and the `reasons`.
+The review gives `auto_acceptable` and the `blockers`.
 
 ### 6.9 History
 
@@ -1556,7 +1573,8 @@ has. The policy says:
   needs;
 - additions to the always-ask list;
 - who reads the history;
-- which model service the advisor may use.
+- which model service the advisor may use (open: the runner cannot know
+  the service that a command calls, ADR 0016).
 
 The default policy for personal use:
 
@@ -1599,7 +1617,7 @@ The runner applies a decision like this:
   It is off by default. When it is on, the approval UI has a mode for
   that environment:
   - **`read`:** it approves a review of a request declared `read`, with
-    a strong accept, that is eligible, and whose declaration the
+    a strong accept, that is auto-acceptable, and whose declaration the
     advisor judges correct with no doubt. All other requests wait for
     the user.
   - **`write`:** it also approves the same kind of review for a request
@@ -1611,7 +1629,7 @@ The runner applies a decision like this:
   advisor strongly judges irreversible.
 - A user who expects many writes switches the approval UI to `write`.
 - With auto-decline on, the approval UI signs a decline for a strong
-  reject. Eligibility is not necessary for a decline: a decline cannot
+  reject. The auto-accept check is not necessary for a decline: a decline cannot
   make a command run.
 - The decision looks the same as a decision of a user. The runner
   cannot tell the difference, and does not try.
@@ -1624,7 +1642,7 @@ The runner applies a decision like this:
 The runner writes each step to its log (syslog, tag `pasteless`):
 
 - the request: hash, requester, user, environment, mode, command;
-- the review: hash, facts, verdict, eligibility;
+- the review: hash, facts, verdict, `auto_acceptable`;
 - each decision: hash, device key, user, keyring versions, arrival
   time;
 - the status: result, exit code, output size.
@@ -1932,8 +1950,8 @@ If this is added, the input is explicit, for example `--input FILE`:
 
 ### 7.19 Devices and auto-accept (later)
 
-A request that exposes a device (`device:/dev/NAME`) is not eligible for
-auto-accept (section 6.8). A readable block device shows every file on it,
+A request that exposes a device (`device:/dev/NAME`) is not auto-acceptable
+(section 6.8). A readable block device shows every file on it,
 also the files that the sandbox hides. The advisor cannot judge this from
 the text of a command.
 
@@ -1946,13 +1964,13 @@ character devices only.
 - **Recommendation:** keep the exclusion in version 1, and decide with real
   use. ADR 0013 has the details.
 
-### 7.20 Enforcing eligibility (later)
+### 7.20 Enforcing the auto-accept check (later)
 
-The field `eligible` of a review (sections 4.7 and 6.8) tells the approval
+The field `auto_acceptable` of a review (sections 4.7 and 6.8) tells the approval
 UI when it must not auto-accept. The runner signs it, and the agent cannot
 change it. But the approval UI follows it by its own code. A modified
 approval UI can ignore it and sign a decision, and the runner cannot tell
-this decision from the decision of a person (section 6.11). Thus `eligible`
+this decision from the decision of a person (section 6.11). Thus `auto_acceptable`
 is a rule for a program that the user trusts, not a check that the runner
 makes.
 
@@ -1963,7 +1981,7 @@ Ideas to close this:
   personal setup this can be enough.
 - **A separate key for auto-accept.** The user keyring marks a device key as
   `auto`. An approval UI that auto-accepts holds only this key. The runner
-  refuses an approval of an `auto` key for a review with `eligible` false.
+  refuses an approval of an `auto` key for a review with `auto_acceptable` false.
   The key of the person stays on a device that does not auto-accept. A
   modified auto-accepting UI then cannot approve what the rules forbid. This
   is my first suggestion.
@@ -2013,12 +2031,12 @@ it now.
   can come later, if users need it and if it can work without letting
   pasteless.dev approve.
 - **An advisor whose verdict the facts can lower.** The verdict stays as
-  the advisor gave it. Eligibility for auto-accept is a separate rule
+  the advisor gave it. The auto-accept check is a separate rule
   that comes after it, and uses facts only. Thus the record shows what
   the advisor said, and what the rules decided.
 - **No auto-accept.** With many requests each day, a person cannot
   approve each one. Auto-accept is a setting of the approval UI of each
-  user, limited by the eligibility rules.
+  user, limited by the auto-accept check.
 - **A flag in the decision that says "automatic".** A modified approval
   UI could set it or not. The runner records only what it can verify.
 - **Batches of approvals.** The approver cannot see in which order the

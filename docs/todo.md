@@ -34,7 +34,7 @@ programs.
 | Item | Where | When |
 |---|---|---|
 | Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
-| Advisor: the command contract, a fake advisor for tests | [design 6.7](design.md#67-the-advisor) | v1 |
+| Advisor: build the command contract of ADR 0016 (`--advisor`, `--advisor-timeout`, the field `origin`, a fake advisor for tests) | [ADR 0016](decisions/0016-advisor-command.md) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
 | Members and teams: design the proposal flow, so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
@@ -66,7 +66,7 @@ says where the options are.
 | Accurate declarations | [design 7.17](design.md#717-accurate-declarations-later) | later |
 | Input for the command (`--input FILE`) | [design 7.18](design.md#718-input-for-the-command-later) | later |
 | Devices and auto-accept: reconsider the exclusion | [design 7.19](design.md#719-devices-and-auto-accept-later), [ADR 0013](decisions/0013-exposures.md) | later |
-| Enforcing eligibility: a modified approval UI can ignore `eligible` | [design 7.20](design.md#720-enforcing-eligibility-later) | v1 |
+| Enforcing the auto-accept check: a modified approval UI can ignore `auto_acceptable` | [design 7.20](design.md#720-enforcing-the-auto-accept-check-later) | v1 |
 
 Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 
@@ -107,6 +107,9 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Verb rules: scratch commands. A command that only touches files in `/tmp` or `/var/tmp` (`rm`, `touch`, `mkdir`, `cp`, `mv`) is a write at most, or no effect in mode `read`, as a redirection to `/tmp` is. In mode `write`, `/tmp` is the real `/tmp`: decide with the history | [ADR 0014](decisions/0014-verb-rules.md) | later |
 | Verb rules: stricter rules that the owner of a host adds, and a way to grow the table from the unclassified commands of the history | ADR 0014 | later |
 | Facts to check: the maintenance of `mvdan.cc/sh/v3` (maintainers, age) | ADR 0014 | check |
+| Advisor command, open questions: the policy item for the model service, and a review that shows before the verdict | [ADR 0016](decisions/0016-advisor-command.md) (Open questions) | later |
+| Advisor workers: accept ADR 0017, then build them (the kind `worker`, the types `advice` and `verdict`, `pasteless advise`, the worker program, a fake worker) | [ADR 0017](decisions/0017-advisor-workers.md) | later |
+| Advisor workers, open questions: per-task trust, several workers for one job, rotation of the key of a worker, the brief and the index of the organization, subscriptions, latency | [ADR 0017](decisions/0017-advisor-workers.md) (Open questions) | later |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | Sub-reaper or cgroup to end a command with no pid namespace: today a process that was cut from its parent escapes the kill | [ADR 0013](decisions/0013-exposures.md) | next |
 | More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |
@@ -122,3 +125,5 @@ when the fact is checked.
 | Size and API of maintained Go libraries for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | check |
 | Paths on macOS (`~/Library/Application Support`) | [ADR 0010](decisions/0010-key-and-state-storage.md) | check |
 | The oldest bwrap version with `--overlay-src` and `--tmp-overlay` | [ADR 0012](decisions/0012-couldyou-and-runner.md) | check |
+| Practicality of attested GPU inference for the claims of a worker operator | [ADR 0017](decisions/0017-advisor-workers.md) | check |
+| Terms of the subscription providers for use by a third-party worker | [ADR 0017](decisions/0017-advisor-workers.md) | check |
