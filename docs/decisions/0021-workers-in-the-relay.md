@@ -93,7 +93,7 @@ The two codes join the table of ADR 0007.
   when this ADR is accepted, and ADR 0007 and ADR 0008 get a note.
 
 ## Open questions
-- **The size of a job.** Version 1 has no diff (ADR 0022), so a job is small.
+- **The size of a job.** Version 0 has no diff (ADR 0022), so a job is small.
   A later job holds the input of ADR 0016: the diff (up to
   30,000 characters) and the history. A line is at most 64 KiB (ADR 0008).
   Sealed for many workers, and with base64, a job can be larger. Options: a

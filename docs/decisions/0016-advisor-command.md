@@ -40,10 +40,10 @@ has these fields:
 - `command`, `mode`, `expose`, `secrets` (names only) and `label`, as in the
   request (design 4.7). `label` is text that the agent wrote;
 - `facts`, as in the review;
-- `diff`: the text of the diff, or `null`. It is always `null` in version 1
+- `diff`: the text of the diff, or `null`. It is always `null` in version 0
   (ADR 0022);
 - `history`: the records that the advisor reads (design 6.9). It is always `[]`
-  in version 1 (ADR 0023);
+  in version 0 (ADR 0023);
 - `version`: `1`. A command must refuse a version that it does not know.
 
 The format is public. It has examples in `testdata/advisor/`.

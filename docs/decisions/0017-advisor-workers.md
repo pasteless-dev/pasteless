@@ -10,7 +10,7 @@ organization. It is not needed to use an advisor. It adds three things:
 
 - **The relay cannot read the review.** A review holds commands, diffs,
   secret names and history. This matters when the relay is not run by the
-  user. With the local relay of version 1 it does not matter yet.
+  user. With the local relay of version 0 it does not matter yet.
 - **The worker needs no inbound port.** It connects out to the relay.
 - **A pool.** Many machines can serve one organization, and the runner does
   not name them.
@@ -56,7 +56,7 @@ A worker joins with an invite and a `pasteless join`, as a runner does
 new version of the keyring. A new version without the worker removes it.
 
 The workers that an organization invites are the workers that can read its
-reviews. This is the only privacy setting of version 1.
+reviews. This is the only privacy setting of version 0.
 
 ### One pool for the organization
 All workers of an organization are equal. The runner has no setting for the
@@ -165,7 +165,7 @@ needs more workers, or only a worker that stays connected.
 ### The worker connects out
 A worker opens an outbound connection to the relay, and keeps it open. It
 needs no inbound port, no public name and no certificate. The relay is the one
-of the organization: the local relay in version 1, and pasteless.dev later.
+of the organization: the local relay in version 0, and pasteless.dev later.
 ADR 0021 gives the role of the worker in the relay. The transport between
 machines is the subject of ADR 0015 and later ADRs.
 
@@ -230,7 +230,7 @@ run (see "The advisor command asks the runner").
   pasteless.dev.
 - The runner holds the keys and the connection to the relay. The command can
   use workers, and cannot read a key.
-- Version 1 can have a worker for the personal organization with the programs
+- Version 0 can have a worker for the personal organization with the programs
   of this repository. A worker on another machine, or that pasteless.dev
   runs, needs a transport between machines.
 - The code needs these changes: the kind `worker` in the invite, the list
@@ -259,7 +259,7 @@ run (see "The advisor command asks the runner").
   stop at the timeout of ADR 0016, and not only after 5 tries. Exponential
   backoff is not needed: the window is 5 seconds, and a busy answer costs one
   frame.
-- **The size of a job.** Version 1 has no diff (ADR 0022). A later job holds the diff (up to 30,000 characters) and the
+- **The size of a job.** Version 0 has no diff (ADR 0022). A later job holds the diff (up to 30,000 characters) and the
   history. The sealed job can be larger than the frame limit of 64 KiB (ADR
   0008). ADR 0021 has the question.
 - **Per-task trust.** An organization may want one worker for sensitive

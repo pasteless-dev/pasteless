@@ -1,6 +1,6 @@
 # Pasteless design
 
-Status: design for version 1. Nothing here is built yet.
+Status: design for version 1. Version 0, the demo for testers, builds a part of it (section 1).
 
 Pasteless lets AI agents run commands in environments that they cannot
 access directly. A person approves each command, or a rule that the
@@ -51,6 +51,9 @@ synonyms for these terms.
 | **Decision** | The message from a device: "approve" or "decline". |
 | **Status** | The message from the runner to the requester: what happened to the request, and the output. |
 | **History record** | A signed record that a runner writes for each request that it settles. |
+| **Version 0** | The demo for testers. It builds a part of this design: the local relay only, no diff (ADR 0022) and no history for the advisor (ADR 0023). A format can change between two builds, with no rule for compatibility. |
+| **Version 1** | The first release that this design describes. From version 1, a change of a format needs a new protocol version or a rule for compatibility. A sentence that says "version 1" without a note describes this release. |
+| **Protocol version** | The number of a format on the wire: `protocol` in the `hello`, `version` in the input of the advisor, and `v1` in the media types. It counts changes of a format. It is not the stage of the product. Version 0 uses protocol version 1. |
 | **Pin** | The hash of version 1 of a keyring. It identifies the keyring. |
 | **pasteless.dev** | The optional server that forwards messages between machines that cannot reach each other. |
 
@@ -348,7 +351,7 @@ In order of importance:
    the snapshot. A runner refuses a decision for another review.
    If a command ran in the environment, or the directory changed,
    after the review, the runner makes a new review, and the old
-   decisions are not valid (section 6.2). In version 1 the runner
+   decisions are not valid (section 6.2). In version 0 the runner
    looks only at the commands that ran, because it has no diff
    (ADR 0022).
 7. **A replayed request does not run twice.** A runner keeps the hash of
@@ -399,7 +402,7 @@ In order of importance:
    that the request names. The runner withholds outputs
    that contain a value of that file. A command can still disclose a
    length, a count, or one character for each request. Only an advisor
-   with the history can see this pattern. Version 1 gives the advisor no
+   with the history can see this pattern. Version 0 gives the advisor no
    history (ADR 0023), so a person must see it.
 7. **Remote writes in `read` mode.** Without read-only credentials, the
    runner cannot enforce `read` on a remote system. The verb rules and
@@ -411,11 +414,11 @@ In order of importance:
 9. **Ignored files and links.** The diff does not show files that git
    ignores, and it shows a symbolic link as one line. A command can run
    an ignored script, or follow a link out of the directory.
-10. **Plant now, run later, without a diff.** In version 1 there is no diff
+10. **Plant now, run later, without a diff.** In version 0 there is no diff
    (ADR 0022). Also later, in a directory that is not a git repository,
    there is no diff. The agent can put a line in a
    script, and a later command runs it. Only the history can help the
-   advisor here, and version 1 gives it none (ADR 0023).
+   advisor here, and version 0 gives it none (ADR 0023).
 11. **A removal that pasteless.dev holds.** pasteless.dev can hold the
     removal of a stolen device. The stolen device then signs decisions
     until an honest device acts on that runner (section 5.13).
@@ -1457,7 +1460,7 @@ runner put them there (section 2.1).
 
 ### 6.5 The diff
 
-**Version 1 has no diff** (ADR 0022). The field `diff` of the review is
+**Version 0 has no diff** (ADR 0022). The field `diff` of the review is
 always `null`. This section is the plan for a later version.
 
 - If the working directory of the runner is a git repository, the
@@ -1568,7 +1571,7 @@ The review gives `auto_acceptable` and the `blockers`.
   devices of members and runners. In personal use, the readers are all
   the devices of the user and all the runners of the personal
   organization.
-- **Version 1 gives the advisor no history** (ADR 0023). The rest of this
+- **Version 0 gives the advisor no history** (ADR 0023). The rest of this
   list is the plan for a later version.
 - The advisor gets the last records of this environment and of the
   other environments that the runner can read. Thus it can see a

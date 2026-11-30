@@ -15,7 +15,8 @@ The column **When** has one of these values:
 | When | Meaning |
 |---|---|
 | `next` | It blocks the step that we build now. |
-| `v1` | It must be decided or done before version 1. |
+| `v0` | It must be decided or done before version 0, the demo for testers. |
+| `v1` | It must be decided or done before version 1, the first release. |
 | `later` | It is not for version 1. |
 | `check` | A fact that we must verify. |
 
@@ -33,12 +34,12 @@ programs.
 
 | Item | Where | When |
 |---|---|---|
-| Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
+| Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v0 |
 | Every runner runs an advisor (ADR 0019): the default command `pasteless advise` needs ADR 0017. Until then a runner with no `--advisor` has no advice | [ADR 0019](decisions/0019-every-runner-has-an-advisor.md) | later |
-| The history for the advisor (design 6.9): which records, how many, what form, other environments. Version 1 gives it none | [ADR 0023](decisions/0023-no-history-for-the-advisor-in-version-1.md) | later |
-| The diff (design 6.5): the snapshot store, the advisor input and the review. Version 1 has none | [ADR 0022](decisions/0022-no-diff-in-version-1.md) | later |
-| Instructions for the testers of version 1: do not switch the approval UI to auto-accept `write` (there is no diff) | [ADR 0022](decisions/0022-no-diff-in-version-1.md) (Note) | v1 |
-| Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
+| The history for the advisor (design 6.9): which records, how many, what form, other environments. Version 0 gives it none | [ADR 0023](decisions/0023-no-history-for-the-advisor-in-version-0.md) | later |
+| The diff (design 6.5): the snapshot store, the advisor input and the review. Version 0 has none | [ADR 0022](decisions/0022-no-diff-in-version-0.md) | later |
+| Instructions for the testers of version 0: do not switch the approval UI to auto-accept `write` (there is no diff) | [ADR 0022](decisions/0022-no-diff-in-version-0.md) (Note) | v0 |
+| Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v0 |
 | Members and teams: design the proposal flow, so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
@@ -77,7 +78,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 
 | Item | Where | When |
 |---|---|---|
-| Minimum Go 1.26 for people who build from source; the TUI library | [ADR 0001](decisions/0001-go-and-layout.md) | v1 |
+| Minimum Go 1.26 for people who build from source; the TUI library | [ADR 0001](decisions/0001-go-and-layout.md) | v0 |
 | `golang.org/x/crypto` or AES-256-GCM; a way to change suites later | [ADR 0002](decisions/0002-encryption-format.md) | later |
 | Use a library for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | later |
 | A closed list of groups and names for `facts`; the schema as a table in the design | [ADR 0005](decisions/0005-message-schema-details.md) | later |

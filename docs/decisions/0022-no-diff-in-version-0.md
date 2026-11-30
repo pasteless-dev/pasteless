@@ -1,4 +1,4 @@
-# 0022. No diff in version 1
+# 0022. No diff in version 0
 Status: accepted
 Date: 2026-11-30
 
@@ -12,7 +12,7 @@ The diff has two uses. It shows the approver what a command will run, for
 example a script that the agent just wrote. It gives the advisor the same
 view. It is also the way to notice that the directory changed after the review.
 
-The decision is: version 1 does not build the diff.
+The decision is: version 0 does not build the diff. Design 6.5 stays as the plan for version 1 or later.
 
 ## Decision
 - **The review has no diff.** The field `diff` stays in the review and is
@@ -24,20 +24,20 @@ The decision is: version 1 does not build the diff.
 - **The check on the directory is only the check on commands.** Before the run,
   the runner makes a new review if a command ran after the review (design 6.2).
   It does not compare the files of the directory, because it has no snapshot.
-- The design of the diff (design 6.5) stays as the plan for a later version.
+- The design of the diff (design 6.5) stays as the plan for version 1 or later.
 
 ## Consequences
 - **The approver does not see the files that a command runs.** This is the
   main cost. An agent can write a script, and a later command can run it. The
   approver sees the command only. This is the threat of design 3.4 item 10,
-  and in version 1 it applies to every directory, not only to a directory that
+  and in version 0 it applies to every directory, not only to a directory that
   is not a git repository.
 - **What still holds.** The verb rules never classify a script file: such a
   command is "unclassified", and it is never auto-acceptable (ADR 0014). A
   person decides on it, with the history as help. The advisor sees the command,
   the facts and the history (design 6.9).
 - **What does not hold.** The text of design 3.3 item 6 says that a runner
-  makes a new review when the directory changed. In version 1 it does so only
+  makes a new review when the directory changed. In version 0 it does so only
   when a command ran.
 - A job for a worker (ADR 0017) is smaller. It holds the history and not the
   diff. The question "the size of a job" in ADR 0021 stays, for a later diff.
@@ -48,7 +48,7 @@ The decision is: version 1 does not build the diff.
 
 Docs updated: `docs/design.md` sections 3.3, 3.4 and 6.5.
 
-Note (2026-11-30): Version 1 still offers auto-accept of `write` requests
-(design 6.11), also without a diff. Version 1 is a demonstration, and its users
+Note (2026-11-30): Version 0 still offers auto-accept of `write` requests
+(design 6.11), also without a diff. Version 0 is a demonstration, and its users
 are testers. They are told not to switch the approval UI to `write`. No code
 prevents it. A later version can decide again, when the diff exists.
