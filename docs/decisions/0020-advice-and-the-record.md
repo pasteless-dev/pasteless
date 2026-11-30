@@ -3,7 +3,7 @@ Status: accepted
 Date: 2026-11-30
 
 ## Context
-Every runner runs an advisor command (ADR 0019), and the advisor runs in the
+Every runner runs an advice command (ADR 0019), and the advice command runs in the
 runner, not in an approval UI. The reason is the log. The runner signs the
 review with the advice inside, and the runner writes the history record. Thus
 the log of the runner can show, for each request, if the advice was followed
@@ -11,7 +11,7 @@ or ignored. The log can then be used later to find out how good the advice is.
 
 Two things are not good enough today:
 
-- **The word "verdict".** A verdict ends a case. The advisor decides nothing:
+- **The word "verdict".** A verdict ends a case. The advice command decides nothing:
   a person or the auto-accept rule follows its opinion, or ignores it.
 - **The record.** It has a field `verdict`, and the runner writes `"none"` in
   it every time. The record does not say what the advice was, or why there is
@@ -20,19 +20,19 @@ Two things are not good enough today:
 ## Decision
 
 ### The word
-- What the advisor says is the **advice**. The glossary of design 1 says so.
+- What the advice command or an advisor says is the **advice**. The glossary of design 1 says so.
 - The advice has a **recommendation**: `accept` or `reject`. This is the value
-  that the output of the advisor command had in the field `verdict` (ADR 0016).
+  that the output of the advice command had in the field `verdict` (ADR 0016).
   The field is now `recommendation`.
 - The field `advisor` of the review is now `advice`. It is `null` when there is
   no advice. The field `origin` stays next to it (ADR 0016).
 - In ADR 0017, the job message has the type `advice_request`, and the answer of
-  a worker has the type `advice`.
-- The command is still `pasteless advise`, and the flag is still `--advisor`.
-  The advisor is who gives the advice.
+  an advisor has the type `advice`.
+- The command is still `pasteless advise`, and the flag is `--advice-command`
+  An advisor is a machine of the organization that gives advice (ADR 0017).
 
 ADR 0016 and ADR 0019 use the new word now. They are changed, because ADR 0016
-defines the public format of the advisor command, and no release has this
+defines the public format of the advice command, and no release has this
 format.
 
 ### The record
@@ -43,13 +43,13 @@ The field `verdict` of the history record is replaced by two fields:
   `origin`. It does not have the explanation. The review that the record names
   has it.
 - `no_advice`: `""` when `advice` is not `null`. Else it is the reason:
-  - `no_advisor`: the runner has no advisor command (ADR 0019);
+  - `no_command`: the runner has no advice command (ADR 0019);
   - `failed`: the command did not start, or ended with an error;
   - `timeout`: the command did not end in time (ADR 0016);
   - `bad_output`: the output is not valid advice, or is more than 16 KiB;
   - `no_review`: the request ended with no review. Example: the verb rules
     rejected it, or no approver exists, or a user declined it while the
-    advisor ran.
+    advice command ran.
 
 Every record has exactly one of the two. A record that has both, or neither, is
 not valid. The runner writes a line in its log for each case where there is no
@@ -70,10 +70,10 @@ advice, with the error of the command.
 ## Consequences
 - This is a change of the format of the record and of the review. No release
   has the old format, so there is no compatibility rule.
-- The code, the tests, `testdata/advisor/` and `docs/design.md` use the new
+- The code, the tests, `testdata/advice-command/` and `docs/design.md` use the new
   words. pasteless.dev does not see the advice: the runner seals reviews and
   records for their readers (design 4.10).
-- The history that the advisor reads (design 6.9) gets the advice of earlier
+- The history that the advice command reads (design 6.9) gets the advice of earlier
   requests. This can help it, and it can also let a wrong advice steer a later
   one. ADR 0016 does not decide this.
 

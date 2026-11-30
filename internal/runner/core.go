@@ -35,9 +35,9 @@ type Core struct {
 	Exec sandbox.Executor
 	// Run says how a command runs.
 	Run RunConfig
-	// Advisor is the advisor command. nil: no advisor, and no review has a
+	// AdviceCommand is the program that gives advice. nil: none, and no review has an
 	// advice (design 6.7, ADR 0016).
-	Advisor *Advisor
+	AdviceCommand *AdviceCommand
 
 	mu      sync.Mutex
 	running bool                      // a command runs: one at a time
@@ -255,10 +255,10 @@ func (c *Core) advance(user protocol.Hash, eff *Effects) error {
 		}
 		head := q[0]
 		if head.Review != nil || head.advising {
-			return nil // it has a review, or another caller waits for its advisor
+			return nil // it has a review, or another caller waits for its advice
 		}
 		p, advice, noAdvice, ok := c.advise(head)
-		if !ok { // the item ended while the advisor ran
+		if !ok { // the item ended while the advice command ran
 			continue
 		}
 		rs, err := c.makeReview(head, p, advice, noAdvice)
@@ -278,13 +278,13 @@ func (c *Core) advance(user protocol.Hash, eff *Effects) error {
 	}
 }
 
-// advise runs the advisor for the head of a queue, if there is an advisor. It frees the lock while the command runs, and takes it
+// advise runs the advice command for the head of a queue, if there is one. It frees the lock while the command runs, and takes it
 // again at the end: the caller must hold the lock, and must not use state that it
-// read before. A request that nobody can approve gets no advisor. ok is false
+// read before. A request that nobody can approve gets no advice command. ok is false
 // when the item has left the head of its queue meanwhile (ADR 0016).
 func (c *Core) advise(head *Item) (p *prepared, advice *protocol.Advice, noAdvice string, ok bool) {
-	if c.Advisor == nil {
-		return nil, nil, protocol.NoAdviceNoAdvisor, true
+	if c.AdviceCommand == nil {
+		return nil, nil, protocol.NoAdviceNoCommand, true
 	}
 	if _, err := c.approvers(head); err != nil {
 		return nil, nil, protocol.NoAdviceNoReview, true // makeReview gives the error
@@ -294,7 +294,7 @@ func (c *Core) advise(head *Item) (p *prepared, advice *protocol.Advice, noAdvic
 	head.advising, head.cancel = true, cancel
 	user := head.V.Member.User
 	c.mu.Unlock()
-	a, err := c.Advisor.Run(ctx, p.input, log.Printf)
+	a, err := c.AdviceCommand.Run(ctx, p.input, log.Printf)
 	c.mu.Lock()
 	cancel()
 	head.advising, head.cancel = false, nil
@@ -311,7 +311,7 @@ func (c *Core) advise(head *Item) (p *prepared, advice *protocol.Advice, noAdvic
 // drop gives an item its final status and takes it out of its queue.
 func (c *Core) drop(it *Item, st protocol.Status, info settle, eff *Effects) error {
 	if it.cancel != nil {
-		it.cancel() // stop its advisor
+		it.cancel() // stop its advice command
 	}
 	if _, _, err := c.finish(it.Entry, st, info); err != nil {
 		return err

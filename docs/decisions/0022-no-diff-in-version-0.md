@@ -9,7 +9,7 @@ ignored files and links, a size limit, a blob for the text, and a check just
 before the run. It is a large part of the runner.
 
 The diff has two uses. It shows the approver what a command will run, for
-example a script that the agent just wrote. It gives the advisor the same
+example a script that the agent just wrote. It gives the advice command the same
 view. It is also the way to notice that the directory changed after the review.
 
 The decision is: version 0 does not build the diff. Design 6.5 stays as the plan for version 1 or later.
@@ -18,7 +18,7 @@ The decision is: version 0 does not build the diff. Design 6.5 stays as the plan
 - **The review has no diff.** The field `diff` stays in the review and is
   always `null` (design 4.7). There is no snapshot store, no diff base, no blob
   of a diff and no rejection `diff too large`.
-- **The advisor input has no diff.** The field `diff` stays and is always
+- **The input of the advice command has no diff.** The field `diff` stays and is always
   `null` (ADR 0016). A command must accept a later value. Thus a later diff
   needs no new `version` of the input.
 - **The check on the directory is only the check on commands.** Before the run,
@@ -34,17 +34,17 @@ The decision is: version 0 does not build the diff. Design 6.5 stays as the plan
   is not a git repository.
 - **What still holds.** The verb rules never classify a script file: such a
   command is "unclassified", and it is never auto-acceptable (ADR 0014). A
-  person decides on it, with the history as help. The advisor sees the command,
+  person decides on it, with the history as help. The advice command sees the command,
   the facts and the history (design 6.9).
 - **What does not hold.** The text of design 3.3 item 6 says that a runner
   makes a new review when the directory changed. In version 0 it does so only
   when a command ran.
-- A job for a worker (ADR 0017) is smaller. It holds the history and not the
+- A job for an advisor (ADR 0017) is smaller. It holds the history and not the
   diff. The question "the size of a job" in ADR 0021 stays, for a later diff.
 
 ## Open questions
-- **When the diff comes back.** The order is: the snapshot store, the advisor
-  input, then the review. The size of a job (ADR 0021) must be decided first.
+- **When the diff comes back.** The order is: the snapshot store, the input of
+  the advice command, then the review. The size of a job (ADR 0021) must be decided first.
 
 Docs updated: `docs/design.md` sections 3.3, 3.4 and 6.5.
 

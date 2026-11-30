@@ -45,7 +45,8 @@ synonyms for these terms.
 | **Mode** | What a request declares that the command does: `read` (the default), `write` or `irreversible`. A declaration can only make the outcome stricter: a clearly wrong declaration gets the request denied. |
 | **Approval UI mode** | The setting of an approval UI for one environment that says what it may auto-accept: `read` or `write` (section 6.11). |
 | **Fact** | A statement about a request that the runner computes with code. A fact never comes from a model, and never comes from text of the agent. |
-| **Advisor** | The program that the runner starts to get a recommendation for a request. Usually it calls a model service. |
+| **Advice command** | The program that the runner starts to get advice on a request. It can call a model, ask the advisors of the organization (`pasteless advise`), or be a script. It runs on the machine of the runner. |
+| **Advisor** | A machine of the organization that gives advice (ADR 0017). It is in the organization keyring. It is not the advice command. Where the text says "the advisor" about a judgment of a request, it means whoever gave the advice: an advisor, or the advice command. |
 | **Advice** | What the advisor says about a request: a recommendation (accept or reject), a strength, a judgment of the declared mode, and an explanation. The advice is an opinion. A person or the auto-accept rule can follow it or ignore it, and the history record shows which. |
 | **Review** | The message from the runner to the devices: the request, the facts, the diff, the advice, the history. |
 | **Decision** | The message from a device: "approve" or "decline". |
@@ -157,7 +158,7 @@ pasteless.dev too.
 - **The launcher is the configuration.** Pasteless has no file format
   for environments. The runner takes the unix user, the working
   directory and the process environment from its launcher. The other
-  options (more secret files, the advisor command) are flags of
+  options (more secret files, the advice command) are flags of
   `pasteless serve`. On a server, a systemd unit is usual:
 
   ```ini
@@ -208,7 +209,7 @@ same messages go through pasteless.dev.
    sends it.
 2. The runner verifies the signature and puts the request in the
    queue of its user. When the request is at the head of that queue,
-   the runner computes the facts and the diff, and starts the advisor.
+   the runner computes the facts and the diff, and starts the advice command.
 3. The runner signs the review and encrypts it for the devices. A
    device shows it. The user approves or declines, or the approval UI
    follows the advice (auto-accept).
@@ -725,7 +726,7 @@ or
   It is `null` when that review had no advice. With a renewed review,
   the record has the last one (ADR 0020).
 - `no_advice` is `""` when `advice` is not `null`. Else it says why:
-  `no_advisor` (the runner has no advisor command), `failed` (the command
+  `no_command` (the runner has no advice command), `failed` (the command
   did not start, or ended with an error), `timeout` (it did not end in
   time), `bad_output` (the output is not valid advice) or `no_review`
   (the request ended with no review). Every record has `advice` or
@@ -1501,17 +1502,17 @@ Later: facts about the system (kube context, replica count, kernel
 version), from read-only commands that the owner of the runner
 configures. The agent never chooses these commands.
 
-### 6.7 The advisor
+### 6.7 The advice command
 
-- The runner starts the advisor for the request at the head of each
+- The runner starts the advice command for the request at the head of each
   queue. It does not start it for a request that the verb rules reject.
-  Every runner runs an advisor command, and no policy or flag turns it
+  Every runner runs an advice command, and no policy or flag turns it
   off (ADR 0019). The default command is `pasteless advise`, which asks
-  the advisor workers of the organization (ADR 0017). The flag
-  `--advisor` of `pasteless serve` names another command. The runner
+  the advisors of the organization (ADR 0017). The flag
+  `--advice-command` of `pasteless serve` names another command. The runner
   starts it without a shell. Usually it calls a model service. ADR 0016
   has the exact rules.
-- The advisor gets one JSON object on stdin: the request, with its
+- The advice command gets one JSON object on stdin: the request, with its
   secrets (names only) and its exposures as fields of their own, the
   facts, the diff and the history. It prints one JSON object on stdout,
   at most 16 KiB.
@@ -1519,20 +1520,20 @@ configures. The agent never chooses these commands.
   mode is correct (for `write`: whether the change can be undone),
   strong or weak; and an explanation. The explanation says what the
   user must look at.
-- The runner puts the advice in the review as the advisor gave it. The
+- The runner puts the advice in the review as the command gave it. The
   runner never changes the advice.
-- If the advisor fails, prints an object that is not valid, or does not
-  end in time (30 seconds by default, `--advisor-timeout`), the review
+- If the command fails, prints an object that is not valid, or does not
+  end in time (30 seconds by default, `--advice-timeout`), the review
   has no advice. The runner kills the command and its children.
 - The runner signs the review with the advice inside. The review is
-  thus ready after the advisor ends, or after the timeout. This is the
+  thus ready after the advice command ends, or after the timeout. This is the
   delay that an approver can see.
 - The review has `origin: "command"` next to the advice. The approval UI
   shows the name that the command gave as text that the runner did not
   verify.
 - The review content goes to the command, and to the service that the
   command calls. The user must trust both.
-- The advisor reads text that the agent wrote: the command, the diff,
+- The advice command reads text that the agent wrote: the command, the diff,
   the label. The agent can try to steer it. This is why the
   rule of section 6.8 for auto-accept uses facts only.
 

@@ -22,15 +22,15 @@ import (
 
 // ServeOptions are the settings of `pasteless serve` (design 2.1, ADR 0012).
 type ServeOptions struct {
-	Name        string        // the environment. "": the default name of the directory
-	DataDir     string        // "": the default (ADR 0010)
-	RelayDir    string        // the directory of the sockets of the relay
-	StartRelay  bool          // start a relay when none runs
-	LocalPolicy string        // the path of a local policy file that narrows the policy
-	RunTimeout  time.Duration // the time limit of a command
-	Advisor     *Advisor      // the advisor command (ADR 0016). nil: no advisor
-	Exec        sandbox.Executor
-	Logf        func(format string, args ...any)
+	Name          string         // the environment. "": the default name of the directory
+	DataDir       string         // "": the default (ADR 0010)
+	RelayDir      string         // the directory of the sockets of the relay
+	StartRelay    bool           // start a relay when none runs
+	LocalPolicy   string         // the path of a local policy file that narrows the policy
+	RunTimeout    time.Duration  // the time limit of a command
+	AdviceCommand *AdviceCommand // the advice command (ADR 0016). nil: none
+	Exec          sandbox.Executor
+	Logf          func(format string, args ...any)
 	// KeyPoll is the time between two looks for the key of the runner in the
 	// keyring, while the runner waits. 0: 1 second.
 	KeyPoll time.Duration
@@ -203,17 +203,17 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		Place: Place{Host: host, User: uname, Dir: wd}, Exec: o.Exec,
 		Run: RunConfig{Dir: wd, Env: processEnv(), Timeout: o.RunTimeout,
 			Hide: append(sandbox.StatePaths(dataDir), sandbox.DefaultSecrets(home)...)}}
-	if o.Advisor != nil {
-		adv := *o.Advisor
+	if o.AdviceCommand != nil {
+		adv := *o.AdviceCommand
 		adv.Argv = slices.Clone(adv.Argv)
 		if strings.Contains(adv.Argv[0], "/") && !filepath.IsAbs(adv.Argv[0]) {
 			// The command runs in another directory: a relative path would break.
 			adv.Argv[0] = filepath.Join(wd, adv.Argv[0])
 		}
-		core.Advisor = &adv
-		o.logf("runner: advisor %q", adv.Argv)
+		core.AdviceCommand = &adv
+		o.logf("runner: advice command %q", adv.Argv)
 	} else {
-		o.logf("runner: no advisor command (--advisor): the reviews have no advice (ADR 0019)")
+		o.logf("runner: no advice command (--advice-command): the reviews have no advice (ADR 0019)")
 	}
 	core.Verifier = &Verifier{Env: o.Name, Key: key, Keys: keys}
 	ignored, err := core.IgnoreOpen() // step 6

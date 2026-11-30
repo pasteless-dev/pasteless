@@ -63,7 +63,7 @@ func TestHeadOfAQueueGetsAReview(t *testing.T) {
 		!slices.Equal(rv.Requester.Roles, []string{"admin"}) || rv.Requester.User != w.id.User.Pin() {
 		t.Errorf("requester: %+v", rv.Requester)
 	}
-	if rv.AutoAcceptable || !slices.Equal(rv.Blockers, []string{"no advisor"}) || rv.Advice != nil || rv.Diff != nil || rv.History != nil {
+	if rv.AutoAcceptable || !slices.Equal(rv.Blockers, []string{"no advice"}) || rv.Advice != nil || rv.Diff != nil || rv.History != nil {
 		t.Errorf("auto-accept check: %+v", rv)
 	}
 	if rv.Policy != 1 || rv.Org.Pin != w.id.Org.Pin() || rv.AfterRecord != 0 {
@@ -128,7 +128,7 @@ func TestOneQueueForEachUser(t *testing.T) {
 
 func TestAutoAcceptBlockers(t *testing.T) {
 	w := newWorld(t)
-	const noAdv = "no advisor"
+	const noAdv = "no advice"
 	cases := []struct {
 		name   string
 		mutate func(*protocol.Request)

@@ -35,9 +35,9 @@ programs.
 | Item | Where | When |
 |---|---|---|
 | Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v0 |
-| Every runner runs an advisor (ADR 0019): the default command `pasteless advise` needs ADR 0017. Until then a runner with no `--advisor` has no advice | [ADR 0019](decisions/0019-every-runner-has-an-advisor.md) | later |
-| The history for the advisor (design 6.9): which records, how many, what form, other environments. Version 0 gives it none | [ADR 0023](decisions/0023-no-history-for-the-advisor-in-version-0.md) | later |
-| The diff (design 6.5): the snapshot store, the advisor input and the review. Version 0 has none | [ADR 0022](decisions/0022-no-diff-in-version-0.md) | later |
+| Every runner runs an advice command (ADR 0019): the default command `pasteless advise` needs ADR 0017. Until then a runner with no `--advice-command` has no advice | [ADR 0019](decisions/0019-every-runner-has-an-advice-command.md) | later |
+| The history for the advice command (design 6.9): which records, how many, what form, other environments. Version 0 gives it none | [ADR 0023](decisions/0023-no-history-for-the-advice-command-in-version-0.md) | later |
+| The diff (design 6.5): the snapshot store, the input of the advice command and the review. Version 0 has none | [ADR 0022](decisions/0022-no-diff-in-version-0.md) | later |
 | Instructions for the testers of version 0: do not switch the approval UI to auto-accept `write` (there is no diff) | [ADR 0022](decisions/0022-no-diff-in-version-0.md) (Note) | v0 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v0 |
 | Members and teams: design the proposal flow, so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
@@ -111,12 +111,12 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Verb rules: scratch commands. A command that only touches files in `/tmp` or `/var/tmp` (`rm`, `touch`, `mkdir`, `cp`, `mv`) is a write at most, or no effect in mode `read`, as a redirection to `/tmp` is. In mode `write`, `/tmp` is the real `/tmp`: decide with the history | [ADR 0014](decisions/0014-verb-rules.md) | later |
 | Verb rules: stricter rules that the owner of a host adds, and a way to grow the table from the unclassified commands of the history | ADR 0014 | later |
 | Facts to check: the maintenance of `mvdan.cc/sh/v3` (maintainers, age) | ADR 0014 | check |
-| Workers in the relay: accept ADR 0021, then build the role `worker`, `workers.sock`, `ready`, `no-worker` and `busy`, and a fake worker for the relay tests | [ADR 0021](decisions/0021-workers-in-the-relay.md) | later |
-| Workers in the relay, open questions: more than one job for a worker (a `capacity` in `hello`), the size of a job against the 64 KiB frame, a worker lost in the middle of a job, fairness between runners | [ADR 0021](decisions/0021-workers-in-the-relay.md) (Open questions) | later |
+| Advisors in the relay: accept ADR 0021, then build the role `advisor`, `advisors.sock`, `ready`, `no-advisor` and `busy`, and a fake advisor for the relay tests | [ADR 0021](decisions/0021-advisors-in-the-relay.md) | later |
+| Advisors in the relay, open questions: more than one job for an advisor (a `capacity` in `hello`), the size of a job against the 64 KiB frame, an advisor lost in the middle of a job, fairness between runners | [ADR 0021](decisions/0021-advisors-in-the-relay.md) (Open questions) | later |
 | Advice in the record, open questions: reviews that were renewed, and the outcome of a command | [ADR 0020](decisions/0020-advice-and-the-record.md) (Open questions) | later |
-| Advisor command, open question: a review that shows before the advice | [ADR 0016](decisions/0016-advisor-command.md) (Open questions) | later |
-| Advisor workers: accept ADR 0017, then build them (the kind `worker`, the types `advice_request` and `advice`, `pasteless advise`, the worker program, a fake worker) | [ADR 0017](decisions/0017-advisor-workers.md) | later |
-| Advisor workers, open questions: the numbers and the jitter for retries when the pool is busy, a deadline in the job, the size of a job, per-task trust, several workers for one job, rotation of the key of a worker, the brief and the index of the organization, subscriptions, latency of a model | [ADR 0017](decisions/0017-advisor-workers.md) (Open questions) | later |
+| Advice command, open question: a review that shows before the advice | [ADR 0016](decisions/0016-advice-command.md) (Open questions) | later |
+| Advisors: accept ADR 0017, then build them (the kind `advisor`, the types `advice_request` and `advice`, `pasteless advise`, the advisor program, a fake advisor) | [ADR 0017](decisions/0017-advisors.md) | later |
+| Advisors, open questions: the numbers and the jitter for retries when the pool is busy, a deadline in the job, the size of a job, per-task trust, several advisors for one job, rotation of the key of an advisor, the brief and the index of the organization, subscriptions, latency of a model | [ADR 0017](decisions/0017-advisors.md) (Open questions) | later |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | Sub-reaper or cgroup to end a command with no pid namespace: today a process that was cut from its parent escapes the kill | [ADR 0013](decisions/0013-exposures.md) | next |
 | More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |
@@ -132,5 +132,5 @@ when the fact is checked.
 | Size and API of maintained Go libraries for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | check |
 | Paths on macOS (`~/Library/Application Support`) | [ADR 0010](decisions/0010-key-and-state-storage.md) | check |
 | The oldest bwrap version with `--overlay-src` and `--tmp-overlay` | [ADR 0012](decisions/0012-couldyou-and-runner.md) | check |
-| Practicality of attested GPU inference for the claims of a worker operator | [ADR 0017](decisions/0017-advisor-workers.md) | check |
-| Terms of the subscription providers for use by a third-party worker | [ADR 0017](decisions/0017-advisor-workers.md) | check |
+| Practicality of attested GPU inference for the claims of an advisor operator | [ADR 0017](decisions/0017-advisors.md) | check |
+| Terms of the subscription providers for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |

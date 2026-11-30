@@ -59,7 +59,7 @@ func (w *reviewWorld) review(signer *store.KeyPair, env string, to []protocol.Ke
 		Facts: []protocol.Fact{{Group: "location", Name: "host", Value: "laptop"},
 			{Group: "location", Name: "user", Value: "chmd"}, {Group: "location", Name: "directory", Value: "/srv/app"},
 			{Group: "enforcement", Name: "file system", Value: "read-only"}},
-		Blockers: []string{"no advisor"}, Policy: 1, Org: w.id.OrgRef(),
+		Blockers: []string{"no advice"}, Policy: 1, Org: w.id.OrgRef(),
 		Expires: time.Now().Add(time.Hour).UTC().Truncate(time.Second)}
 	if mutate != nil {
 		mutate(&rv)
@@ -143,14 +143,14 @@ func TestFormat(t *testing.T) {
 		rv.Mode = protocol.ModeIrreversible
 		rv.Expose = []string{"device:/dev/sda", "processes"}
 		rv.Command = "echo ‮gnp.exe"
-		rv.Blockers = []string{"the mode is irreversible", "exposes a device", "no advisor"}
+		rv.Blockers = []string{"the mode is irreversible", "exposes a device", "no advice"}
 	}), w.id.Device, w.id.Org)
 	text := Format(r, now)
 	for _, want := range []string{
 		"ON DEV — IRREVERSIBLE", "runs on host laptop, as user chmd, in /srv/app", "cannot be undone",
 		"request dev:1", "the device /dev/sda", "host processes", "From: sandbox, a requester of alice (roles: admin)",
 		"enforcement: file system: read-only", "Advice: none",
-		"Auto-accept: blocked (the mode is irreversible; exposes a device; no advisor)", "Valid until",
+		"Auto-accept: blocked (the mode is irreversible; exposes a device; no advice)", "Valid until",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)

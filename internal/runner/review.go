@@ -37,8 +37,8 @@ type Item struct {
 	Ready   bool                       // the approvals are complete
 	Running bool
 
-	advising bool               // the advisor runs for this item: the lock is free
-	cancel   context.CancelFunc // stops the advisor when the item ends
+	advising bool               // the advice command runs for this item: the lock is free
+	cancel   context.CancelFunc // stops the advice command when the item ends
 }
 
 // Approval is one approval of a review: a user counts once.
@@ -161,7 +161,7 @@ func (c *Core) autoAcceptCheck(req *protocol.Request, an *verbs.Result, advice b
 		}
 	}
 	if !advice {
-		blockers = append(blockers, "no advisor")
+		blockers = append(blockers, "no advice")
 	}
 	return blockers
 }
@@ -245,17 +245,17 @@ func (c *Core) facts(req *protocol.Request, an *verbs.Result) []protocol.Fact {
 	return append(facts, ruleFacts(req, an)...)
 }
 
-// prepared is what the runner computes before the advisor runs. The facts and
+// prepared is what the runner computes before the advice command runs. The facts and
 // the record number belong to the time of the question: a command that runs
-// while the advisor works makes the review stale (design 6.2).
+// while the advice command works makes the review stale (design 6.2).
 type prepared struct {
 	an          *verbs.Result
 	facts       []protocol.Fact
 	afterRecord int64
-	input       *AdvisorInput
+	input       *AdviceInput
 }
 
-// prepare computes the facts of the request, and the input of the advisor.
+// prepare computes the facts of the request, and the input of the advice command.
 func (c *Core) prepare(it *Item) *prepared {
 	req := &it.V.Request
 	var ask []string
@@ -264,7 +264,7 @@ func (c *Core) prepare(it *Item) *prepared {
 	}
 	an := verbs.Analyze(req.Command, ask)
 	p := &prepared{an: an, facts: c.facts(req, an), afterRecord: c.State.LastSeq()}
-	p.input = &AdvisorInput{Version: AdvisorVersion, Command: req.Command, Mode: string(req.Mode),
+	p.input = &AdviceInput{Version: AdviceInputVersion, Command: req.Command, Mode: string(req.Mode),
 		Expose: orEmpty(req.Expose), Secrets: orEmpty(req.Secrets), Label: req.Label,
 		Facts: p.facts, History: []json.RawMessage{}}
 	return p

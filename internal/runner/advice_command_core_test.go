@@ -14,7 +14,7 @@ import (
 func (w *world) advised(body string, args ...string) (*Core, string) {
 	c := w.coreAt(w.now)
 	count := filepath.Join(w.t.TempDir(), "count")
-	c.Advisor = &Advisor{Argv: append([]string{script(w.t, `echo x >> "$1"; shift; `+body), count}, args...),
+	c.AdviceCommand = &AdviceCommand{Argv: append([]string{script(w.t, `echo x >> "$1"; shift; `+body), count}, args...),
 		Timeout: 5 * time.Second}
 	return c, count
 }
@@ -24,7 +24,7 @@ func runs(t *testing.T, count string) int {
 	return strings.Count(string(b), "x")
 }
 
-func TestReviewHasTheAdviceOfTheAdvisor(t *testing.T) {
+func TestReviewHasTheAdviceOfTheAdviceCommand(t *testing.T) {
 	w := newWorld(t)
 	c, count := w.advised(`cat >/dev/null; echo '` + goodAdvice + `'`)
 	in, err := c.HandleRequest(w.request(func(r *protocol.Request) { r.Command = "kubectl get pods" }))
@@ -36,16 +36,16 @@ func TestReviewHasTheAdviceOfTheAdvisor(t *testing.T) {
 		t.Fatalf("advice: %+v origin %q", rv.Advice, rv.Origin)
 	}
 	for _, b := range rv.Blockers {
-		if b == "no advisor" {
+		if b == "no advice" {
 			t.Errorf("blockers: %v", rv.Blockers)
 		}
 	}
 	if runs(t, count) != 1 {
-		t.Errorf("the advisor ran %d times", runs(t, count))
+		t.Errorf("the advice command ran %d times", runs(t, count))
 	}
 }
 
-func TestReviewWithoutAdviceWhenTheAdvisorFails(t *testing.T) {
+func TestReviewWithoutAdviceWhenTheAdviceCommandFails(t *testing.T) {
 	w := newWorld(t)
 	for name, body := range map[string]string{"exit": `exit 1`, "garbage": `echo no`} {
 		c, _ := w.advised(body)
@@ -54,7 +54,7 @@ func TestReviewWithoutAdviceWhenTheAdvisorFails(t *testing.T) {
 			t.Fatalf("%s: %v %+v", name, err, in)
 		}
 		rv, _ := w.openReview(in.Reviews[0], w.id.Device)
-		if rv.Advice != nil || rv.Origin != "" || rv.AutoAcceptable || !contains(rv.Blockers, "no advisor") {
+		if rv.Advice != nil || rv.Origin != "" || rv.AutoAcceptable || !contains(rv.Blockers, "no advice") {
 			t.Errorf("%s: %+v", name, rv)
 		}
 	}
@@ -69,9 +69,9 @@ func contains(s []string, v string) bool {
 	return false
 }
 
-// While the advisor works, the runner is free for other work, and a second
-// request of the same user does not start a second advisor for the head.
-func TestTheLockIsFreeWhileTheAdvisorRuns(t *testing.T) {
+// While the advice command works, the runner is free for other work, and a second
+// request of the same user does not start a second advice command for the head.
+func TestTheLockIsFreeWhileTheAdviceCommandRuns(t *testing.T) {
 	w := newWorld(t)
 	c, count := w.advised(`cat >/dev/null; sleep 1; echo '` + goodAdvice + `'`)
 	first := w.request(nil)
@@ -81,7 +81,7 @@ func TestTheLockIsFreeWhileTheAdvisorRuns(t *testing.T) {
 	var err1 error
 	wg.Add(1)
 	go func() { defer wg.Done(); in1, err1 = c.HandleRequest(first) }()
-	time.Sleep(300 * time.Millisecond) // the advisor of the first request runs
+	time.Sleep(300 * time.Millisecond) // the advice command of the first request runs
 
 	start := time.Now()
 	c.Heads() // takes the lock
@@ -93,23 +93,23 @@ func TestTheLockIsFreeWhileTheAdvisorRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(in2.Reviews) != 0 {
-		t.Error("a second review while the first advisor runs")
+		t.Error("a second review while the first advice command runs")
 	}
 	wg.Wait()
 	if err1 != nil || len(in1.Reviews) != 1 {
 		t.Fatalf("%v %+v", err1, in1)
 	}
 	if n := runs(t, count); n != 1 {
-		t.Errorf("the advisor ran %d times", n)
+		t.Errorf("the advice command ran %d times", n)
 	}
 	if h := c.Heads(); len(h) != 1 {
 		t.Errorf("heads: %d", len(h))
 	}
 }
 
-// A decline while the advisor runs ends the item. The review is not made, and
-// the next request gets its own advisor.
-func TestDeclineWhileTheAdvisorRuns(t *testing.T) {
+// A decline while the advice command runs ends the item. The review is not made, and
+// the next request gets its own advice command.
+func TestDeclineWhileTheAdviceCommandRuns(t *testing.T) {
 	w := newWorld(t)
 	c, _ := w.advised(`cat >/dev/null; sleep 1; echo '` + goodAdvice + `'`)
 	first := w.request(nil)
@@ -142,21 +142,21 @@ func TestRecordKeepsTheAdviceOrTheReason(t *testing.T) {
 	cases := []struct {
 		name, body string
 		timeout    time.Duration
-		noAdvisor  bool
+		noCommand  bool
 		reason     string
 	}{
 		{"advice", `cat >/dev/null; echo '` + goodAdvice + `'`, 0, false, ""},
 		{"failed", `exit 1`, 0, false, protocol.NoAdviceFailed},
 		{"bad output", `echo no`, 0, false, protocol.NoAdviceBadOutput},
 		{"timeout", `sleep 5`, 300 * time.Millisecond, false, protocol.NoAdviceTimeout},
-		{"no advisor", ``, 0, true, protocol.NoAdviceNoAdvisor},
+		{"no advice", ``, 0, true, protocol.NoAdviceNoCommand},
 	}
 	for _, tc := range cases {
 		c, ex := w.runnerCore()
-		if !tc.noAdvisor {
-			c.Advisor = &Advisor{Argv: []string{script(t, tc.body)}, Timeout: 5 * time.Second}
+		if !tc.noCommand {
+			c.AdviceCommand = &AdviceCommand{Argv: []string{script(t, tc.body)}, Timeout: 5 * time.Second}
 			if tc.timeout > 0 {
-				c.Advisor.Timeout = tc.timeout
+				c.AdviceCommand.Timeout = tc.timeout
 			}
 		}
 		in, err := c.HandleRequest(w.request(nil))
@@ -188,7 +188,7 @@ func TestRecordKeepsTheAdviceOrTheReason(t *testing.T) {
 func TestDeclinedRecordKeepsTheAdvice(t *testing.T) {
 	w := newWorld(t)
 	c, _ := w.runnerCore()
-	c.Advisor = &Advisor{Argv: []string{script(t, `cat >/dev/null; echo '`+goodAdvice+`'`)}, Timeout: 5 * time.Second}
+	c.AdviceCommand = &AdviceCommand{Argv: []string{script(t, `cat >/dev/null; echo '`+goodAdvice+`'`)}, Timeout: 5 * time.Second}
 	in, _ := c.HandleRequest(w.request(nil))
 	handle(t, c, w.declineBy(w.id.Device, w.id.User, in.Entry.Hash))
 	recs, _ := c.State.RecordsAfter(0)

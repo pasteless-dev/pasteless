@@ -20,11 +20,12 @@ The rows with status `proposed` are the open questions.
 | [0013](0013-exposures.md) | Exposures: what a command may see of the host | accepted |
 | [0014](0014-verb-rules.md) | Verb rules | accepted |
 | [0015](0015-join-device-and-runner.md) | Join a device or a runner: `pasteless join`, and the name of the socket of the requesters | accepted |
-| [0016](0016-advisor-command.md) | The advisor command | accepted |
-| [0017](0017-advisor-workers.md) | Advisor workers | proposed |
+| [0016](0016-advice-command.md) | The advice command | accepted |
+| [0017](0017-advisors.md) | Advisors | proposed |
 | [0018](0018-auto-acceptable.md) | The auto-accept check: `auto_acceptable` and `blockers` | accepted |
-| [0019](0019-every-runner-has-an-advisor.md) | Every runner runs an advisor; the policy has no field `advisor` | accepted |
+| [0019](0019-every-runner-has-an-advice-command.md) | Every runner runs an advice command; the policy has no field `advisor` | accepted |
 | [0020](0020-advice-and-the-record.md) | Advice, and what the history record keeps about it | accepted |
-| [0021](0021-workers-in-the-relay.md) | Workers in the relay: a role, a socket, two frames, and no queue | proposed |
+| [0021](0021-advisors-in-the-relay.md) | Advisors in the relay: a role, a socket, two frames, and no queue | proposed |
 | [0022](0022-no-diff-in-version-0.md) | No diff in version 0 | accepted |
-| [0023](0023-no-history-for-the-advisor-in-version-0.md) | No history for the advisor in version 0 | accepted |
+| [0023](0023-no-history-for-the-advice-command-in-version-0.md) | No history for the advice command in version 0 | accepted |
+| [0024](0024-advice-command-and-advisor.md) | Names: the advice command and the advisor | accepted |

@@ -16,23 +16,24 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
 
-// Limits of the advisor command (ADR 0016).
+// Limits of the advice command (ADR 0016).
 const (
-	AdvisorVersion        = 1
-	DefaultAdvisorTimeout = 30 * time.Second
-	maxAdvisorOutput      = 16 << 10 // bytes on stdout
-	maxAdvisorStderr      = 4 << 10  // bytes of stderr that the log keeps
+	AdviceInputVersion   = 1
+	DefaultAdviceTimeout = 30 * time.Second
+	maxAdviceOutput      = 16 << 10 // bytes on stdout
+	maxAdviceStderr      = 4 << 10  // bytes of stderr that the log keeps
 )
 
-// Advisor is the advisor command that the runner starts (design 6.7, ADR 0016).
-type Advisor struct {
+// AdviceCommand is the program that the runner starts to get advice (design
+// 6.7, ADR 0016).
+type AdviceCommand struct {
 	Argv    []string      // the program and its arguments. The runner starts it with no shell.
-	Timeout time.Duration // 0: DefaultAdvisorTimeout
+	Timeout time.Duration // 0: DefaultAdviceTimeout
 }
 
-// AdvisorInput is the object that the advisor command reads on stdin. Its
-// format is public (ADR 0016, `testdata/advisor/`).
-type AdvisorInput struct {
+// AdviceInput is the object that the advice command reads on stdin. Its
+// format is public (ADR 0016, `testdata/advice-command/`).
+type AdviceInput struct {
 	Version int             `json:"version"`
 	Command string          `json:"command"`
 	Mode    string          `json:"mode"`
@@ -41,19 +42,19 @@ type AdvisorInput struct {
 	Label   string          `json:"label"`   // text that the agent wrote
 	Facts   []protocol.Fact `json:"facts"`
 	// Diff and History are null and empty until the runner makes them (design
-	// 6.5 and 6.9; see `docs/todo.md`, advisor command).
+	// 6.5 and 6.9; see `docs/todo.md`, advice command).
 	Diff    *string           `json:"diff"`
 	History []json.RawMessage `json:"history"`
 }
 
-func (a *Advisor) timeout() time.Duration {
+func (a *AdviceCommand) timeout() time.Duration {
 	if a.Timeout > 0 {
 		return a.Timeout
 	}
-	return DefaultAdvisorTimeout
+	return DefaultAdviceTimeout
 }
 
-// adviceError is a failure of the advisor. Code is the reason that the history
+// adviceError is a failure of the advice command. Code is the reason that the history
 // record keeps (ADR 0020).
 type adviceError struct {
 	Code string
@@ -77,15 +78,15 @@ func noAdviceCode(err error) string {
 // Run starts the command with the input, and checks the output. An error means
 // that the review has no advice. The runner kills the command, and its
 // children, at the timeout or when ctx ends.
-func (a *Advisor) Run(ctx context.Context, in *AdvisorInput, logf func(string, ...any)) (*protocol.Advice, error) {
+func (a *AdviceCommand) Run(ctx context.Context, in *AdviceInput, logf func(string, ...any)) (*protocol.Advice, error) {
 	if len(a.Argv) == 0 {
-		return nil, failure(protocol.NoAdviceNoAdvisor, errors.New("no advisor command"))
+		return nil, failure(protocol.NoAdviceNoCommand, errors.New("no advice command"))
 	}
 	input, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "pasteless-advisor-")
+	dir, err := os.MkdirTemp("", "pasteless-advice-")
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +95,7 @@ func (a *Advisor) Run(ctx context.Context, in *AdvisorInput, logf func(string, .
 	defer cancel()
 
 	var stdout, stderr limitBuffer
-	stdout.max, stderr.max = maxAdvisorOutput, maxAdvisorStderr
+	stdout.max, stderr.max = maxAdviceOutput, maxAdviceStderr
 	cmd := exec.CommandContext(ctx, a.Argv[0], a.Argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH")} // no secret, no variable of the runner
@@ -106,27 +107,27 @@ func (a *Advisor) Run(ctx context.Context, in *AdvisorInput, logf func(string, .
 	stdout.onFull = cancel
 	err = cmd.Run()
 	if logf != nil && stderr.Len() > 0 {
-		logf("runner: advisor stderr: %q", stderr.String())
+		logf("runner: advice command stderr: %q", stderr.String())
 	}
 	switch {
 	case stdout.full:
-		return nil, failure(protocol.NoAdviceBadOutput, errors.New("the advisor printed more than 16 KiB"))
+		return nil, failure(protocol.NoAdviceBadOutput, errors.New("the advice command printed more than 16 KiB"))
 	case ctx.Err() == context.DeadlineExceeded:
-		return nil, failure(protocol.NoAdviceTimeout, fmt.Errorf("the advisor did not end in %s", a.timeout()))
+		return nil, failure(protocol.NoAdviceTimeout, fmt.Errorf("the advice command did not end in %s", a.timeout()))
 	case err != nil:
-		return nil, failure(protocol.NoAdviceFailed, fmt.Errorf("the advisor failed: %w", err))
+		return nil, failure(protocol.NoAdviceFailed, fmt.Errorf("the advice command failed: %w", err))
 	}
 	dec := json.NewDecoder(bytes.NewReader(stdout.Bytes()))
 	dec.DisallowUnknownFields()
 	var out protocol.Advice
 	if err := dec.Decode(&out); err != nil {
-		return nil, failure(protocol.NoAdviceBadOutput, fmt.Errorf("the output of the advisor is not advice: %w", err))
+		return nil, failure(protocol.NoAdviceBadOutput, fmt.Errorf("the output of the advice command is not advice: %w", err))
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return nil, failure(protocol.NoAdviceBadOutput, errors.New("the output of the advisor has more than one object"))
+		return nil, failure(protocol.NoAdviceBadOutput, errors.New("the output of the advice command has more than one object"))
 	}
 	if err := out.Validate(); err != nil {
-		return nil, failure(protocol.NoAdviceBadOutput, fmt.Errorf("the output of the advisor: %w", err))
+		return nil, failure(protocol.NoAdviceBadOutput, fmt.Errorf("the output of the advice command: %w", err))
 	}
 	return &out, nil
 }
@@ -152,7 +153,7 @@ func (b *limitBuffer) Write(p []byte) (int, error) {
 	return b.Buffer.Write(p)
 }
 
-// SplitCommand splits the value of `--advisor` into a program and its
+// SplitCommand splits the value of `--advice-command` into a program and its
 // arguments. It knows single quotes, double quotes and the backslash. It does
 // not expand a variable or a pattern, because the runner starts the command
 // with no shell (ADR 0016).
@@ -189,13 +190,13 @@ func SplitCommand(s string) ([]string, error) {
 		}
 	}
 	if quote != 0 || esc {
-		return nil, errors.New("the advisor command has an open quote or a final backslash")
+		return nil, errors.New("the advice command has an open quote or a final backslash")
 	}
 	if inWord {
 		out = append(out, cur.String())
 	}
 	if len(out) == 0 {
-		return nil, errors.New("the advisor command is empty")
+		return nil, errors.New("the advice command is empty")
 	}
 	return out, nil
 }

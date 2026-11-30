@@ -214,7 +214,7 @@ type Diff struct {
 	Bytes    int    `json:"bytes"`
 }
 
-// Advice is what the advisor says about a request, as the advisor gave it
+// Advice is what the advice command gives about a request, as it gave it
 // (design 6.7, ADR 0020).
 type Advice struct {
 	Name           string `json:"name"`
@@ -231,7 +231,7 @@ const OriginCommand = "command"
 
 // The reasons why a record has no advice (ADR 0020).
 const (
-	NoAdviceNoAdvisor = "no_advisor" // the runner has no advisor command
+	NoAdviceNoCommand = "no_command" // the runner has no advice command
 	NoAdviceFailed    = "failed"     // the command did not start, or ended with an error
 	NoAdviceTimeout   = "timeout"    // the command did not end in time
 	NoAdviceBadOutput = "bad_output" // the output is not valid advice
@@ -239,7 +239,7 @@ const (
 )
 
 // Validate checks the values of the advice. The runner applies it to the output
-// of the advisor command, and a reader applies it to a review (ADR 0016).
+// of the advice command, and a reader applies it to a review (ADR 0016).
 func (a *Advice) Validate() error {
 	if !oneOf(a.Recommendation, "accept", "reject") || !oneOf(a.Strength, "strong", "weak") ||
 		!oneOf(a.ModeStrength, "strong", "weak") {
@@ -262,7 +262,7 @@ type RecordAdvice struct {
 	Origin         string `json:"origin"`
 }
 
-// HistoryRef names the blob with the history that the advisor got.
+// HistoryRef names the blob with the history that the advice command got.
 type HistoryRef struct {
 	Blob Hash `json:"blob"`
 }
@@ -564,7 +564,7 @@ func (r *Record) Validate() error {
 		if err := checkText("record: advice name", a.Name, MaxName, true); err != nil {
 			return err
 		}
-	} else if !oneOf(r.NoAdvice, NoAdviceNoAdvisor, NoAdviceFailed, NoAdviceTimeout, NoAdviceBadOutput, NoAdviceNoReview) {
+	} else if !oneOf(r.NoAdvice, NoAdviceNoCommand, NoAdviceFailed, NoAdviceTimeout, NoAdviceBadOutput, NoAdviceNoReview) {
 		return fmt.Errorf("record: bad no_advice %q", r.NoAdvice)
 	}
 	if !oneOf(r.Status, StatusDone, StatusWithheld, StatusDeclined, StatusRejected, StatusIgnored) {
