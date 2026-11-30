@@ -43,11 +43,12 @@ The decision is: version 1 does not build the diff.
   diff. The question "the size of a job" in ADR 0021 stays, for a later diff.
 
 ## Open questions
-- **Auto-accept of `write` without a diff.** Design 6.11 lets a user switch the
-  approval UI to auto-accept `write` requests. Without a diff, the approver and
-  the advisor cannot see what a write command changes. Should version 1 offer
-  only auto-accept of `read`?
 - **When the diff comes back.** The order is: the snapshot store, the advisor
   input, then the review. The size of a job (ADR 0021) must be decided first.
 
 Docs updated: `docs/design.md` sections 3.3, 3.4 and 6.5.
+
+Note (2026-11-30): Version 1 still offers auto-accept of `write` requests
+(design 6.11), also without a diff. Version 1 is a demonstration, and its users
+are testers. They are told not to switch the approval UI to `write`. No code
+prevents it. A later version can decide again, when the diff exists.

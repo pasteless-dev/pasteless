@@ -37,7 +37,7 @@ programs.
 | Every runner runs an advisor (ADR 0019): the default command `pasteless advise` needs ADR 0017. Until then a runner with no `--advisor` has no advice | [ADR 0019](decisions/0019-every-runner-has-an-advisor.md) | later |
 | The history for the advisor (design 6.9): which records, how many, what form, other environments. Version 1 gives it none | [ADR 0023](decisions/0023-no-history-for-the-advisor-in-version-1.md) | later |
 | The diff (design 6.5): the snapshot store, the advisor input and the review. Version 1 has none | [ADR 0022](decisions/0022-no-diff-in-version-1.md) | later |
-| No diff, open question: auto-accept of `write` in version 1 | [ADR 0022](decisions/0022-no-diff-in-version-1.md) (Open questions) | v1 |
+| Instructions for the testers of version 1: do not switch the approval UI to auto-accept `write` (there is no diff) | [ADR 0022](decisions/0022-no-diff-in-version-1.md) (Note) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
 | Members and teams: design the proposal flow, so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
