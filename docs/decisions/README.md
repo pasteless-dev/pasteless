@@ -23,3 +23,5 @@ The rows with status `proposed` are the open questions.
 | [0016](0016-advisor-command.md) | The advisor command | accepted |
 | [0017](0017-advisor-workers.md) | Advisor workers | proposed |
 | [0018](0018-auto-acceptable.md) | The auto-accept check: `auto_acceptable` and `blockers` | accepted |
+| [0019](0019-every-runner-has-an-advisor.md) | Every runner runs an advisor; the policy has no field `advisor` | accepted |
+| [0020](0020-advice-and-the-record.md) | Advice, and what the history record keeps about it | accepted |

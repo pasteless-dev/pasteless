@@ -46,8 +46,8 @@ synonyms for these terms.
 | **Approval UI mode** | The setting of an approval UI for one environment that says what it may auto-accept: `read` or `write` (section 6.11). |
 | **Fact** | A statement about a request that the runner computes with code. A fact never comes from a model, and never comes from text of the agent. |
 | **Advisor** | The program that the runner starts to get a recommendation for a request. Usually it calls a model service. |
-| **Verdict** | The recommendation of the advisor: accept or reject, strong or weak. |
-| **Review** | The message from the runner to the devices: the request, the facts, the diff, the verdict, the history. |
+| **Advice** | What the advisor says about a request: a recommendation (accept or reject), a strength, a judgment of the declared mode, and an explanation. The advice is an opinion. A person or the auto-accept rule can follow it or ignore it, and the history record shows which. |
+| **Review** | The message from the runner to the devices: the request, the facts, the diff, the advice, the history. |
 | **Decision** | The message from a device: "approve" or "decline". |
 | **Status** | The message from the runner to the requester: what happened to the request, and the output. |
 | **History record** | A signed record that a runner writes for each request that it settles. |
@@ -208,7 +208,7 @@ same messages go through pasteless.dev.
    the runner computes the facts and the diff, and starts the advisor.
 3. The runner signs the review and encrypts it for the devices. A
    device shows it. The user approves or declines, or the approval UI
-   follows the verdict (auto-accept).
+   follows the advice (auto-accept).
 4. The runner verifies the decision and runs the command.
 5. The runner signs the status, encrypts it for the requester, and
    writes a history record.
@@ -309,7 +309,7 @@ In order of importance:
    signed decisions, from devices of members whose roles allow it.
 3. **The confidentiality of inputs and outputs.** The command, the
    mode, the names of the secret files, the label, the diff, the
-   facts, the verdict and the output are encrypted end to end.
+   facts, the advice and the output are encrypted end to end.
    pasteless.dev and the relay see only metadata (section 4.10).
 4. **The credentials and the hosts behind each runner.**
 
@@ -548,7 +548,7 @@ recipients:
 | Message | Signer | Encrypted for | Says |
 |---|---|---|---|
 | `request` | Requester | The runner | "Run this command in this environment, with this mode." |
-| `review` | Runner | The devices of the members who may approve, and the devices of the user of the requester | "This is request ID, with these facts, this diff and this verdict." |
+| `review` | Runner | The devices of the members who may approve, and the devices of the user of the requester | "This is request ID, with these facts, this diff and this advice." |
 | `decision` | Device | Not encrypted | "Approve this review", or "decline this request". |
 | `status` | Runner | The requester | "This is what happened to request ID." |
 | `blob` | Not signed: a signed message names its hash | As the message that names it | A part of an output or of a diff. |
@@ -631,8 +631,8 @@ package, with test vectors.
  "auto_acceptable": true,
  "blockers": [],
  "diff": {"snapshot": "4b825dc…", "base": "9a1f…", "blob": "sha256:…", "bytes": 4210},
- "advisor": {"name": "qwen3-8b, prompt v4", "verdict": "accept", "strength": "strong",
-             "mode_correct": true, "mode_strength": "strong", "explanation": "…"},
+ "advice": {"name": "qwen3-8b, prompt v4", "recommendation": "accept", "strength": "strong",
+            "mode_correct": true, "mode_strength": "strong", "explanation": "…"},
  "origin": "command",
  "history": {"blob": "sha256:…"},
  "policy": 7, "org": {"pin": "sha256:…", "version": 31},
@@ -644,11 +644,11 @@ package, with test vectors.
   belongs to, with the roles of that user in this organization.
 - `diff` is `null` when the working directory of the runner is not a
   git repository.
-- `advisor` is the verdict as the advisor gave it. The runner never
-  changes it. It is absent when the review has no verdict (section 6.7).
-- `origin` says where the verdict comes from. It is present only with
-  `advisor`. Its value is `"command"`: the command of the runner gave the
-  verdict, and the runner did not verify the `name` in it (ADR 0016).
+- `advice` is the advice as the advisor gave it. The runner never
+  changes it. It is `null` when the review has no advice (section 6.7).
+- `origin` says where the advice comes from. It is present only with
+  `advice`. Its value is `"command"`: the command of the runner gave the
+  advice, and the runner did not verify the `name` in it (ADR 0016).
 - `auto_acceptable` and `blockers`: whether an approval UI may auto-accept
   this review, and the facts that block it (section 6.8). `blockers` is
   empty when `auto_acceptable` is true.
@@ -703,13 +703,28 @@ or
  "id": "prod:42", "request": "sha256:…", "review": "sha256:…",
  "command": "kubectl get pods -n web", "mode": "read",
  "secrets": [], "expose": [], "requester": "ed25519:7c21…", "user": "sha256:<pin>",
- "decided_by": ["ed25519:aa01…"], "verdict": "accept strong",
+ "decided_by": ["ed25519:aa01…"],
+ "advice": {"name": "qwen3-8b, prompt v4", "recommendation": "accept", "strength": "strong",
+            "mode_correct": true, "mode_strength": "strong", "origin": "command"},
+ "no_advice": "",
  "status": "done", "exit": 0, "output_bytes": 1234,
  "org": {"pin": "sha256:…", "version": 31}}
 ```
 
 - `seq` goes up by one for each record of a runner. A gap shows a
   record that somebody held.
+- `advice` is the advice of the review that the decision used, without
+  the explanation. The review that `review` names has the explanation.
+  It is `null` when that review had no advice. With a renewed review,
+  the record has the last one (ADR 0020).
+- `no_advice` is `""` when `advice` is not `null`. Else it says why:
+  `no_advisor` (the runner has no advisor command), `failed` (the command
+  did not start, or ended with an error), `timeout` (it did not end in
+  time), `bad_output` (the output is not valid advice) or `no_review`
+  (the request ended with no review). Every record has `advice` or
+  `no_advice`.
+- The record does not say if a person or the auto-accept rule decided.
+  The advice and the status show if the advice was followed (ADR 0020).
 
 ### 4.8 Status lines for the agent
 
@@ -765,7 +780,7 @@ exact lines.
 - The type of each message, its size and its time.
 - Keyrings, policies and decisions, which contain no content, and
   `join` messages: public keys and the name of the new key.
-- It does not see commands, diffs, facts, verdicts, outputs or history.
+- It does not see commands, diffs, facts, advice, outputs or history.
 
 ### 4.11 The `couldyou` command
 
@@ -1233,7 +1248,7 @@ The approval UI shows the review in this order:
 4. The user of the requester, and the name of the requester.
 5. The facts.
 6. The diff, if there is one.
-7. The verdict and the explanation of the advisor, marked as an
+7. The advice and the explanation of the advisor, marked as an
    opinion.
 8. The label of the request, marked as text from the agent.
 
@@ -1342,7 +1357,7 @@ except the ones that the request declares (section 6.4).
    the rules cannot read makes the command unclassified: they never
    reject for it, and the command is never auto-acceptable.
 2. **The advisor.** It judges what the rules cannot classify. Its
-   judgment of the declaration has a strength, as the verdict:
+   judgment of the declaration has a strength, as the recommendation:
    - **strong** (`mode_correct: false`, `mode_strength: strong`): the
      approval UI declines the request. It does this always, also when
      auto-accept is off: a decline cannot make a command run. The
@@ -1480,31 +1495,33 @@ configures. The agent never chooses these commands.
 
 - The runner starts the advisor for the request at the head of each
   queue. It does not start it for a request that the verb rules reject.
-  The advisor is a command that the flag `--advisor` of `pasteless serve`
-  names. The runner starts it without a shell. Usually it calls a model
-  service. ADR 0016 has the exact rules.
+  Every runner runs an advisor command, and no policy or flag turns it
+  off (ADR 0019). The default command is `pasteless advise`, which asks
+  the advisor workers of the organization (ADR 0017). The flag
+  `--advisor` of `pasteless serve` names another command. The runner
+  starts it without a shell. Usually it calls a model service. ADR 0016
+  has the exact rules.
 - The advisor gets one JSON object on stdin: the request, with its
   secrets (names only) and its exposures as fields of their own, the
   facts, the diff and the history. It prints one JSON object on stdout,
   at most 16 KiB.
-- It answers: accept or reject, strong or weak; whether the declared
+- It answers: a recommendation (accept or reject), strong or weak; whether the declared
   mode is correct (for `write`: whether the change can be undone),
   strong or weak; and an explanation. The explanation says what the
   user must look at.
-- The runner puts the verdict in the review as the advisor gave it. The
-  runner never changes the verdict.
+- The runner puts the advice in the review as the advisor gave it. The
+  runner never changes the advice.
 - If the advisor fails, prints an object that is not valid, or does not
   end in time (30 seconds by default, `--advisor-timeout`), the review
-  has no verdict. The runner kills the command and its children.
-- The runner signs the review with the verdict inside. The review is
+  has no advice. The runner kills the command and its children.
+- The runner signs the review with the advice inside. The review is
   thus ready after the advisor ends, or after the timeout. This is the
   delay that an approver can see.
-- The review has `origin: "command"` next to the verdict. The approval UI
+- The review has `origin: "command"` next to the advice. The approval UI
   shows the name that the command gave as text that the runner did not
   verify.
 - The review content goes to the command, and to the service that the
-  command calls. The user must trust both. The policy item "which model
-  service the advisor may use" is open (section 6.10, ADR 0016).
+  command calls. The user must trust both.
 - The advisor reads text that the agent wrote: the command, the diff,
   the label. The agent can try to steer it. This is why the
   rule of section 6.8 for auto-accept uses facts only.
@@ -1512,8 +1529,8 @@ configures. The agent never chooses these commands.
 ### 6.8 The auto-accept check
 
 After the advisor, the runner decides with the facts if the review is
-auto-acceptable. This rule comes after the verdict. It does
-not change the verdict.
+auto-acceptable. This rule comes after the advice. It does
+not change the advice.
 
 A review is **not auto-acceptable** when one of these facts is true:
 
@@ -1573,15 +1590,11 @@ has. The policy says:
   needs;
 - additions to the always-ask list;
 - who reads the history;
-- which model service the advisor may use (open: the runner cannot know
-  the service that a command calls, ADR 0016).
 
 The default policy for personal use:
 
 - all modes are allowed;
 - one approval from any device of the user;
-- the advisor may use the model service that the flags of the runner
-  name;
 - the history readers are all the devices of the user and all the
   runners of the personal organization.
 
@@ -1642,7 +1655,7 @@ The runner applies a decision like this:
 The runner writes each step to its log (syslog, tag `pasteless`):
 
 - the request: hash, requester, user, environment, mode, command;
-- the review: hash, facts, verdict, `auto_acceptable`;
+- the review: hash, facts, advice, `auto_acceptable`;
 - each decision: hash, device key, user, keyring versions, arrival
   time;
 - the status: result, exit code, output size.
@@ -2030,7 +2043,7 @@ it now.
   show one command and get another one signed. A web or phone approval
   can come later, if users need it and if it can work without letting
   pasteless.dev approve.
-- **An advisor whose verdict the facts can lower.** The verdict stays as
+- **An advisor whose advice the facts can lower.** The advice stays as
   the advisor gave it. The auto-accept check is a separate rule
   that comes after it, and uses facts only. Thus the record shows what
   the advisor said, and what the rules decided.

@@ -1,3 +1,6 @@
+> Amended by ADR 0019: the field `advisor` is removed from the policy. The
+> description of `advisor` below is history.
+
 # 0009. The policy message
 Status: accepted
 Date: 2026-11-28

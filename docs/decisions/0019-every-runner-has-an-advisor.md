@@ -1,0 +1,57 @@
+# 0019. Every runner runs an advisor
+Status: accepted
+Date: 2026-11-30
+
+## Context
+ADR 0009 puts a field `advisor` in the policy. It lists the names of model
+services. The owner of the runner gives the name with a flag, and the runner
+starts the advisor only when the policy lists the name.
+
+The runner cannot check the name. A command can call any service. The check
+catches an honest mistake only. ADR 0017 gives a check that the runner can
+verify: the keyring lists the workers, and a worker signs each piece of advice.
+
+## Decision
+- Every runner runs an advisor command for each review. No setting in the
+  policy or in a flag turns the advisor off.
+- The policy has no field `advisor`. The rules, the local policy file, the
+  narrowing and the default policy lose it. The runner refuses a policy that
+  has it.
+- The flag `--advisor-service` does not exist. The runner has no name for a
+  service.
+- The default advisor command is `pasteless advise` (ADR 0017). The flag
+  `--advisor CMD` replaces the command (ADR 0016). It does not change the
+  rule that a command runs.
+- If the command gives no advice, the review has no advice (ADR 0016). This
+  includes the case where `pasteless advise` finds no worker. The review is then
+  not auto-acceptable.
+
+Which party reads the review depends on the command:
+
+- With `pasteless advise`, the workers of the keyring read it. The
+  organization chooses them by inviting them (ADR 0017).
+- With `--advisor CMD`, the command and the service that it calls read it. The
+  owner of the host chooses them. The owner can already read everything on the
+  host, so this adds no new party.
+
+An organization that does not want an advisor does not invite a worker. The
+runner then has no advice on any review.
+
+## Consequences
+- The policy is simpler. It has no unverifiable promise.
+- An admin cannot forbid `--advisor CMD` on a host. The admin can only trust
+  the owner of the host, as for the other flags of the runner (design 2.1).
+- ADR 0009 changes: the field `advisor`, its narrowing, its limit of 64 and its
+  default are removed. ADR 0009 has a note that points here. The test vectors of
+  the policy are made again.
+- ADR 0016 changes: the paragraph on the policy and `--advisor-service` is
+  removed.
+- ADR 0017 changes: the default command does not depend on the keyring, and the
+  policy has no item for workers. A later rule that limits the workers for an
+  environment is the open question "per-task trust" of ADR 0017.
+- Until ADR 0017 is built, `pasteless advise` does not exist. A runner with no
+  `--advisor` has no advisor, and its reviews have no advice. `docs/todo.md`
+  has a row for this.
+
+Docs updated: `docs/design.md` sections 6.7 and 6.10; ADR 0009 (a note),
+ADR 0016 and ADR 0017.

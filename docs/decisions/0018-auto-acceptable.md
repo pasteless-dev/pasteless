@@ -28,7 +28,7 @@ rule "Eligibility for auto-accept". The word "eligible" is not exact:
 - The approval UI shows `Auto-accept: possible`, or `Auto-accept: blocked
   (BLOCKERS)`.
 - The meaning does not change. The runner computes the field from facts only,
-  after the verdict, and the verdict does not change it.
+  after the advice, and the advice does not change it.
 
 The ADRs 0012, 0013 and 0014 use the old words. They are not rewritten. Read
 "eligible" in them as "auto-acceptable", and "reasons" as "blockers".
