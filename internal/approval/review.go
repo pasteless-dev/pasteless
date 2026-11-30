@@ -127,11 +127,11 @@ func Format(r *Review, now time.Time) string {
 		}
 		fmt.Fprintf(&b, "    %s: %s: %s\n", safe(f.Group), safe(f.Name), safe(f.Value))
 	}
-	if rv.Advisor != nil {
-		fmt.Fprintf(&b, "\nAdvisor (an opinion, not a fact) %s: %s %s; %s\n", safe(rv.Advisor.Name), rv.Advisor.Verdict,
-			rv.Advisor.Strength, safe(rv.Advisor.Explanation))
+	if rv.Advice != nil {
+		fmt.Fprintf(&b, "\nAdvice (an opinion, not a fact; from the command of the runner; the name is not verified) %s: %s %s; %s\n",
+			safe(rv.Advice.Name), rv.Advice.Recommendation, rv.Advice.Strength, safe(rv.Advice.Explanation))
 	} else {
-		fmt.Fprintf(&b, "\nAdvisor: no verdict\n")
+		fmt.Fprintf(&b, "\nAdvice: none\n")
 	}
 	if rv.AutoAcceptable {
 		fmt.Fprintf(&b, "Auto-accept: possible\n")

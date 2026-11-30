@@ -95,8 +95,7 @@ func (c *Core) RunNext(ctx context.Context) (*Effects, bool, error) {
 	defer c.mu.Unlock()
 	c.running, it.Running = false, false
 	info := settle{decidedBy: it.decidedBy()}
-	h := it.Review.Hash
-	info.review = &h
+	info.forReview(it.Review)
 
 	st := protocol.Status{Status: protocol.StatusDone}
 	if runErr != nil {

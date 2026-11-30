@@ -25,10 +25,9 @@ const (
 	MaxAlwaysAsk    = 256
 	MaxAlwaysAskLen = 128 // characters
 	MaxHistoryRuns  = 256
-	MaxServices     = 64
 	MaxCount        = 16
 
-	// All is the entry that means "all runners" or "any service".
+	// All is the entry that means "all runners".
 	All = "*"
 )
 
@@ -66,18 +65,12 @@ type History struct {
 	Runners []string `json:"runners"` // environment names, or ["*"]
 }
 
-// Advisor says which model services the advisor can use.
-type Advisor struct {
-	Services []string `json:"services"` // names, or ["*"]; empty: no advisor
-}
-
 // Rules are the rules of a policy. A local policy file has only these.
 type Rules struct {
 	Request   []Rule     `json:"request"`
 	Approve   ApproveSet `json:"approve"`
 	AlwaysAsk []string   `json:"always_ask"`
 	History   History    `json:"history"`
-	Advisor   Advisor    `json:"advisor"`
 }
 
 // Policy is the signed policy of one environment.
@@ -191,10 +184,7 @@ func (r *Rules) Validate() error {
 	if err := checkRolesMaybeEmpty("history roles", r.History.Roles); err != nil {
 		return err
 	}
-	if err := checkAllOrList("history runners", r.History.Runners, MaxHistoryRuns); err != nil {
-		return err
-	}
-	return checkAllOrList("advisor services", r.Advisor.Services, MaxServices)
+	return checkAllOrList("history runners", r.History.Runners, MaxHistoryRuns)
 }
 
 // Validate checks the policy.
@@ -285,11 +275,6 @@ func (r *Rules) Complete(mode protocol.Mode, approvers [][]string) bool {
 		}
 	}
 	return n >= a.Count
-}
-
-// AdvisorAllowed reports whether the advisor can use the service.
-func (r *Rules) AdvisorAllowed(service string) bool {
-	return slices.Contains(r.Advisor.Services, All) || slices.Contains(r.Advisor.Services, service)
 }
 
 // ReadsHistory reports whether the runner of environment env can read the
@@ -430,8 +415,7 @@ func Narrow(signed, local *Rules) *Rules {
 	}
 	out.History = History{Roles: intersect(signed.History.Roles, local.History.Roles),
 		Runners: narrowAll(signed.History.Runners, local.History.Runners)}
-	out.Advisor = Advisor{Services: narrowAll(signed.Advisor.Services, local.Advisor.Services)}
-	for _, l := range []*[]string{&out.History.Roles, &out.History.Runners, &out.Advisor.Services} {
+	for _, l := range []*[]string{&out.History.Roles, &out.History.Runners} {
 		if *l == nil {
 			*l = []string{}
 		}
@@ -452,7 +436,6 @@ func Default(env string, signer, org protocol.KeyringRef) *Policy {
 		Approve:   ApproveSet{Read: one, Write: one, Irreversible: one},
 		AlwaysAsk: []string{},
 		History:   History{Roles: admin, Runners: []string{All}},
-		Advisor:   Advisor{Services: []string{All}},
 	}}
 }
 

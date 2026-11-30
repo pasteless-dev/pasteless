@@ -214,14 +214,52 @@ type Diff struct {
 	Bytes    int    `json:"bytes"`
 }
 
-// Advisor is the verdict, as the advisor gave it (design 6.7).
-type Advisor struct {
-	Name         string `json:"name"`
-	Verdict      string `json:"verdict"`       // accept | reject
-	Strength     string `json:"strength"`      // strong | weak
-	ModeCorrect  bool   `json:"mode_correct"`  //
-	ModeStrength string `json:"mode_strength"` // strong | weak
-	Explanation  string `json:"explanation"`
+// Advice is what the advisor says about a request, as the advisor gave it
+// (design 6.7, ADR 0020).
+type Advice struct {
+	Name           string `json:"name"`
+	Recommendation string `json:"recommendation"` // accept | reject
+	Strength       string `json:"strength"`       // strong | weak
+	ModeCorrect    bool   `json:"mode_correct"`   //
+	ModeStrength   string `json:"mode_strength"`  // strong | weak
+	Explanation    string `json:"explanation"`
+}
+
+// OriginCommand says that the command of the runner gave the advice, and that
+// the runner did not verify its name (ADR 0016).
+const OriginCommand = "command"
+
+// The reasons why a record has no advice (ADR 0020).
+const (
+	NoAdviceNoAdvisor = "no_advisor" // the runner has no advisor command
+	NoAdviceFailed    = "failed"     // the command did not start, or ended with an error
+	NoAdviceTimeout   = "timeout"    // the command did not end in time
+	NoAdviceBadOutput = "bad_output" // the output is not valid advice
+	NoAdviceNoReview  = "no_review"  // the request ended with no review
+)
+
+// Validate checks the values of the advice. The runner applies it to the output
+// of the advisor command, and a reader applies it to a review (ADR 0016).
+func (a *Advice) Validate() error {
+	if !oneOf(a.Recommendation, "accept", "reject") || !oneOf(a.Strength, "strong", "weak") ||
+		!oneOf(a.ModeStrength, "strong", "weak") {
+		return errors.New("advice: bad recommendation or strength")
+	}
+	if err := checkText("advice: name", a.Name, MaxName, true); err != nil {
+		return err
+	}
+	return checkText("advice: explanation", a.Explanation, MaxText, false)
+}
+
+// RecordAdvice is the advice as a history record keeps it: the review that the
+// decision used has the explanation (ADR 0020).
+type RecordAdvice struct {
+	Name           string `json:"name"`
+	Recommendation string `json:"recommendation"`
+	Strength       string `json:"strength"`
+	ModeCorrect    bool   `json:"mode_correct"`
+	ModeStrength   string `json:"mode_strength"`
+	Origin         string `json:"origin"`
 }
 
 // HistoryRef names the blob with the history that the advisor got.
@@ -229,7 +267,7 @@ type HistoryRef struct {
 	Blob Hash `json:"blob"`
 }
 
-// Review: "this is request ID, with these facts, this diff and this verdict".
+// Review: "this is request ID, with these facts, this diff and this advice".
 type Review struct {
 	ID             string          `json:"id"`
 	Request        Hash            `json:"request"`
@@ -242,8 +280,9 @@ type Review struct {
 	Facts          []Fact          `json:"facts"`
 	AutoAcceptable bool            `json:"auto_acceptable"`
 	Blockers       []string        `json:"blockers"`
-	Diff           *Diff           `json:"diff"`    // null: no git repository
-	Advisor        *Advisor        `json:"advisor"` // null: no verdict
+	Diff           *Diff           `json:"diff"`             // null: no git repository
+	Advice         *Advice         `json:"advice"`           // null: no advice
+	Origin         string          `json:"origin,omitempty"` // with Advice only: where the advice comes from
 	History        *HistoryRef     `json:"history"`
 	Policy         int             `json:"policy"`
 	Org            KeyringRef      `json:"org"`
@@ -329,17 +368,15 @@ func (r *Review) Validate() error {
 			return errors.New("review: bad diff")
 		}
 	}
-	if a := r.Advisor; a != nil {
-		if !oneOf(a.Verdict, "accept", "reject") || !oneOf(a.Strength, "strong", "weak") ||
-			!oneOf(a.ModeStrength, "strong", "weak") {
-			return errors.New("review: bad advisor verdict")
+	if a := r.Advice; a != nil {
+		if err := a.Validate(); err != nil {
+			return fmt.Errorf("review: %w", err)
 		}
-		if err := checkText("review: advisor name", a.Name, MaxName, true); err != nil {
-			return err
+		if r.Origin != OriginCommand {
+			return errors.New("review: advice needs origin \"command\"")
 		}
-		if err := checkText("review: advisor explanation", a.Explanation, MaxText, false); err != nil {
-			return err
-		}
+	} else if r.Origin != "" {
+		return errors.New("review: origin without advice")
 	}
 	if h := r.History; h != nil && !h.Blob.valid() {
 		return errors.New("review: bad history blob")
@@ -455,23 +492,24 @@ func (s *Status) Validate() error {
 
 // Record is the history record of a settled request (design 4.7).
 type Record struct {
-	Env         string     `json:"env"`
-	Seq         int64      `json:"seq"`
-	ID          string     `json:"id"`
-	Request     Hash       `json:"request"`
-	Review      *Hash      `json:"review"` // null when there was no review
-	Command     string     `json:"command"`
-	Mode        Mode       `json:"mode"`
-	Secrets     []string   `json:"secrets"`
-	Expose      []string   `json:"expose"`
-	Requester   KeyID      `json:"requester"`
-	User        Hash       `json:"user"`
-	DecidedBy   []KeyID    `json:"decided_by"`
-	Verdict     string     `json:"verdict"` // "accept strong", ... or "none"
-	Status      string     `json:"status"`
-	Exit        *int       `json:"exit"`
-	OutputBytes int        `json:"output_bytes"`
-	Org         KeyringRef `json:"org"`
+	Env         string        `json:"env"`
+	Seq         int64         `json:"seq"`
+	ID          string        `json:"id"`
+	Request     Hash          `json:"request"`
+	Review      *Hash         `json:"review"` // null when there was no review
+	Command     string        `json:"command"`
+	Mode        Mode          `json:"mode"`
+	Secrets     []string      `json:"secrets"`
+	Expose      []string      `json:"expose"`
+	Requester   KeyID         `json:"requester"`
+	User        Hash          `json:"user"`
+	DecidedBy   []KeyID       `json:"decided_by"`
+	Advice      *RecordAdvice `json:"advice"`    // the advice of the review that the decision used, or null
+	NoAdvice    string        `json:"no_advice"` // when Advice is null: why (NoAdvice...). Else ""
+	Status      string        `json:"status"`
+	Exit        *int          `json:"exit"`
+	OutputBytes int           `json:"output_bytes"`
+	Org         KeyringRef    `json:"org"`
 }
 
 func (*Record) PayloadType() string { return TypeRecord }
@@ -515,8 +553,19 @@ func (r *Record) Validate() error {
 			return fmt.Errorf("record: decided_by: %w", err)
 		}
 	}
-	if err := checkText("record: verdict", r.Verdict, MaxName, true); err != nil {
-		return err
+	if a := r.Advice; a != nil {
+		if r.NoAdvice != "" {
+			return errors.New("record: advice and no_advice")
+		}
+		if !oneOf(a.Recommendation, "accept", "reject") || !oneOf(a.Strength, "strong", "weak") ||
+			!oneOf(a.ModeStrength, "strong", "weak") || a.Origin != OriginCommand {
+			return errors.New("record: bad advice")
+		}
+		if err := checkText("record: advice name", a.Name, MaxName, true); err != nil {
+			return err
+		}
+	} else if !oneOf(r.NoAdvice, NoAdviceNoAdvisor, NoAdviceFailed, NoAdviceTimeout, NoAdviceBadOutput, NoAdviceNoReview) {
+		return fmt.Errorf("record: bad no_advice %q", r.NoAdvice)
 	}
 	if !oneOf(r.Status, StatusDone, StatusWithheld, StatusDeclined, StatusRejected, StatusIgnored) {
 		return fmt.Errorf("record: bad status %q", r.Status)

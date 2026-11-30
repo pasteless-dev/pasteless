@@ -63,7 +63,7 @@ func TestHeadOfAQueueGetsAReview(t *testing.T) {
 		!slices.Equal(rv.Requester.Roles, []string{"admin"}) || rv.Requester.User != w.id.User.Pin() {
 		t.Errorf("requester: %+v", rv.Requester)
 	}
-	if rv.AutoAcceptable || !slices.Equal(rv.Blockers, []string{"no advisor"}) || rv.Advisor != nil || rv.Diff != nil || rv.History != nil {
+	if rv.AutoAcceptable || !slices.Equal(rv.Blockers, []string{"no advisor"}) || rv.Advice != nil || rv.Diff != nil || rv.History != nil {
 		t.Errorf("auto-accept check: %+v", rv)
 	}
 	if rv.Policy != 1 || rv.Org.Pin != w.id.Org.Pin() || rv.AfterRecord != 0 {
@@ -279,7 +279,7 @@ func TestReviewAndRecordOfRejection(t *testing.T) {
 	}
 	r := recs[0]
 	if r.Seq != 1 || r.ID != "dev:1" || r.Status != protocol.StatusRejected || r.Command != "ls" || r.Review != nil ||
-		r.Exit != nil || r.Verdict != "none" || r.Requester != w.req.KeyID() || r.User != w.id.User.Pin() {
+		r.Exit != nil || r.Advice != nil || r.NoAdvice != protocol.NoAdviceNoReview || r.Requester != w.req.KeyID() || r.User != w.id.User.Pin() {
 		t.Fatalf("%+v", r)
 	}
 	// The next review names the last record.

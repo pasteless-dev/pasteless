@@ -90,7 +90,6 @@ func (w *world) policy(version int) *Policy {
 			Irreversible: Approve{Roles: []string{"admin"}, Count: 2}},
 		AlwaysAsk: []string{"terraform apply"},
 		History:   History{Roles: []string{"sre"}, Runners: []string{"staging"}},
-		Advisor:   Advisor{Services: []string{"example-model-service"}},
 	}}
 }
 
@@ -111,7 +110,7 @@ func TestDefaultIsValid(t *testing.T) {
 	if p.AllowsRequest([]string{"sre"}, protocol.ModeRead, nil) {
 		t.Error("another role")
 	}
-	if !p.AdvisorAllowed("anything") || !p.ReadsHistory("any-runner") {
+	if !p.ReadsHistory("any-runner") {
 		t.Error("defaults")
 	}
 }
@@ -119,29 +118,27 @@ func TestDefaultIsValid(t *testing.T) {
 func TestValidateRefusals(t *testing.T) {
 	w := newWorld(t)
 	cases := map[string]func(*Policy){
-		"env empty":               func(p *Policy) { p.Env = "" },
-		"version 0":               func(p *Policy) { p.Version = 0 },
-		"bad signer":              func(p *Policy) { p.Signer.Pin = "x" },
-		"rule without roles":      func(p *Policy) { p.Request[0].Roles = nil },
-		"rule without modes":      func(p *Policy) { p.Request[0].Modes = nil },
-		"unknown mode":            func(p *Policy) { p.Request[0].Modes = []protocol.Mode{"delete"} },
-		"modes not sorted":        func(p *Policy) { p.Request[0].Modes = []protocol.Mode{protocol.ModeWrite, protocol.ModeRead} },
-		"mode twice":              func(p *Policy) { p.Request[0].Modes = []protocol.Mode{protocol.ModeRead, protocol.ModeRead} },
-		"roles not sorted":        func(p *Policy) { p.Request[0].Roles = []string{"sre", "admin"} },
-		"too many rules":          func(p *Policy) { p.Request = make([]Rule, MaxRequestRules+1) },
-		"approve without roles":   func(p *Policy) { p.Approve.Read.Roles = nil },
-		"approve count 0":         func(p *Policy) { p.Approve.Write.Count = 0 },
-		"approve count 17":        func(p *Policy) { p.Approve.Irreversible.Count = MaxCount + 1 },
-		"always_ask not sorted":   func(p *Policy) { p.AlwaysAsk = []string{"b", "a"} },
-		"always_ask twice":        func(p *Policy) { p.AlwaysAsk = []string{"a", "a"} },
-		"always_ask empty entry":  func(p *Policy) { p.AlwaysAsk = []string{""} },
-		"always_ask newline":      func(p *Policy) { p.AlwaysAsk = []string{"a\nb"} },
-		"always_ask too long":     func(p *Policy) { p.AlwaysAsk = []string{strings.Repeat("a", MaxAlwaysAskLen+1)} },
-		"too many always_ask":     func(p *Policy) { p.AlwaysAsk = manyStrings(MaxAlwaysAsk + 1) },
-		"history role bad":        func(p *Policy) { p.History.Roles = []string{"SRE"} },
-		"* is not alone":          func(p *Policy) { p.History.Runners = []string{"*", "staging"} },
-		"services * is not alone": func(p *Policy) { p.Advisor.Services = []string{"*", "x"} },
-		"services not sorted":     func(p *Policy) { p.Advisor.Services = []string{"b", "a"} },
+		"env empty":              func(p *Policy) { p.Env = "" },
+		"version 0":              func(p *Policy) { p.Version = 0 },
+		"bad signer":             func(p *Policy) { p.Signer.Pin = "x" },
+		"rule without roles":     func(p *Policy) { p.Request[0].Roles = nil },
+		"rule without modes":     func(p *Policy) { p.Request[0].Modes = nil },
+		"unknown mode":           func(p *Policy) { p.Request[0].Modes = []protocol.Mode{"delete"} },
+		"modes not sorted":       func(p *Policy) { p.Request[0].Modes = []protocol.Mode{protocol.ModeWrite, protocol.ModeRead} },
+		"mode twice":             func(p *Policy) { p.Request[0].Modes = []protocol.Mode{protocol.ModeRead, protocol.ModeRead} },
+		"roles not sorted":       func(p *Policy) { p.Request[0].Roles = []string{"sre", "admin"} },
+		"too many rules":         func(p *Policy) { p.Request = make([]Rule, MaxRequestRules+1) },
+		"approve without roles":  func(p *Policy) { p.Approve.Read.Roles = nil },
+		"approve count 0":        func(p *Policy) { p.Approve.Write.Count = 0 },
+		"approve count 17":       func(p *Policy) { p.Approve.Irreversible.Count = MaxCount + 1 },
+		"always_ask not sorted":  func(p *Policy) { p.AlwaysAsk = []string{"b", "a"} },
+		"always_ask twice":       func(p *Policy) { p.AlwaysAsk = []string{"a", "a"} },
+		"always_ask empty entry": func(p *Policy) { p.AlwaysAsk = []string{""} },
+		"always_ask newline":     func(p *Policy) { p.AlwaysAsk = []string{"a\nb"} },
+		"always_ask too long":    func(p *Policy) { p.AlwaysAsk = []string{strings.Repeat("a", MaxAlwaysAskLen+1)} },
+		"too many always_ask":    func(p *Policy) { p.AlwaysAsk = manyStrings(MaxAlwaysAsk + 1) },
+		"history role bad":       func(p *Policy) { p.History.Roles = []string{"SRE"} },
+		"* is not alone":         func(p *Policy) { p.History.Runners = []string{"*", "staging"} },
 	}
 	for name, mutate := range cases {
 		p := w.policy(1)
@@ -160,11 +157,10 @@ func TestValidateRefusals(t *testing.T) {
 	p = w.policy(1)
 	p.Request = []Rule{}
 	p.History = History{Roles: []string{}, Runners: []string{}}
-	p.Advisor.Services = []string{}
 	if err := p.Validate(); err != nil {
 		t.Errorf("empty lists: %v", err)
 	}
-	if p.AllowsRequest([]string{"sre", "admin"}, protocol.ModeRead, nil) || p.AdvisorAllowed("x") {
+	if p.AllowsRequest([]string{"sre", "admin"}, protocol.ModeRead, nil) {
 		t.Error("an empty policy allows something")
 	}
 }
@@ -215,9 +211,6 @@ func TestRuleSemantics(t *testing.T) {
 	}
 	if p.CanApprove([]string{"sre"}, protocol.ModeIrreversible) || !p.CanApprove([]string{"admin"}, protocol.ModeIrreversible) {
 		t.Error("who approves")
-	}
-	if p.AdvisorAllowed("other") || !p.AdvisorAllowed("example-model-service") {
-		t.Error("advisor")
 	}
 	if !p.ReadsHistory("staging") || p.ReadsHistory("dev") {
 		t.Error("history")
@@ -369,7 +362,7 @@ func TestHolderKeepsTheNewest(t *testing.T) {
 func TestParseLocal(t *testing.T) {
 	good := `{"request":[{"roles":["sre"],"modes":["read"]}],
 	 "approve":{"read":{"roles":["sre"],"count":1},"write":{"roles":["sre"],"count":2},"irreversible":{"roles":["sre"],"count":3}},
-	 "always_ask":[],"history":{"roles":[],"runners":[]},"advisor":{"services":[]}}`
+	 "always_ask":[],"history":{"roles":[],"runners":[]}}`
 	if _, err := ParseLocal([]byte(good)); err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +392,6 @@ func TestNarrow(t *testing.T) {
 			Irreversible: Approve{Roles: []string{"admin"}, Count: 1}},
 		AlwaysAsk: []string{"kubectl delete"},
 		History:   History{Roles: []string{"sre"}, Runners: []string{"*"}},
-		Advisor:   Advisor{Services: []string{}},
 	}
 	n := Narrow(signed, local)
 	// request: sre may read (both), admin may read? signed gives admin nothing for read.
@@ -427,9 +419,6 @@ func TestNarrow(t *testing.T) {
 	}
 	if !reflect.DeepEqual(n.History, History{Roles: []string{"sre"}, Runners: []string{"staging"}}) {
 		t.Errorf("history: %+v", n.History)
-	}
-	if len(n.Advisor.Services) != 0 || n.AdvisorAllowed("example-model-service") {
-		t.Errorf("advisor: %+v", n.Advisor)
 	}
 	// With no local file, the rules do not change.
 	if Narrow(signed, nil) != signed {
@@ -487,10 +476,6 @@ func TestNarrowNeverAllowsMore(t *testing.T) {
 		if rnd.Intn(2) == 0 {
 			r.History.Runners = []string{"a"}
 		}
-		r.Advisor = Advisor{Services: []string{"*"}}
-		if rnd.Intn(2) == 0 {
-			r.Advisor.Services = []string{"m"}
-		}
 		return r
 	}
 	for i := 0; i < 2000; i++ {
@@ -525,11 +510,6 @@ func TestNarrowNeverAllowsMore(t *testing.T) {
 				t.Fatalf("count %s", m)
 			}
 		}
-		for _, s := range []string{"m", "other"} {
-			if n.AdvisorAllowed(s) && !(a.AdvisorAllowed(s) && b.AdvisorAllowed(s)) {
-				t.Fatal("advisor")
-			}
-		}
 		for _, e := range []string{"a", "z"} {
 			if n.ReadsHistory(e) && !(a.ReadsHistory(e) && b.ReadsHistory(e)) {
 				t.Fatal("history")
@@ -553,7 +533,7 @@ func validNarrowed(n *Rules) error {
 }
 
 func FuzzParseLocal(f *testing.F) {
-	f.Add([]byte(`{"request":[],"approve":{"read":{"roles":["a"],"count":1},"write":{"roles":["a"],"count":1},"irreversible":{"roles":["a"],"count":1}},"always_ask":[],"history":{"roles":[],"runners":[]},"advisor":{"services":[]}}`))
+	f.Add([]byte(`{"request":[],"approve":{"read":{"roles":["a"],"count":1},"write":{"roles":["a"],"count":1},"irreversible":{"roles":["a"],"count":1}},"always_ask":[],"history":{"roles":[],"runners":[]}}`))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		r, err := ParseLocal(b)
 		if err != nil {
@@ -606,5 +586,15 @@ func TestRuleExposure(t *testing.T) {
 	d := Default("prod", protocol.KeyringRef{}, protocol.KeyringRef{}).Rules
 	if !d.AllowsRequest([]string{"admin"}, protocol.ModeRead, []string{"processes", "device:/dev/sda"}) {
 		t.Error("the default policy does not allow exposures")
+	}
+}
+
+// ADR 0019 removed the field `advisor`. A file that still has it is refused.
+func TestOldAdvisorFieldIsRefused(t *testing.T) {
+	old := `{"request":[],"approve":{"read":{"roles":["a"],"count":1},"write":{"roles":["a"],"count":1},` +
+		`"irreversible":{"roles":["a"],"count":1}},"always_ask":[],"history":{"roles":[],"runners":[]},` +
+		`"advisor":{"services":["*"]}}`
+	if _, err := ParseLocal([]byte(old)); err == nil {
+		t.Error("the field advisor is accepted")
 	}
 }

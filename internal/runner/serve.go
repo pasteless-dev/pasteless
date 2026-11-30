@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ type ServeOptions struct {
 	StartRelay  bool          // start a relay when none runs
 	LocalPolicy string        // the path of a local policy file that narrows the policy
 	RunTimeout  time.Duration // the time limit of a command
+	Advisor     *Advisor      // the advisor command (ADR 0016). nil: no advisor
 	Exec        sandbox.Executor
 	Logf        func(format string, args ...any)
 	// KeyPoll is the time between two looks for the key of the runner in the
@@ -201,6 +203,18 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		Place: Place{Host: host, User: uname, Dir: wd}, Exec: o.Exec,
 		Run: RunConfig{Dir: wd, Env: processEnv(), Timeout: o.RunTimeout,
 			Hide: append(sandbox.StatePaths(dataDir), sandbox.DefaultSecrets(home)...)}}
+	if o.Advisor != nil {
+		adv := *o.Advisor
+		adv.Argv = slices.Clone(adv.Argv)
+		if strings.Contains(adv.Argv[0], "/") && !filepath.IsAbs(adv.Argv[0]) {
+			// The command runs in another directory: a relative path would break.
+			adv.Argv[0] = filepath.Join(wd, adv.Argv[0])
+		}
+		core.Advisor = &adv
+		o.logf("runner: advisor %q", adv.Argv)
+	} else {
+		o.logf("runner: no advisor command (--advisor): the reviews have no advice (ADR 0019)")
+	}
 	core.Verifier = &Verifier{Env: o.Name, Key: key, Keys: keys}
 	ignored, err := core.IgnoreOpen() // step 6
 	if err != nil {

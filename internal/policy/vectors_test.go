@@ -101,18 +101,14 @@ func makeVectors(t *testing.T) policyVectors {
 			Irreversible: Approve{Roles: []string{"admin"}, Count: 1}}
 	}))
 	addN("always_ask is the union", rs(nil), rs(func(r *Rules) { r.AlwaysAsk = []string{"kubectl delete"} }))
-	addN("history and advisor with * in the local file", rs(nil), rs(func(r *Rules) {
+	addN("history with * in the local file", rs(nil), rs(func(r *Rules) {
 		r.History = History{Roles: []string{"sre"}, Runners: []string{All}}
-		r.Advisor = Advisor{Services: []string{All}}
 	}))
-	addN("history and advisor with * in the signed rules", rs(func(r *Rules) {
+	addN("history with * in the signed rules", rs(func(r *Rules) {
 		r.History = History{Roles: []string{"sre"}, Runners: []string{All}}
-		r.Advisor = Advisor{Services: []string{All}}
 	}), rs(func(r *Rules) {
 		r.History = History{Roles: []string{"sre"}, Runners: []string{"a", "b"}}
-		r.Advisor = Advisor{Services: []string{"m"}}
 	}))
-	addN("no advisor in the local file", rs(nil), rs(func(r *Rules) { r.Advisor = Advisor{Services: []string{}} }))
 	both := []string{KindDevices, KindProcesses}
 	withKinds := func(kinds []string) func(*Rules) {
 		return func(r *Rules) {

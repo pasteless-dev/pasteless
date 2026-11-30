@@ -1,7 +1,9 @@
 package runner
 
 import (
+	"context"
 	"crypto/ecdh"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -34,6 +36,9 @@ type Item struct {
 	Decided map[protocol.Hash]Approval // by the pin of the user: a user counts once
 	Ready   bool                       // the approvals are complete
 	Running bool
+
+	advising bool               // the advisor runs for this item: the lock is free
+	cancel   context.CancelFunc // stops the advisor when the item ends
 }
 
 // Approval is one approval of a review: a user counts once.
@@ -48,6 +53,20 @@ type ReviewState struct {
 	Hash    protocol.Hash // the hash of the review message: a decision names it
 	Sealed  *protocol.Sealed
 	Expires time.Time
+	// NoAdvice says why Msg has no advice (ADR 0020). The runner keeps it for the
+	// record: the review does not show it.
+	NoAdvice string
+}
+
+// recordAdvice gives what the history record keeps about the advice of a review
+// (ADR 0020): the advice, or the reason for none.
+func (rs *ReviewState) recordAdvice() (*protocol.RecordAdvice, string) {
+	a := rs.Msg.Advice
+	if a == nil {
+		return nil, rs.NoAdvice
+	}
+	return &protocol.RecordAdvice{Name: a.Name, Recommendation: a.Recommendation, Strength: a.Strength,
+		ModeCorrect: a.ModeCorrect, ModeStrength: a.ModeStrength, Origin: rs.Msg.Origin}, ""
 }
 
 // errNoApprover and errTooManyApprovers make the status `rejected`.
@@ -109,8 +128,8 @@ func (c *Core) approvers(it *Item) ([]device, error) {
 }
 
 // autoAcceptCheck applies design 6.8 to a review (ADR 0012, ADR 0013, ADR 0014).
-// The skeleton has no advisor, so no review is auto-acceptable.
-func (c *Core) autoAcceptCheck(req *protocol.Request, an *verbs.Result) []string {
+// A review with no advice is not auto-acceptable.
+func (c *Core) autoAcceptCheck(req *protocol.Request, an *verbs.Result, advice bool) []string {
 	blockers := []string{}
 	if req.Mode == protocol.ModeIrreversible {
 		blockers = append(blockers, "the mode is irreversible")
@@ -141,7 +160,10 @@ func (c *Core) autoAcceptCheck(req *protocol.Request, an *verbs.Result) []string
 			}
 		}
 	}
-	return append(blockers, "no advisor")
+	if !advice {
+		blockers = append(blockers, "no advisor")
+	}
+	return blockers
 }
 
 // ruleFacts are the facts of the verb rules (ADR 0014).
@@ -223,9 +245,42 @@ func (c *Core) facts(req *protocol.Request, an *verbs.Result) []protocol.Fact {
 	return append(facts, ruleFacts(req, an)...)
 }
 
-// makeReview signs a review of the request and seals it for the approvers. It
-// returns errNoApprover or errTooManyApprovers when nobody can approve.
-func (c *Core) makeReview(it *Item) (*ReviewState, error) {
+// prepared is what the runner computes before the advisor runs. The facts and
+// the record number belong to the time of the question: a command that runs
+// while the advisor works makes the review stale (design 6.2).
+type prepared struct {
+	an          *verbs.Result
+	facts       []protocol.Fact
+	afterRecord int64
+	input       *AdvisorInput
+}
+
+// prepare computes the facts of the request, and the input of the advisor.
+func (c *Core) prepare(it *Item) *prepared {
+	req := &it.V.Request
+	var ask []string
+	if r := c.Keys.Rules(); r != nil {
+		ask = r.AlwaysAsk
+	}
+	an := verbs.Analyze(req.Command, ask)
+	p := &prepared{an: an, facts: c.facts(req, an), afterRecord: c.State.LastSeq()}
+	p.input = &AdvisorInput{Version: AdvisorVersion, Command: req.Command, Mode: string(req.Mode),
+		Expose: orEmpty(req.Expose), Secrets: orEmpty(req.Secrets), Label: req.Label,
+		Facts: p.facts, History: []json.RawMessage{}}
+	return p
+}
+
+func orEmpty(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return slices.Clone(s)
+}
+
+// makeReview signs a review of the request, with the advice if there is some
+// (else noAdvice says why), and seals it for the approvers. It returns
+// errNoApprover or errTooManyApprovers when nobody can approve.
+func (c *Core) makeReview(it *Item, p *prepared, advice *protocol.Advice, noAdvice string) (*ReviewState, error) {
 	devs, err := c.approvers(it)
 	if err != nil {
 		return nil, err
@@ -239,22 +294,23 @@ func (c *Core) makeReview(it *Item) (*ReviewState, error) {
 			return nil, err
 		}
 	}
-	var ask []string
-	if r := c.Keys.Rules(); r != nil {
-		ask = r.AlwaysAsk
+	if p == nil {
+		p = c.prepare(it)
 	}
-	an := verbs.Analyze(req.Command, ask)
-	blockers := c.autoAcceptCheck(req, an)
+	blockers := c.autoAcceptCheck(req, p.an, advice != nil)
 	expires := c.now().UTC().Add(c.life()).Truncate(time.Second)
 	rv := protocol.Review{
 		ID: it.Entry.ID, Request: it.Entry.Hash, To: to,
 		Requester: protocol.ReviewRequester{Key: it.V.Requester.Key, Name: it.V.Requester.Name,
 			User: it.V.Member.User, UserName: it.V.Member.Name, Roles: slices.Clone(it.V.Member.Roles)},
 		Env: c.Env, Command: req.Command, Mode: req.Mode,
-		Expose: slices.Clone(req.Expose), Facts: c.facts(req, an),
+		Expose: slices.Clone(req.Expose), Facts: p.facts,
 		AutoAcceptable: false, Blockers: blockers,
 		Policy: c.Keys.PolicyVersion(), Org: c.orgRef(),
-		AfterRecord: c.State.LastSeq(), Expires: expires,
+		AfterRecord: p.afterRecord, Expires: expires, Advice: advice,
+	}
+	if advice != nil {
+		rv.Origin = protocol.OriginCommand
 	}
 	if rv.Expose == nil {
 		rv.Expose = []string{}
@@ -271,5 +327,5 @@ func (c *Core) makeReview(it *Item) (*ReviewState, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ReviewState{Msg: rv, Hash: hash, Sealed: sealed, Expires: expires}, nil
+	return &ReviewState{Msg: rv, Hash: hash, Sealed: sealed, Expires: expires, NoAdvice: noAdvice}, nil
 }

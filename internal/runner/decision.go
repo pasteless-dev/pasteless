@@ -115,10 +115,7 @@ func (c *Core) decline(d *protocol.Decision, key protocol.KeyID, user protocol.H
 		return ignored("this user may not decline this request"), nil
 	}
 	info := settle{decidedBy: []protocol.KeyID{key}}
-	if it.Review != nil {
-		h := it.Review.Hash
-		info.review = &h
-	}
+	info.forReview(it.Review)
 	res := &DecisionResult{Why: "declined"}
 	if err := c.drop(it, protocol.Status{Status: protocol.StatusDeclined}, info, &res.Effects); err != nil {
 		return nil, err

@@ -53,11 +53,11 @@
       "name": "a policy signed by an admin",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6Nywic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6Nywic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX19",
         "signatures": [
           {
             "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
-            "sig": "b4TTcJ2FV5MNDKenBRiO0tt6jZTCWBS3FRwF5Y8/qibRnh8Tws/SAeVye/E//+TY7P7XjxsIoZ1SQWjH1EjzAg=="
+            "sig": "BsLqaDproeJ0+IBEVUiHhjLR3gWgjvh9zpmHZyluIW5cuJe8thNe4QbH73/RsCZNM6QSiZRoSwpEn6pLcRxXCw=="
           }
         ]
       },
@@ -68,11 +68,11 @@
       "name": "the default policy for personal use",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJhZG1pbiJdLCJtb2RlcyI6WyJpcnJldmVyc2libGUiLCJyZWFkIiwid3JpdGUiXSwiZXhwb3NlIjpbImRldmljZXMiLCJwcm9jZXNzZXMiXX1dLCJhcHByb3ZlIjp7InJlYWQiOnsicm9sZXMiOlsiYWRtaW4iXSwiY291bnQiOjF9LCJ3cml0ZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6MX19LCJhbHdheXNfYXNrIjpbXSwiaGlzdG9yeSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJydW5uZXJzIjpbIioiXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiKiJdfX0=",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJhZG1pbiJdLCJtb2RlcyI6WyJpcnJldmVyc2libGUiLCJyZWFkIiwid3JpdGUiXSwiZXhwb3NlIjpbImRldmljZXMiLCJwcm9jZXNzZXMiXX1dLCJhcHByb3ZlIjp7InJlYWQiOnsicm9sZXMiOlsiYWRtaW4iXSwiY291bnQiOjF9LCJ3cml0ZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6MX19LCJhbHdheXNfYXNrIjpbXSwiaGlzdG9yeSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJydW5uZXJzIjpbIioiXX19",
         "signatures": [
           {
             "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
-            "sig": "bLH07zZD8QHK8Trx8h2HZET2ZxLkb+5sW1IMH1VQHSviy29sn2dJG2/e7lAbwPzN9eKNGC9P0t7EnM7LXVy+DA=="
+            "sig": "57x+dJW5To4pE879Daq4WJciOs+3dcEwgwiN/Afh7//ZGsVsQ8QRt76+1I/j/YELmUVPlArCkI2t9suHw7ltCw=="
           }
         ]
       },
@@ -83,11 +83,11 @@
       "name": "signed by a member who is not an admin",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjowMTViYzVmYjgzZjdlNjY1YzcxZWI5MjFlZDc3YzczZDQ0MmNjYzc3NDk0NDY5YmY1MGRkZGQ4MDI1N2RmNWM0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjowMTViYzVmYjgzZjdlNjY1YzcxZWI5MjFlZDc3YzczZDQ0MmNjYzc3NDk0NDY5YmY1MGRkZGQ4MDI1N2RmNWM0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX19",
         "signatures": [
           {
             "keyid": "ed25519:bcc938ab35226cdfbdeae8e8252d34e6c46b9416044f5429d8709af54d37ab88",
-            "sig": "lMozIHa9KYCn4f/esRVZziPAFoK6Dy42R1klD0b0HkfQIGzZfNxTKpKd6GDBgtz/KjUv9VdHOXrAMijzsIYnCQ=="
+            "sig": "f8YVeyre2vBFrMJXlBrsYiP+tTHHbXui0uhkLuVxlLWkZGerGz3KyGZHzMmkJP+UjQBd5xVOb+8fCMKMo5vvCw=="
           }
         ]
       },
@@ -97,11 +97,11 @@
       "name": "signed by a key that is not a device",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX19",
         "signatures": [
           {
             "keyid": "ed25519:38b8f0beff107b67d568a46b68c6e56cd44b08adc2c34de3092772f691fdc704",
-            "sig": "tdFY9z/A+2itZ8bJvsMYenGOjonTchEuFI2SXiuEwtsGAyL6UpUV+MLw/S1/InQ0i1H2UQkzap+UBCmzpOpvCg=="
+            "sig": "2cVzPWA66U6uOmXKgPHUwQnirQwBWaXtLhBHFEe0rnnKmiIWhEu1f7nMwEfkJudSj/24yf77tAuOuxBQ0qruAA=="
           }
         ]
       },
@@ -111,11 +111,11 @@
       "name": "signed with the key of another user",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX19",
         "signatures": [
           {
             "keyid": "ed25519:bcc938ab35226cdfbdeae8e8252d34e6c46b9416044f5429d8709af54d37ab88",
-            "sig": "ELl26oXQ/GRFKV0n1QDeS2+kUwqyfHD7mEQ+fc0ZKig1Cuj1ef1F5YvnZ92QxoKFu8VTdiayqu1MB4lnXnOMCQ=="
+            "sig": "G55MTD1TWcuP25Jp+jLio8Bf7bPuzXOT3gi/10RQ1YeVxBeOATPdbdKh/Hu+PerDBuLDvlQ7vMo+l+PN+AoBBw=="
           }
         ]
       },
@@ -125,11 +125,11 @@
       "name": "names a newer organization version than the chain has",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjN9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjN9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX19",
         "signatures": [
           {
             "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
-            "sig": "c02+YQzCCt+EUSckPlD8CJ7SAgP5a/guTXFISz+g8lF1qLmMRXd31cTApA9VwgrOXwHrMn0uDGv201RSfi8JAw=="
+            "sig": "ClYkPON9az1R0sj2TfZiUImNLx4kq9XUvPQYN0++ord3POEaTpEEwZdDltVY4FNfGecBlPc4MLVTXGW9C3BQAw=="
           }
         ]
       },
@@ -139,11 +139,11 @@
       "name": "count 0, correctly signed",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MH0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX0sImFkdmlzb3IiOnsic2VydmljZXMiOlsiZXhhbXBsZS1tb2RlbC1zZXJ2aWNlIl19fQ==",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MH0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbInRlcnJhZm9ybSBhcHBseSJdLCJoaXN0b3J5Ijp7InJvbGVzIjpbInNyZSJdLCJydW5uZXJzIjpbInN0YWdpbmciXX19",
         "signatures": [
           {
             "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
-            "sig": "Ei2JBgY7ArwQgJf/W6GrtvREGXCpnTsp2bjAaTFssTYNQmGUnq/LrG3MY/2GY3xCAscu2o0lJf+IW2K6/CYGCQ=="
+            "sig": "Ojckyvsz+W+6KsRqHc9cJnfUr+CNVuReEpEpXdZICPUZSRJcKRoOhMiVZrqU/eelWT1NZJK3OQtKpI20TEptCQ=="
           }
         ]
       },
@@ -153,11 +153,11 @@
       "name": "always_ask not sorted, correctly signed",
       "envelope": {
         "payloadType": "application/vnd.pasteless.policy.v1+json",
-        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbImIiLCJhIl0sImhpc3RvcnkiOnsicm9sZXMiOlsic3JlIl0sInJ1bm5lcnMiOlsic3RhZ2luZyJdfSwiYWR2aXNvciI6eyJzZXJ2aWNlcyI6WyJleGFtcGxlLW1vZGVsLXNlcnZpY2UiXX19",
+        "payload": "eyJlbnYiOiJwcm9kIiwidmVyc2lvbiI6MSwic2lnbmVyIjp7InBpbiI6InNoYTI1NjpmMTRkMTljNDk1ZDgyZDg0ODQ5MDM1MjIxNGY1NjUxNTNiMjgwMzNjYTU0NDA2NzVkMjYxNjVkYzIyNzMwYTI0IiwidmVyc2lvbiI6MX0sIm9yZyI6eyJwaW4iOiJzaGEyNTY6NzIzNWE4YWQ5OTY2ZDQyOTkwMGNlYzc3Y2JmNDUyNDUyYjE2OGYxYTRlZWQzZjJjMmFiZGRkNDgyN2YyMGI4MSIsInZlcnNpb24iOjJ9LCJyZXF1ZXN0IjpbeyJyb2xlcyI6WyJzcmUiXSwibW9kZXMiOlsicmVhZCIsIndyaXRlIl0sImV4cG9zZSI6W119XSwiYXBwcm92ZSI6eyJyZWFkIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sIndyaXRlIjp7InJvbGVzIjpbInNyZSJdLCJjb3VudCI6MX0sImlycmV2ZXJzaWJsZSI6eyJyb2xlcyI6WyJhZG1pbiJdLCJjb3VudCI6Mn19LCJhbHdheXNfYXNrIjpbImIiLCJhIl0sImhpc3RvcnkiOnsicm9sZXMiOlsic3JlIl0sInJ1bm5lcnMiOlsic3RhZ2luZyJdfX0=",
         "signatures": [
           {
             "keyid": "ed25519:224b2feeb74d6d6778625b320e9f4b8ddd0ffe71ac9bbea19065d0d57afbda99",
-            "sig": "4quvkAr9ddrN+GQ92xk/8iFcmFxuU71+N6aK9KjNAAKhwL0bGqaYNfI3Znwp13d7r2dUUyV15t4eZF6c/aPaAQ=="
+            "sig": "lC7oamFZ9vtdS9l1L4mAdGieqdlJ9NIYfL7xUhzxJOEZw0aoVti6ppBhy++S+wDTUuspLTe21VmIy5rvxW61AA=="
           }
         ]
       },
@@ -210,11 +210,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "local": {
@@ -260,11 +255,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "expected": {
@@ -309,11 +299,6 @@
           ],
           "runners": [
             "staging"
-          ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
           ]
         }
       }
@@ -363,11 +348,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "local": {
@@ -412,11 +392,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "expected": {
@@ -460,11 +435,6 @@
           ],
           "runners": [
             "staging"
-          ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
           ]
         }
       }
@@ -514,11 +484,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "local": {
@@ -565,11 +530,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "expected": {
@@ -612,11 +572,6 @@
           ],
           "runners": [
             "staging"
-          ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
           ]
         }
       }
@@ -666,11 +621,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "local": {
@@ -715,11 +665,6 @@
           ],
           "runners": [
             "staging"
-          ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
           ]
         }
       },
@@ -767,16 +712,11 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       }
     },
     {
-      "name": "history and advisor with * in the local file",
+      "name": "history with * in the local file",
       "signed": {
         "request": [
           {
@@ -819,11 +759,6 @@
           ],
           "runners": [
             "staging"
-          ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
           ]
         }
       },
@@ -868,11 +803,6 @@
             "sre"
           ],
           "runners": [
-            "*"
-          ]
-        },
-        "advisor": {
-          "services": [
             "*"
           ]
         }
@@ -920,16 +850,11 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       }
     },
     {
-      "name": "history and advisor with * in the signed rules",
+      "name": "history with * in the signed rules",
       "signed": {
         "request": [
           {
@@ -971,11 +896,6 @@
             "sre"
           ],
           "runners": [
-            "*"
-          ]
-        },
-        "advisor": {
-          "services": [
             "*"
           ]
         }
@@ -1024,11 +944,6 @@
             "a",
             "b"
           ]
-        },
-        "advisor": {
-          "services": [
-            "m"
-          ]
         }
       },
       "expected": {
@@ -1075,160 +990,6 @@
             "a",
             "b"
           ]
-        },
-        "advisor": {
-          "services": [
-            "m"
-          ]
-        }
-      }
-    },
-    {
-      "name": "no advisor in the local file",
-      "signed": {
-        "request": [
-          {
-            "roles": [
-              "sre"
-            ],
-            "modes": [
-              "read",
-              "write"
-            ],
-            "expose": []
-          }
-        ],
-        "approve": {
-          "read": {
-            "roles": [
-              "sre"
-            ],
-            "count": 1
-          },
-          "write": {
-            "roles": [
-              "sre"
-            ],
-            "count": 1
-          },
-          "irreversible": {
-            "roles": [
-              "admin"
-            ],
-            "count": 2
-          }
-        },
-        "always_ask": [
-          "terraform apply"
-        ],
-        "history": {
-          "roles": [
-            "sre"
-          ],
-          "runners": [
-            "staging"
-          ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
-        }
-      },
-      "local": {
-        "request": [
-          {
-            "roles": [
-              "sre"
-            ],
-            "modes": [
-              "read",
-              "write"
-            ],
-            "expose": []
-          }
-        ],
-        "approve": {
-          "read": {
-            "roles": [
-              "sre"
-            ],
-            "count": 1
-          },
-          "write": {
-            "roles": [
-              "sre"
-            ],
-            "count": 1
-          },
-          "irreversible": {
-            "roles": [
-              "admin"
-            ],
-            "count": 2
-          }
-        },
-        "always_ask": [
-          "terraform apply"
-        ],
-        "history": {
-          "roles": [
-            "sre"
-          ],
-          "runners": [
-            "staging"
-          ]
-        },
-        "advisor": {
-          "services": []
-        }
-      },
-      "expected": {
-        "request": [
-          {
-            "roles": [
-              "sre"
-            ],
-            "modes": [
-              "read",
-              "write"
-            ],
-            "expose": []
-          }
-        ],
-        "approve": {
-          "read": {
-            "roles": [
-              "sre"
-            ],
-            "count": 1
-          },
-          "write": {
-            "roles": [
-              "sre"
-            ],
-            "count": 1
-          },
-          "irreversible": {
-            "roles": [
-              "admin"
-            ],
-            "count": 2
-          }
-        },
-        "always_ask": [
-          "terraform apply"
-        ],
-        "history": {
-          "roles": [
-            "sre"
-          ],
-          "runners": [
-            "staging"
-          ]
-        },
-        "advisor": {
-          "services": []
         }
       }
     },
@@ -1280,11 +1041,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "local": {
@@ -1332,11 +1088,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "expected": {
@@ -1383,11 +1134,6 @@
           ],
           "runners": [
             "staging"
-          ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
           ]
         }
       }
@@ -1437,11 +1183,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "local": {
@@ -1490,11 +1231,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "expected": {
@@ -1539,11 +1275,6 @@
           ],
           "runners": [
             "staging"
-          ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
           ]
         }
       }
@@ -1607,11 +1338,6 @@
           "runners": [
             "staging"
           ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
-          ]
         }
       },
       "local": {
@@ -1659,11 +1385,6 @@
           ],
           "runners": [
             "staging"
-          ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
           ]
         }
       },
@@ -1722,11 +1443,6 @@
           ],
           "runners": [
             "staging"
-          ]
-        },
-        "advisor": {
-          "services": [
-            "example-model-service"
           ]
         }
       }

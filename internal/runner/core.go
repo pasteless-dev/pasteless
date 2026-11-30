@@ -1,9 +1,11 @@
 package runner
 
 import (
+	"context"
 	"crypto/ecdh"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"sort"
 	"sync"
@@ -33,6 +35,9 @@ type Core struct {
 	Exec sandbox.Executor
 	// Run says how a command runs.
 	Run RunConfig
+	// Advisor is the advisor command. nil: no advisor, and no review has a
+	// advice (design 6.7, ADR 0016).
+	Advisor *Advisor
 
 	mu      sync.Mutex
 	running bool                      // a command runs: one at a time
@@ -91,8 +96,20 @@ func (c *Core) seal(e *Entry, st protocol.Status) (*protocol.Sealed, error) {
 // status.
 type settle struct {
 	review    *protocol.Hash
+	advice    *protocol.RecordAdvice // the advice of that review, or nil
+	noAdvice  string                 // when advice is nil: why (ADR 0020). "": no review
 	decidedBy []protocol.KeyID
 	outBytes  int
+}
+
+// forReview sets what a record keeps from the review that the decision used.
+func (s *settle) forReview(rs *ReviewState) {
+	if rs == nil {
+		return
+	}
+	h := rs.Hash
+	s.review = &h
+	s.advice, s.noAdvice = rs.recordAdvice()
 }
 
 // Finish gives an entry its final status, writes it and the history record,
@@ -146,11 +163,15 @@ func (c *Core) writeRecord(e *Entry, st protocol.Status, info settle) error {
 	if expose == nil {
 		expose = []string{}
 	}
+	advice, noAdvice := info.advice, info.noAdvice
+	if advice == nil && noAdvice == "" {
+		noAdvice = protocol.NoAdviceNoReview
+	}
 	_, err = c.State.AppendRecord(func(seq int64) (protocol.Envelope, error) {
 		rec := &protocol.Record{Env: c.Env, Seq: seq, ID: e.ID, Request: e.Hash, Review: info.review,
 			Command: req.Command, Mode: req.Mode, Secrets: secrets, Expose: expose,
 			Requester: e.Envelope.Signatures[0].KeyID, User: req.User.Pin, DecidedBy: decided,
-			Verdict: "none", Status: st.Status, Exit: st.Exit, OutputBytes: info.outBytes, Org: c.orgRef()}
+			Advice: advice, NoAdvice: noAdvice, Status: st.Status, Exit: st.Exit, OutputBytes: info.outBytes, Org: c.orgRef()}
 		return protocol.SignMessage(rec, c.Key.Signer())
 	})
 	return err
@@ -233,10 +254,14 @@ func (c *Core) advance(user protocol.Hash, eff *Effects) error {
 			return nil
 		}
 		head := q[0]
-		if head.Review != nil {
-			return nil
+		if head.Review != nil || head.advising {
+			return nil // it has a review, or another caller waits for its advisor
 		}
-		rs, err := c.makeReview(head)
+		p, advice, noAdvice, ok := c.advise(head)
+		if !ok { // the item ended while the advisor ran
+			continue
+		}
+		rs, err := c.makeReview(head, p, advice, noAdvice)
 		switch {
 		case errors.Is(err, errNoApprover), errors.Is(err, errTooManyApprovers):
 			if err := c.drop(head, rejected(err.Error()), settle{}, eff); err != nil {
@@ -253,8 +278,41 @@ func (c *Core) advance(user protocol.Hash, eff *Effects) error {
 	}
 }
 
+// advise runs the advisor for the head of a queue, if there is an advisor. It frees the lock while the command runs, and takes it
+// again at the end: the caller must hold the lock, and must not use state that it
+// read before. A request that nobody can approve gets no advisor. ok is false
+// when the item has left the head of its queue meanwhile (ADR 0016).
+func (c *Core) advise(head *Item) (p *prepared, advice *protocol.Advice, noAdvice string, ok bool) {
+	if c.Advisor == nil {
+		return nil, nil, protocol.NoAdviceNoAdvisor, true
+	}
+	if _, err := c.approvers(head); err != nil {
+		return nil, nil, protocol.NoAdviceNoReview, true // makeReview gives the error
+	}
+	p = c.prepare(head)
+	ctx, cancel := context.WithCancel(context.Background())
+	head.advising, head.cancel = true, cancel
+	user := head.V.Member.User
+	c.mu.Unlock()
+	a, err := c.Advisor.Run(ctx, p.input, log.Printf)
+	c.mu.Lock()
+	cancel()
+	head.advising, head.cancel = false, nil
+	if q := c.queues[user]; len(q) == 0 || q[0] != head || head.Review != nil {
+		return nil, nil, "", false
+	}
+	if err != nil {
+		log.Printf("runner: no advice for %s: %v", head.Entry.ID, err)
+		return p, nil, noAdviceCode(err), true
+	}
+	return p, a, "", true
+}
+
 // drop gives an item its final status and takes it out of its queue.
 func (c *Core) drop(it *Item, st protocol.Status, info settle, eff *Effects) error {
+	if it.cancel != nil {
+		it.cancel() // stop its advisor
+	}
 	if _, _, err := c.finish(it.Entry, st, info); err != nil {
 		return err
 	}

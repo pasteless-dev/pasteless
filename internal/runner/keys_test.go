@@ -57,7 +57,7 @@ func TestChainKeysLocalPolicyNarrows(t *testing.T) {
 	}
 	local, err := policy.ParseLocal([]byte(`{"request":[{"roles":["admin"],"modes":["read"],"expose":[]}],
 		"approve":{"read":{"roles":["admin"],"count":1},"write":{"roles":["admin"],"count":1},"irreversible":{"roles":["admin"],"count":1}},
-		"always_ask":[],"history":{"roles":["admin"],"runners":["*"]},"advisor":{"services":["*"]}}`))
+		"always_ask":[],"history":{"roles":["admin"],"runners":["*"]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}

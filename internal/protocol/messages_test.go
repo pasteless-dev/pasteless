@@ -45,7 +45,8 @@ func TestRoundTrips(t *testing.T) {
 			Flags: []string{"redacted"}, Stdout: &BlobRef{Blob: h("d"), Bytes: 12}, Org: ref()},
 		&Record{Env: "prod", Seq: 1042, ID: "prod:42", Request: h("5"), Review: &approve,
 			Command: "ls", Mode: ModeRead, Secrets: []string{}, Requester: kid("req"), User: h("a"),
-			DecidedBy: []KeyID{kid("dev")}, Verdict: "accept strong", Status: StatusDone, Exit: &exit,
+			DecidedBy: []KeyID{kid("dev")}, Status: StatusDone, Exit: &exit,
+			Advice:      &RecordAdvice{Name: "m", Recommendation: "accept", Strength: "strong", ModeCorrect: true, ModeStrength: "strong", Origin: OriginCommand},
 			OutputBytes: 12, Org: ref()},
 	} {
 		env, err := SignMessage(m, k)
@@ -141,10 +142,18 @@ func TestReviewRefusals(t *testing.T) {
 		"auto_acceptable with blockers": func(r *Review) { r.Blockers = []string{"sudo"} },
 		"local time":                    func(r *Review) { r.Expires = r.Expires.In(time.FixedZone("x", 3600)) },
 		"zero time":                     func(r *Review) { r.Expires = time.Time{} },
-		"bad verdict": func(r *Review) {
-			r.Advisor = &Advisor{Name: "m", Verdict: "yes", Strength: "strong", ModeStrength: "weak"}
+		"bad recommendation": func(r *Review) {
+			r.Advice = &Advice{Name: "m", Recommendation: "yes", Strength: "strong", ModeStrength: "weak"}
 		},
 		"bad diff": func(r *Review) { r.Diff = &Diff{Blob: "x"} },
+		"advice without origin": func(r *Review) {
+			r.Advice = &Advice{Name: "m", Recommendation: "accept", Strength: "strong", ModeStrength: "weak"}
+		},
+		"advice with another origin": func(r *Review) {
+			r.Advice = &Advice{Name: "m", Recommendation: "accept", Strength: "strong", ModeStrength: "weak"}
+			r.Origin = "worker"
+		},
+		"origin without advice": func(r *Review) { r.Advice, r.Origin = nil, OriginCommand },
 	}
 	for name, mutate := range cases {
 		r := goodReview()
@@ -154,10 +163,29 @@ func TestReviewRefusals(t *testing.T) {
 		}
 	}
 	r := goodReview()
-	r.Diff, r.Advisor = nil, nil
+	r.Diff, r.Advice = nil, nil
 	b, err := Marshal(r)
-	if err != nil || !strings.Contains(string(b), `"diff":null`) || !strings.Contains(string(b), `"advisor":null`) {
-		t.Errorf("null diff and advisor: %v %s", err, b)
+	if err != nil || !strings.Contains(string(b), `"diff":null`) || !strings.Contains(string(b), `"advice":null`) {
+		t.Errorf("null diff and advice: %v %s", err, b)
+	}
+}
+
+func TestReviewWithAdvice(t *testing.T) {
+	r := goodReview()
+	r.Advice = &Advice{Name: "qwen3-8b", Recommendation: "accept", Strength: "strong", ModeCorrect: true, ModeStrength: "strong", Explanation: "reads"}
+	r.Origin = OriginCommand
+	b, err := Marshal(r)
+	if err != nil || !strings.Contains(string(b), `"origin":"command"`) {
+		t.Fatalf("%v %s", err, b)
+	}
+	var back Review
+	if err := Unmarshal(b, &back); err != nil || back.Origin != OriginCommand || back.Advice == nil {
+		t.Errorf("%v %+v", err, back)
+	}
+	r2 := goodReview()
+	r2.Diff, r2.Advice = nil, nil
+	if b, _ := Marshal(r2); strings.Contains(string(b), `"origin"`) {
+		t.Errorf("origin without advice: %s", b)
 	}
 }
 
@@ -330,7 +358,7 @@ func TestStatusQueuedAndOutput(t *testing.T) {
 	// A record never has the interim status.
 	r := &Record{Env: "prod", Seq: 1, ID: "prod:1", Request: h("5"), Command: "ls", Mode: ModeRead,
 		Secrets: []string{}, Requester: kid("req"), User: h("a"), DecidedBy: []KeyID{},
-		Verdict: "none", Status: StatusQueued, Org: ref()}
+		NoAdvice: NoAdviceNoReview, Status: StatusQueued, Org: ref()}
 	if err := r.Validate(); err == nil {
 		t.Error("record accepted the status queued")
 	}
@@ -375,5 +403,45 @@ func TestExposeRules(t *testing.T) {
 	rv.Expose = []string{"nonsense"}
 	if rv.Validate() == nil {
 		t.Error("review")
+	}
+}
+
+func TestRecordAdviceRules(t *testing.T) {
+	good := func() *Record {
+		return &Record{Env: "prod", Seq: 1, ID: "prod:1", Request: h("5"), Command: "ls", Mode: ModeRead,
+			Secrets: []string{}, Expose: []string{}, Requester: kid("req"), User: h("a"), DecidedBy: []KeyID{},
+			NoAdvice: NoAdviceFailed, Status: StatusRejected, Org: ref()}
+	}
+	if err := good().Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{NoAdviceNoAdvisor, NoAdviceFailed, NoAdviceTimeout, NoAdviceBadOutput, NoAdviceNoReview} {
+		r := good()
+		r.NoAdvice = code
+		if err := r.Validate(); err != nil {
+			t.Errorf("%s: %v", code, err)
+		}
+	}
+	advice := func() *RecordAdvice {
+		return &RecordAdvice{Name: "m", Recommendation: "reject", Strength: "weak", ModeStrength: "strong", Origin: OriginCommand}
+	}
+	cases := map[string]func(*Record){
+		"neither":            func(r *Record) { r.NoAdvice = "" },
+		"unknown reason":     func(r *Record) { r.NoAdvice = "because" },
+		"both":               func(r *Record) { r.Advice = advice() },
+		"bad recommendation": func(r *Record) { r.NoAdvice, r.Advice = "", advice(); r.Advice.Recommendation = "maybe" },
+		"bad origin":         func(r *Record) { r.NoAdvice, r.Advice = "", advice(); r.Advice.Origin = "worker" },
+	}
+	for name, mutate := range cases {
+		r := good()
+		mutate(r)
+		if r.Validate() == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	r := good()
+	r.NoAdvice, r.Advice = "", advice()
+	if err := r.Validate(); err != nil {
+		t.Errorf("advice: %v", err)
 	}
 }
