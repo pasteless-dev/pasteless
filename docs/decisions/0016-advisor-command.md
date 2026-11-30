@@ -42,7 +42,8 @@ has these fields:
 - `facts`, as in the review;
 - `diff`: the text of the diff, or `null`. It is always `null` in version 1
   (ADR 0022);
-- `history`: the records that the review uses (design 6.9);
+- `history`: the records that the advisor reads (design 6.9). It is always `[]`
+  in version 1 (ADR 0023);
 - `version`: `1`. A command must refuse a version that it does not know.
 
 The format is public. It has examples in `testdata/advisor/`.

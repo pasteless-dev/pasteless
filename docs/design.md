@@ -398,8 +398,9 @@ In order of importance:
 6. **Oracle attacks on secrets.** A command can read a secret file
    that the request names. The runner withholds outputs
    that contain a value of that file. A command can still disclose a
-   length, a count, or one character for each request. Only the
-   advisor, with the history, can see this pattern.
+   length, a count, or one character for each request. Only an advisor
+   with the history can see this pattern. Version 1 gives the advisor no
+   history (ADR 0023), so a person must see it.
 7. **Remote writes in `read` mode.** Without read-only credentials, the
    runner cannot enforce `read` on a remote system. The verb rules and
    the advisor deny a request whose declaration is clearly wrong
@@ -413,8 +414,8 @@ In order of importance:
 10. **Plant now, run later, without a diff.** In version 1 there is no diff
    (ADR 0022). Also later, in a directory that is not a git repository,
    there is no diff. The agent can put a line in a
-   script, and a later command runs it. Only the history helps the
-   advisor here.
+   script, and a later command runs it. Only the history can help the
+   advisor here, and version 1 gives it none (ADR 0023).
 11. **A removal that pasteless.dev holds.** pasteless.dev can hold the
     removal of a stolen device. The stolen device then signs decisions
     until an honest device acts on that runner (section 5.13).
@@ -1567,6 +1568,8 @@ The review gives `auto_acceptable` and the `blockers`.
   devices of members and runners. In personal use, the readers are all
   the devices of the user and all the runners of the personal
   organization.
+- **Version 1 gives the advisor no history** (ADR 0023). The rest of this
+  list is the plan for a later version.
 - The advisor gets the last records of this environment and of the
   other environments that the runner can read. Thus it can see a
   pattern across requests and across environments.

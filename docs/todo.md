@@ -35,7 +35,7 @@ programs.
 |---|---|---|
 | Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
 | Every runner runs an advisor (ADR 0019): the default command `pasteless advise` needs ADR 0017. Until then a runner with no `--advisor` has no advice | [ADR 0019](decisions/0019-every-runner-has-an-advisor.md) | later |
-| Advisor command: give it the history (`history` is empty in the input today) | [ADR 0016](decisions/0016-advisor-command.md) (Input) | v1 |
+| The history for the advisor (design 6.9): which records, how many, what form, other environments. Version 1 gives it none | [ADR 0023](decisions/0023-no-history-for-the-advisor-in-version-1.md) | later |
 | The diff (design 6.5): the snapshot store, the advisor input and the review. Version 1 has none | [ADR 0022](decisions/0022-no-diff-in-version-1.md) | later |
 | No diff, open question: auto-accept of `write` in version 1 | [ADR 0022](decisions/0022-no-diff-in-version-1.md) (Open questions) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
