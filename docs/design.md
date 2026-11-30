@@ -348,7 +348,9 @@ In order of importance:
    the snapshot. A runner refuses a decision for another review.
    If a command ran in the environment, or the directory changed,
    after the review, the runner makes a new review, and the old
-   decisions are not valid (section 6.2).
+   decisions are not valid (section 6.2). In version 1 the runner
+   looks only at the commands that ran, because it has no diff
+   (ADR 0022).
 7. **A replayed request does not run twice.** A runner keeps the hash of
    each request that it received. When the same bytes come again, it
    answers with the existing request, and never queues it a second
@@ -408,8 +410,9 @@ In order of importance:
 9. **Ignored files and links.** The diff does not show files that git
    ignores, and it shows a symbolic link as one line. A command can run
    an ignored script, or follow a link out of the directory.
-10. **Plant now, run later, without a diff.** In a directory that is not
-   a git repository, there is no diff. The agent can put a line in a
+10. **Plant now, run later, without a diff.** In version 1 there is no diff
+   (ADR 0022). Also later, in a directory that is not a git repository,
+   there is no diff. The agent can put a line in a
    script, and a later command runs it. Only the history helps the
    advisor here.
 11. **A removal that pasteless.dev holds.** pasteless.dev can hold the
@@ -1452,6 +1455,9 @@ Variables of the process environment are not hidden. The admin of the
 runner put them there (section 2.1).
 
 ### 6.5 The diff
+
+**Version 1 has no diff** (ADR 0022). The field `diff` of the review is
+always `null`. This section is the plan for a later version.
 
 - If the working directory of the runner is a git repository, the
   review shows its diff since the last approval. Else, there is no

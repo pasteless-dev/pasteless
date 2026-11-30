@@ -26,3 +26,4 @@ The rows with status `proposed` are the open questions.
 | [0019](0019-every-runner-has-an-advisor.md) | Every runner runs an advisor; the policy has no field `advisor` | accepted |
 | [0020](0020-advice-and-the-record.md) | Advice, and what the history record keeps about it | accepted |
 | [0021](0021-workers-in-the-relay.md) | Workers in the relay: a role, a socket, two frames, and no queue | proposed |
+| [0022](0022-no-diff-in-version-1.md) | No diff in version 1 | accepted |

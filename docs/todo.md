@@ -33,9 +33,11 @@ programs.
 
 | Item | Where | When |
 |---|---|---|
-| Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, snapshot diff, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
+| Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v1 |
 | Every runner runs an advisor (ADR 0019): the default command `pasteless advise` needs ADR 0017. Until then a runner with no `--advisor` has no advice | [ADR 0019](decisions/0019-every-runner-has-an-advisor.md) | later |
-| Advisor command: give it the diff and the history (`diff` is null and `history` is empty in the input today) | [ADR 0016](decisions/0016-advisor-command.md) (Input) | v1 |
+| Advisor command: give it the history (`history` is empty in the input today) | [ADR 0016](decisions/0016-advisor-command.md) (Input) | v1 |
+| The diff (design 6.5): the snapshot store, the advisor input and the review. Version 1 has none | [ADR 0022](decisions/0022-no-diff-in-version-1.md) | later |
+| No diff, open question: auto-accept of `write` in version 1 | [ADR 0022](decisions/0022-no-diff-in-version-1.md) (Open questions) | v1 |
 | Approval UI: the TUI and auto-accept | [design 6.11](design.md#611-auto-accept) | v1 |
 | Members and teams: design the proposal flow, so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |

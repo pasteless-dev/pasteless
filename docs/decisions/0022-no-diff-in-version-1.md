@@ -1,0 +1,53 @@
+# 0022. No diff in version 1
+Status: accepted
+Date: 2026-11-30
+
+## Context
+Design 6.5 gives each review a diff: the change of the working directory since
+the last approval. It needs a snapshot store for each environment, rules for
+ignored files and links, a size limit, a blob for the text, and a check just
+before the run. It is a large part of the runner.
+
+The diff has two uses. It shows the approver what a command will run, for
+example a script that the agent just wrote. It gives the advisor the same
+view. It is also the way to notice that the directory changed after the review.
+
+The decision is: version 1 does not build the diff.
+
+## Decision
+- **The review has no diff.** The field `diff` stays in the review and is
+  always `null` (design 4.7). There is no snapshot store, no diff base, no blob
+  of a diff and no rejection `diff too large`.
+- **The advisor input has no diff.** The field `diff` stays and is always
+  `null` (ADR 0016). A command must accept a later value. Thus a later diff
+  needs no new `version` of the input.
+- **The check on the directory is only the check on commands.** Before the run,
+  the runner makes a new review if a command ran after the review (design 6.2).
+  It does not compare the files of the directory, because it has no snapshot.
+- The design of the diff (design 6.5) stays as the plan for a later version.
+
+## Consequences
+- **The approver does not see the files that a command runs.** This is the
+  main cost. An agent can write a script, and a later command can run it. The
+  approver sees the command only. This is the threat of design 3.4 item 10,
+  and in version 1 it applies to every directory, not only to a directory that
+  is not a git repository.
+- **What still holds.** The verb rules never classify a script file: such a
+  command is "unclassified", and it is never auto-acceptable (ADR 0014). A
+  person decides on it, with the history as help. The advisor sees the command,
+  the facts and the history (design 6.9).
+- **What does not hold.** The text of design 3.3 item 6 says that a runner
+  makes a new review when the directory changed. In version 1 it does so only
+  when a command ran.
+- A job for a worker (ADR 0017) is smaller. It holds the history and not the
+  diff. The question "the size of a job" in ADR 0021 stays, for a later diff.
+
+## Open questions
+- **Auto-accept of `write` without a diff.** Design 6.11 lets a user switch the
+  approval UI to auto-accept `write` requests. Without a diff, the approver and
+  the advisor cannot see what a write command changes. Should version 1 offer
+  only auto-accept of `read`?
+- **When the diff comes back.** The order is: the snapshot store, the advisor
+  input, then the review. The size of a job (ADR 0021) must be decided first.
+
+Docs updated: `docs/design.md` sections 3.3, 3.4 and 6.5.

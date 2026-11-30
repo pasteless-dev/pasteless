@@ -40,7 +40,8 @@ has these fields:
 - `command`, `mode`, `expose`, `secrets` (names only) and `label`, as in the
   request (design 4.7). `label` is text that the agent wrote;
 - `facts`, as in the review;
-- `diff`: the text of the diff, or `null`;
+- `diff`: the text of the diff, or `null`. It is always `null` in version 1
+  (ADR 0022);
 - `history`: the records that the review uses (design 6.9);
 - `version`: `1`. A command must refuse a version that it does not know.
 

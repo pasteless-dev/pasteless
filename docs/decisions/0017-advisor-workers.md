@@ -259,7 +259,7 @@ run (see "The advisor command asks the runner").
   stop at the timeout of ADR 0016, and not only after 5 tries. Exponential
   backoff is not needed: the window is 5 seconds, and a busy answer costs one
   frame.
-- **The size of a job.** A job holds the diff (up to 30,000 characters) and the
+- **The size of a job.** Version 1 has no diff (ADR 0022). A later job holds the diff (up to 30,000 characters) and the
   history. The sealed job can be larger than the frame limit of 64 KiB (ADR
   0008). ADR 0021 has the question.
 - **Per-task trust.** An organization may want one worker for sensitive
