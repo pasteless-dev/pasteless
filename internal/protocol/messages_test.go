@@ -27,7 +27,7 @@ func goodReview() *Review {
 		Requester: ReviewRequester{Key: kid("req"), Name: "laptop sandbox", User: h("a"),
 			UserName: "alice", Roles: []string{"sre"}},
 		Env: "prod", Command: "kubectl get pods -n web", Mode: ModeRead,
-		Facts: []Fact{{"location", "host", "laptop"}}, Eligible: true, Reasons: []string{},
+		Facts: []Fact{{"location", "host", "laptop"}}, AutoAcceptable: true, Blockers: []string{},
 		Policy: 7, Org: ref(), AfterRecord: 1042,
 		Expires: time.Date(2026, 11, 26, 11, 0, 0, 0, time.UTC)}
 }
@@ -133,14 +133,14 @@ func TestRequestUnmarshalStrict(t *testing.T) {
 
 func TestReviewRefusals(t *testing.T) {
 	cases := map[string]func(*Review){
-		"id for another env":    func(r *Review) { r.ID = "staging:42" },
-		"id zero":               func(r *Review) { r.ID = "prod:0" },
-		"id leading zero":       func(r *Review) { r.ID = "prod:042" },
-		"id no number":          func(r *Review) { r.ID = "prod:" },
-		"no recipient":          func(r *Review) { r.To = nil },
-		"eligible with reasons": func(r *Review) { r.Reasons = []string{"sudo"} },
-		"local time":            func(r *Review) { r.Expires = r.Expires.In(time.FixedZone("x", 3600)) },
-		"zero time":             func(r *Review) { r.Expires = time.Time{} },
+		"id for another env":            func(r *Review) { r.ID = "staging:42" },
+		"id zero":                       func(r *Review) { r.ID = "prod:0" },
+		"id leading zero":               func(r *Review) { r.ID = "prod:042" },
+		"id no number":                  func(r *Review) { r.ID = "prod:" },
+		"no recipient":                  func(r *Review) { r.To = nil },
+		"auto_acceptable with blockers": func(r *Review) { r.Blockers = []string{"sudo"} },
+		"local time":                    func(r *Review) { r.Expires = r.Expires.In(time.FixedZone("x", 3600)) },
+		"zero time":                     func(r *Review) { r.Expires = time.Time{} },
 		"bad verdict": func(r *Review) {
 			r.Advisor = &Advisor{Name: "m", Verdict: "yes", Strength: "strong", ModeStrength: "weak"}
 		},

@@ -231,24 +231,24 @@ type HistoryRef struct {
 
 // Review: "this is request ID, with these facts, this diff and this verdict".
 type Review struct {
-	ID          string          `json:"id"`
-	Request     Hash            `json:"request"`
-	To          []KeyID         `json:"to"`
-	Requester   ReviewRequester `json:"requester"`
-	Env         string          `json:"env"`
-	Command     string          `json:"command"`
-	Mode        Mode            `json:"mode"`
-	Expose      []string        `json:"expose"`
-	Facts       []Fact          `json:"facts"`
-	Eligible    bool            `json:"eligible"`
-	Reasons     []string        `json:"reasons"`
-	Diff        *Diff           `json:"diff"`    // null: no git repository
-	Advisor     *Advisor        `json:"advisor"` // null: no verdict
-	History     *HistoryRef     `json:"history"`
-	Policy      int             `json:"policy"`
-	Org         KeyringRef      `json:"org"`
-	AfterRecord int64           `json:"after_record"`
-	Expires     time.Time       `json:"expires"`
+	ID             string          `json:"id"`
+	Request        Hash            `json:"request"`
+	To             []KeyID         `json:"to"`
+	Requester      ReviewRequester `json:"requester"`
+	Env            string          `json:"env"`
+	Command        string          `json:"command"`
+	Mode           Mode            `json:"mode"`
+	Expose         []string        `json:"expose"`
+	Facts          []Fact          `json:"facts"`
+	AutoAcceptable bool            `json:"auto_acceptable"`
+	Blockers       []string        `json:"blockers"`
+	Diff           *Diff           `json:"diff"`    // null: no git repository
+	Advisor        *Advisor        `json:"advisor"` // null: no verdict
+	History        *HistoryRef     `json:"history"`
+	Policy         int             `json:"policy"`
+	Org            KeyringRef      `json:"org"`
+	AfterRecord    int64           `json:"after_record"`
+	Expires        time.Time       `json:"expires"`
 }
 
 func (*Review) PayloadType() string { return TypeReview }
@@ -313,16 +313,16 @@ func (r *Review) Validate() error {
 			return err
 		}
 	}
-	if len(r.Reasons) > MaxFacts {
-		return errors.New("review: too many reasons")
+	if len(r.Blockers) > MaxFacts {
+		return errors.New("review: too many blockers")
 	}
-	for _, s := range r.Reasons {
+	for _, s := range r.Blockers {
 		if err := checkText("review: reason", s, MaxText, false); err != nil {
 			return err
 		}
 	}
-	if r.Eligible && len(r.Reasons) > 0 {
-		return errors.New("review: eligible, but reasons are given")
+	if r.AutoAcceptable && len(r.Blockers) > 0 {
+		return errors.New("review: auto_acceptable, but blockers are given")
 	}
 	if d := r.Diff; d != nil {
 		if !d.Blob.valid() || d.Bytes < 0 || d.Snapshot == "" || d.Base == "" {

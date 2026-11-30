@@ -6,7 +6,7 @@
 // The rules never make a command look safer than it is. They say `read`,
 // `write` or `irreversible` for what they know, and "unknown" for the rest.
 // The runner rejects a request only for a *sure* verb above the declared mode.
-// A command with an unknown part is never eligible for auto-accept.
+// A command with an unknown part is never auto-acceptable.
 package verbs
 
 import (

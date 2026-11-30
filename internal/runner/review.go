@@ -108,16 +108,16 @@ func (c *Core) approvers(it *Item) ([]device, error) {
 	return out, nil
 }
 
-// eligibility applies design 6.8 to a review (ADR 0012, ADR 0013, ADR 0014).
-// The skeleton has no advisor, so no review is eligible.
-func (c *Core) eligibility(req *protocol.Request, an *verbs.Result) []string {
-	reasons := []string{}
+// autoAcceptCheck applies design 6.8 to a review (ADR 0012, ADR 0013, ADR 0014).
+// The skeleton has no advisor, so no review is auto-acceptable.
+func (c *Core) autoAcceptCheck(req *protocol.Request, an *verbs.Result) []string {
+	blockers := []string{}
 	if req.Mode == protocol.ModeIrreversible {
-		reasons = append(reasons, "the mode is irreversible")
+		blockers = append(blockers, "the mode is irreversible")
 	}
 	for _, e := range req.Expose {
 		if protocol.ExposeKind(e) == "devices" {
-			reasons = append(reasons, "exposes a device")
+			blockers = append(blockers, "exposes a device")
 			break
 		}
 	}
@@ -126,22 +126,22 @@ func (c *Core) eligibility(req *protocol.Request, an *verbs.Result) []string {
 		if f.Program != "" {
 			why = f.Program + ": " + f.Why
 		}
-		reasons = append(reasons, "the command cannot be classified ("+why+")")
+		blockers = append(blockers, "the command cannot be classified ("+why+")")
 	}
 	if len(an.AlwaysAsk) > 0 {
-		reasons = append(reasons, "the command is on the always-ask list ("+strings.Join(an.AlwaysAsk, ", ")+")")
+		blockers = append(blockers, "the command is on the always-ask list ("+strings.Join(an.AlwaysAsk, ", ")+")")
 	}
 	if f, ok := an.FirstSure(modeClass(req.Mode)); ok {
-		reasons = append(reasons, "the verbs of the command are above the declared mode ("+f.Text()+")")
+		blockers = append(blockers, "the verbs of the command are above the declared mode ("+f.Text()+")")
 	} else if an.Class > modeClass(req.Mode) {
 		for _, f := range an.Findings {
 			if !f.Unknown && f.Class > modeClass(req.Mode) {
-				reasons = append(reasons, "the verbs of the command may be above the declared mode ("+f.Text()+")")
+				blockers = append(blockers, "the verbs of the command may be above the declared mode ("+f.Text()+")")
 				break
 			}
 		}
 	}
-	return append(reasons, "no advisor")
+	return append(blockers, "no advisor")
 }
 
 // ruleFacts are the facts of the verb rules (ADR 0014).
@@ -244,7 +244,7 @@ func (c *Core) makeReview(it *Item) (*ReviewState, error) {
 		ask = r.AlwaysAsk
 	}
 	an := verbs.Analyze(req.Command, ask)
-	reasons := c.eligibility(req, an)
+	blockers := c.autoAcceptCheck(req, an)
 	expires := c.now().UTC().Add(c.life()).Truncate(time.Second)
 	rv := protocol.Review{
 		ID: it.Entry.ID, Request: it.Entry.Hash, To: to,
@@ -252,7 +252,7 @@ func (c *Core) makeReview(it *Item) (*ReviewState, error) {
 			User: it.V.Member.User, UserName: it.V.Member.Name, Roles: slices.Clone(it.V.Member.Roles)},
 		Env: c.Env, Command: req.Command, Mode: req.Mode,
 		Expose: slices.Clone(req.Expose), Facts: c.facts(req, an),
-		Eligible: false, Reasons: reasons,
+		AutoAcceptable: false, Blockers: blockers,
 		Policy: c.Keys.PolicyVersion(), Org: c.orgRef(),
 		AfterRecord: c.State.LastSeq(), Expires: expires,
 	}

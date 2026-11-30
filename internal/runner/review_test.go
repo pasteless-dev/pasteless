@@ -63,8 +63,8 @@ func TestHeadOfAQueueGetsAReview(t *testing.T) {
 		!slices.Equal(rv.Requester.Roles, []string{"admin"}) || rv.Requester.User != w.id.User.Pin() {
 		t.Errorf("requester: %+v", rv.Requester)
 	}
-	if rv.Eligible || !slices.Equal(rv.Reasons, []string{"no advisor"}) || rv.Advisor != nil || rv.Diff != nil || rv.History != nil {
-		t.Errorf("eligibility: %+v", rv)
+	if rv.AutoAcceptable || !slices.Equal(rv.Blockers, []string{"no advisor"}) || rv.Advisor != nil || rv.Diff != nil || rv.History != nil {
+		t.Errorf("auto-accept check: %+v", rv)
 	}
 	if rv.Policy != 1 || rv.Org.Pin != w.id.Org.Pin() || rv.AfterRecord != 0 {
 		t.Errorf("refs: %+v", rv)
@@ -126,7 +126,7 @@ func TestOneQueueForEachUser(t *testing.T) {
 	}
 }
 
-func TestEligibilityReasons(t *testing.T) {
+func TestAutoAcceptBlockers(t *testing.T) {
 	w := newWorld(t)
 	const noAdv = "no advisor"
 	cases := []struct {
@@ -165,8 +165,8 @@ func TestEligibilityReasons(t *testing.T) {
 			continue
 		}
 		rv, _ := w.openReview(in.Reviews[0], w.id.Device)
-		if rv.Eligible || !slices.Equal(rv.Reasons, tc.want) {
-			t.Errorf("%s: reasons %q, want %q", tc.name, rv.Reasons, tc.want)
+		if rv.AutoAcceptable || !slices.Equal(rv.Blockers, tc.want) {
+			t.Errorf("%s: blockers %q, want %q", tc.name, rv.Blockers, tc.want)
 		}
 	}
 	// The always-ask list of the policy adds to the built-in list.
@@ -179,8 +179,8 @@ func TestEligibilityReasons(t *testing.T) {
 		t.Fatalf("%+v", in)
 	}
 	rv, _ := w.openReview(in.Reviews[0], w.id.Device)
-	if !strings.Contains(strings.Join(rv.Reasons, "|"), "always-ask list (terraform apply)") {
-		t.Errorf("the policy entry did not count: %v", rv.Reasons)
+	if !strings.Contains(strings.Join(rv.Blockers, "|"), "always-ask list (terraform apply)") {
+		t.Errorf("the policy entry did not count: %v", rv.Blockers)
 	}
 }
 

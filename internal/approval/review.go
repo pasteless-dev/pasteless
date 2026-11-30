@@ -133,10 +133,10 @@ func Format(r *Review, now time.Time) string {
 	} else {
 		fmt.Fprintf(&b, "\nAdvisor: no verdict\n")
 	}
-	if rv.Eligible {
-		fmt.Fprintf(&b, "Auto-accept: eligible\n")
+	if rv.AutoAcceptable {
+		fmt.Fprintf(&b, "Auto-accept: possible\n")
 	} else {
-		fmt.Fprintf(&b, "Auto-accept: not eligible (%s)\n", safe(strings.Join(rv.Reasons, "; ")))
+		fmt.Fprintf(&b, "Auto-accept: blocked (%s)\n", safe(strings.Join(rv.Blockers, "; ")))
 	}
 	if !now.Before(rv.Expires) {
 		fmt.Fprintf(&b, "!! This review has expired by the clock of the runner. The runner will refuse an approval.\n")
