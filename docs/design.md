@@ -1395,7 +1395,7 @@ more: a declaration can only make the outcome stricter.
 
 | Mode | Meaning | What the runner enforces |
 |---|---|---|
-| `read` (the default) | The command only reads. | The file system of the host is read-only. Writes go to a temporary layer that the runner discards. A remote write (`kubectl delete`) is not enforced, unless read-only credentials are configured for `read`: the fact says "remote writes: enforced" or "not enforced". |
+| `read` (the default) | The command only reads. | The file system of the host is read-only. Where `bwrap` supports it, writes go to a temporary layer that the runner discards. The runner probes this once at start (ADR 0032), and the fact `file system` says if it applies. Otherwise a write fails. A remote write (`kubectl delete`) is not enforced, unless read-only credentials are configured for `read`: the fact says "remote writes: enforced" or "not enforced". |
 | `write` | The command changes something, and the change can be undone. | The file system is writable. |
 | `irreversible` | The command changes something that cannot be undone. | The file system is writable. A user always approves the request: it is never auto-acceptable. |
 

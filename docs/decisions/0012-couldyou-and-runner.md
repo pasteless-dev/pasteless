@@ -409,10 +409,9 @@ path: the runner accepts only a signed decision, even on one machine.
   the runner key through the relay. This ADR uses `public.json`. We should
   add a frame, or use the relay path.
 - **Large outputs.** Several blobs, or a limit that the policy sets?
-- **The discarded layer for `read` mode.** `bwrap --overlay-src` and
-  `--tmp-overlay` exist in the version here (0.12.0), but we did not check
-  the oldest version that we want to support. `[unverified: bwrap release
-  notes, checked 2026-11-28]`
+- **The discarded layer for `read` mode.** Decided in ADR 0032: the runner
+  probes `bwrap` at start, and there is no minimum version. The options came
+  in bubblewrap 0.11.0.
 - **Old files.** The runner never removes requests, statuses and blobs.
 - **Exit code 125 for `withheld`.** Do we want the exit code of the
   command with a flag instead?
