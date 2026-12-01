@@ -62,6 +62,46 @@ jobs:
       - run: go vet ./...
       - run: go test -race -count=1 ./...
 
+  # The sandbox with several versions of bwrap (ADR 0032). Each version is built from its tag. The
+  # layer of mode read needs bwrap 0.11.0 or newer: `layer` says what the tests must find.
+  bwrap:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {version: "0.6.1", layer: "no"}
+          - {version: "0.8.0", layer: "no"}
+          - {version: "0.10.0", layer: "no"}
+          - {version: "0.11.0", layer: "yes"}
+          - {version: "0.12.0", layer: "yes"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: build bwrap ${{ matrix.version }}
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends meson ninja-build libcap-dev pkg-config
+          mkdir -p "$RUNNER_TEMP/src" "$RUNNER_TEMP/bin"
+          curl -fsSL "https://github.com/containers/bubblewrap/archive/refs/tags/v${{ matrix.version }}.tar.gz" | tar xz -C "$RUNNER_TEMP/src" --strip-components=1
+          (cd "$RUNNER_TEMP/src" && meson setup _build && ninja -C _build)
+          cp "$RUNNER_TEMP/src/_build/bwrap" "$RUNNER_TEMP/bin/bwrap"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: bwrap --version
+      - name: test with this bwrap
+        env:
+          SANDBOX_LAYER: ${{ matrix.layer }}
+        run: |
+          set -o pipefail
+          go test -count=1 -v ./... 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: no test skipped because bwrap does not work
+        run: "! grep -E 'bwrap does not work' \"$RUNNER_TEMP/test.log\""
+
   # Each target compiles with no cgo, and the Linux program is static (ADR 0028).
   targets:
     runs-on: ubuntu-latest

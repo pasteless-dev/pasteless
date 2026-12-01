@@ -474,3 +474,38 @@ func TestEndToEndSecrets(t *testing.T) {
 		}
 	}
 }
+
+// A read command can write in the working directory, and the write is lost (ADR 0032). This runs the
+// real sandbox, where bwrap can make the layer.
+func TestEndToEndReadModeLayer(t *testing.T) {
+	if _, err := (sandbox.Bwrap{}).ProbeLayer(); err != nil {
+		if os.Getenv("SANDBOX_LAYER") == "yes" {
+			t.Fatalf("SANDBOX_LAYER=yes, and the probe failed: %v", err)
+		}
+		t.Skipf("no layer here: %v", err)
+	}
+	dir := tmp(t, "el")
+	t.Chdir(dir)
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o600)
+	e := newE2E(t)
+	e.ready()
+
+	out, errs, code := e.couldyou("sh", "-c", "'echo two >> a.txt; echo new > b.txt; cat a.txt b.txt'")
+	if out != "one\ntwo\nnew\n" || code != 0 {
+		t.Fatalf("stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != "one\n" {
+		t.Errorf("a.txt on the host: %q", b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "b.txt")); err == nil {
+		t.Error("b.txt reached the host")
+	}
+	// Mode write is not changed.
+	out, errs, code = e.couldyou("--write", "sh", "-c", "'echo kept > c.txt'")
+	if code != 0 {
+		t.Fatalf("write: stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "c.txt")); string(b) != "kept\n" {
+		t.Errorf("c.txt on the host: %q", b)
+	}
+}

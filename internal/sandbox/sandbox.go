@@ -29,6 +29,9 @@ type Spec struct {
 	Hide     []string      // paths that the command must not see
 	Expose   []string      // `processes` and `device:PATH` (ADR 0013)
 	Timeout  time.Duration // 0: no limit
+	// Discard (mode read only): the writes to the working directory go to a layer that the sandbox
+	// throws away when the command ends (ADR 0032). Run sets it, when the probe worked.
+	Discard bool
 	// Notice is the path of a file that shows in place of each hidden file. Run
 	// makes it. "": /dev/null, so a hidden file looks empty.
 	Notice string
@@ -73,7 +76,8 @@ type Executor interface {
 
 // Bwrap runs commands with bubblewrap.
 type Bwrap struct {
-	Path string // the program. "": bwrap in PATH
+	Path  string // the program. "": bwrap in PATH
+	Layer bool   // this bwrap makes the layer of ADR 0032: ProbeLayer found it out
 }
 
 func (b Bwrap) program() string {
@@ -97,6 +101,37 @@ func (b Bwrap) Check() error {
 	}
 	return nil
 }
+
+// ProbeLayer finds out if this bwrap can give a read-only command a writable layer that it throws
+// away (ADR 0032). It runs a command in a new directory with the layer, and checks two things: the
+// command can write, and the directory is empty afterwards. An old bwrap does not know the options,
+// and bwrap does not make the layer when it is setuid or when the kernel has no overlayfs for it.
+// On success, it gives a Bwrap that uses the layer for each command of mode read.
+func (b Bwrap) ProbeLayer() (Bwrap, error) {
+	dir, err := os.MkdirTemp("", "pasteless-probe-")
+	if err != nil {
+		return b, fmt.Errorf("sandbox: %w", err)
+	}
+	defer os.RemoveAll(dir)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	p := b
+	p.Layer = true
+	res, err := p.Run(ctx, Spec{Command: "echo probe > f && test -s f", Dir: dir})
+	if err != nil {
+		return b, err
+	}
+	if res.Exit != 0 {
+		return b, fmt.Errorf("sandbox: no layer for the mode read: %s", firstLine(res.Stderr))
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) > 0 {
+		return b, errors.New("sandbox: no layer for the mode read: a write reached the host")
+	}
+	return p, nil
+}
+
+// Discards says if a command of mode read can write: the writes go to a layer that is thrown away.
+func (b Bwrap) Discards() bool { return b.Layer }
 
 func firstLine(b []byte) string {
 	for i, c := range b {
@@ -143,8 +178,12 @@ func Args(s Spec) []string {
 	} else {
 		a = append(a, "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--tmpfs", "/var/tmp")
 		// The new /tmp is empty. A working directory in it must stay: the command
-		// sees it, read-only, like the rest of the file system.
-		if inTmp(s.Dir) {
+		// sees it, like the rest of the file system. With the layer, the command can
+		// also write in it, and the writes are lost (ADR 0032).
+		switch dir := layerDir(s.Dir); {
+		case s.Discard && dir != "":
+			a = append(a, "--overlay-src", dir, "--tmp-overlay", dir)
+		case inTmp(s.Dir):
 			a = append(a, "--ro-bind", s.Dir, s.Dir)
 		}
 	}
@@ -177,6 +216,23 @@ func Args(s Spec) []string {
 		a = append(a, "--chdir", s.Dir)
 	}
 	return append(a, "--", "bash", "-c", s.Command)
+}
+
+// layerDir gives the real path of the directory that gets the layer: the working directory. It
+// gives "" when there is none, or when it is the root: an overlay of the root does not have the
+// other file systems that are mounted below it.
+func layerDir(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || real == "/" {
+		return ""
+	}
+	if fi, err := os.Stat(real); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return real
 }
 
 // maxMirrored is the number of entries of a hidden directory that show the
@@ -263,6 +319,7 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 		ctx, cancel = context.WithTimeout(ctx, s.Timeout)
 		defer cancel()
 	}
+	s.Discard = b.Layer && !s.Writable
 	if len(s.Hide) > 0 {
 		n, err := writeNotice()
 		if err != nil {

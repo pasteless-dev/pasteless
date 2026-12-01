@@ -133,6 +133,12 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		if err := b.Check(); err != nil { // step 1: a runner does not run with no sandbox
 			return err
 		}
+		if l, err := b.ProbeLayer(); err != nil { // ADR 0032: the layer is a bonus, not a need
+			o.logf("runner: mode read has no writable layer: %v", err)
+		} else {
+			b = l
+			o.logf("runner: mode read gives a layer that is thrown away")
+		}
 		o.Exec = b
 	}
 	dataDir, err := store.DataDir(o.DataDir)

@@ -212,6 +212,9 @@ func (c *Core) facts(req *protocol.Request, an *verbs.Result) []protocol.Fact {
 	fsValue := "writable"
 	if req.Mode == protocol.ModeRead {
 		fsValue = "read-only"
+		if c.discards() {
+			fsValue = "read-only; writes to the working directory are discarded"
+		}
 	}
 	procs, devs := "hidden", []string{}
 	for _, e := range req.Expose {
@@ -364,4 +367,10 @@ func (c *Core) makeReview(it *Item, p *prepared, advice *protocol.Advice, noAdvi
 	}
 	c.auditReview(&rv, hash)
 	return &ReviewState{Msg: rv, Hash: hash, Sealed: sealed, Expires: expires, NoAdvice: noAdvice}, nil
+}
+
+// discards says if the sandbox gives a command of mode read a layer that it throws away (ADR 0032).
+func (c *Core) discards() bool {
+	l, ok := c.Exec.(interface{ Discards() bool })
+	return ok && l.Discards()
 }
