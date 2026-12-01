@@ -1,5 +1,5 @@
 # 0031. The output scanner: a copy of the engine of gitleaks
-Status: proposed
+Status: accepted
 Date: 2026-12-01
 
 ## Context
