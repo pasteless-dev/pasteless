@@ -1487,9 +1487,22 @@ In every mode:
    at once what to do.
 3. The review shows: "exposes `.env`".
 4. After the run, the runner looks in the output for the exact values
-   of the exposed files. It also looks for these values in base64 and
-   in URL encoding. If it finds a value, it withholds the output
-   (ADR 0029 has the rules: which values, and how base64 is found).
+   of the exposed files. If it finds a value, it withholds the output
+   (ADR 0029). The status is `withheld`, with the exit code and no
+   output. The reason does not say which value or which file.
+   - Before the command runs, the runner reads the exposed files, and
+     the files of an exposed directory (at most 100 files, 1 MiB each).
+     A comment line is not read. It takes these values: each line, the
+     text after the first `=` or `:`, and each word of that text. A word
+     is a text between spaces and the signs `= : , ; " ' < > ( ) { } [ ]
+     @ / ? &`. The name of a variable is not a value. A value has at
+     least 8 characters, and the runner keeps at most 2000 of them.
+   - After the run, it looks for each value in `stdout` and in `stderr`:
+     as it is, URL-encoded (`QueryEscape` and `PathEscape`), and inside
+     base64 text. It finds the base64 texts of 16 characters or more,
+     decodes them with the standard and the URL alphabets and with the
+     four starting points of a group, and looks for the value in the
+     result.
 5. Then the output scanner looks for other secrets in the output. It is
    a copy of the engine and of the rules of gitleaks, in the runner
    (ADR 0031). The runner replaces each value that it finds with
