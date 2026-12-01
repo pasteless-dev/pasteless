@@ -6,21 +6,24 @@ import (
 	"log"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/redact"
 	"github.com/pasteless-dev/pasteless/internal/sandbox"
 	"github.com/pasteless-dev/pasteless/internal/secrets"
 )
 
 // RunConfig says how the commands run (design 2.1, 6.3).
 type RunConfig struct {
-	Dir     string        // the working directory ("": the current directory)
-	Env     []string      // the process environment (nil: the one of the runner)
-	Hide    []string      // the secret files of the list: a request can show them with --secret
-	Always  []string      // the state of Pasteless: no request can show it
-	Home    string        // the home directory: `~` in the names of the secrets
-	Timeout time.Duration // 0: no limit
+	Dir     string          // the working directory ("": the current directory)
+	Env     []string        // the process environment (nil: the one of the runner)
+	Hide    []string        // the secret files of the list: a request can show them with --secret
+	Always  []string        // the state of Pasteless: no request can show it
+	Home    string          // the home directory: `~` in the names of the secrets
+	Timeout time.Duration   // 0: no limit
+	Redact  *redact.Scanner // finds the secrets in the output, and the runner replaces them (ADR 0031). nil: none
 }
 
 // secretPlan says what a command of this request sees of the secret files (design 6.4).
@@ -35,6 +38,10 @@ func (c *Core) secretPlan(req *protocol.Request) secrets.Plan {
 // WithheldReason is the reason of a withheld status: the check of the output found a value of a
 // secret file that the request showed to the command.
 const WithheldReason = "the output has a value of a secret file"
+
+// UncheckedReason is the reason of a withheld status when the scanner of the output cannot say
+// that the output is clean (ADR 0031).
+const UncheckedReason = "the output could not be checked for secrets"
 
 // nextReady returns the head of a queue whose approvals are complete. When
 // several are ready, the one that became ready first is not known: the order
@@ -133,7 +140,14 @@ func (c *Core) RunNext(ctx context.Context) (*Effects, bool, error) {
 			// output does not leave the runner (design 6.4). The reason does not say which value.
 			st.Status, st.Reason = protocol.StatusWithheld, WithheldReason
 			log.Printf("runner: the output of %s has a value of a secret file: withheld", it.Entry.ID)
+		} else if out, err2 := c.redactOutput(it.Entry.ID, res); err2 != nil {
+			st.Status, st.Reason = protocol.StatusWithheld, UncheckedReason
+			log.Printf("runner: the output of %s could not be checked for secrets: withheld: %v", it.Entry.ID, err2)
 		} else {
+			if out.changed {
+				st.Flags = append(st.Flags, "redacted")
+			}
+			res.Stdout, res.Stderr = out.stdout, out.stderr
 			if st.Stdout, err = c.putOutput(it.Entry, res.Stdout); err != nil {
 				return nil, true, err
 			}
@@ -170,4 +184,35 @@ func (c *Core) putOutput(e *Entry, data []byte) (*protocol.BlobRef, error) {
 		return nil, err
 	}
 	return &protocol.BlobRef{Blob: h, Bytes: len(data)}, nil
+}
+
+type redacted struct {
+	stdout, stderr []byte
+	changed        bool
+}
+
+// redactOutput runs the scanner on each stream, and replaces the secrets that it finds. It gives an
+// error when the scanner cannot say that a stream is clean: the output is then withheld. The log
+// has the names of the rules, and never a value.
+func (c *Core) redactOutput(id string, res *sandbox.Result) (redacted, error) {
+	out := redacted{stdout: res.Stdout, stderr: res.Stderr}
+	if c.Run.Redact == nil {
+		return out, nil
+	}
+	var found []string
+	for _, s := range []*[]byte{&out.stdout, &out.stderr} {
+		clean, rules, err := c.Run.Redact.Redact(*s)
+		if err != nil {
+			return redacted{}, err
+		}
+		if len(rules) > 0 {
+			out.changed = true
+			found = append(found, rules...)
+		}
+		*s = clean
+	}
+	if out.changed {
+		log.Printf("runner: the output of %s had secrets (rules: %s): redacted", id, strings.Join(found, ", "))
+	}
+	return out, nil
 }

@@ -99,7 +99,7 @@ func (l *lab) serve(name string) func() {
 		defer close(done)
 		err := runner.Serve(ctx, runner.ServeOptions{Name: name, DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI),
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: l.t.Logf,
-			AuditLog: "off", AdviceCommand: &runner.AdviceCommand{Argv: []string{"/bin/false"}}}) // not the default: the program of a test is not `pasteless`
+			AuditLog: "off", OutputScanner: "off", AdviceCommand: &runner.AdviceCommand{Argv: []string{"/bin/false"}}}) // not the default: the program of a test is not `pasteless`
 		if err != nil {
 			l.t.Logf("serve %s: %v", name, err)
 		}

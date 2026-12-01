@@ -273,6 +273,11 @@ func (c *Core) secretFacts(req *protocol.Request) []protocol.Fact {
 		value += ". Named, but never shown (the state of Pasteless): " + strings.Join(plan.Refused, ", ")
 	}
 	out := []protocol.Fact{{Group: "enforcement", Name: "secret files", Value: value}}
+	scan := "none: only the values of the exposed files are looked for in the output"
+	if c.Run.Redact != nil {
+		scan = c.Run.Redact.Name + ": it replaces the secrets that it finds in the output"
+	}
+	out = append(out, protocol.Fact{Group: "enforcement", Name: "output scanner", Value: scan})
 	if plan.Truncated {
 		out = append(out, protocol.Fact{Group: "enforcement", Name: "secret scan",
 			Value: fmt.Sprintf("stopped at the limit of %d entries: a secret file that it did not see is not hidden", secrets.MaxEntries)})

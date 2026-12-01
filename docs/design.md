@@ -777,7 +777,7 @@ exact lines.
 |---|---|
 | (no line, or `output truncated`, `output redacted`, `stopped after the time limit`) | `done`: it ran. The output is on stdout and stderr. The lines show the flags `truncated`, `redacted` and `timeout`. |
 | `pending ID` | No answer yet. Use `couldyou --resume ID`. Do not send the request again. |
-| `withheld ID exit=CODE (WHY)` | It ran. The output is not sent: it contains a value of an exposed secret, or redaction could not check it. |
+| `withheld ID exit=CODE (WHY)` | It ran. The output is not sent: it contains a value of an exposed secret, or the scanner of the output could not check it. |
 | `declined ID` | A device declined it. |
 | `declined ID (REASON)` | The approval UI declined it because the advisor judged the declaration wrong, for example `the advisor judges this command irreversible`. Nothing ran. |
 | `rejected ID (REASON)` | Not run: `too long`, `control characters`, `diff too large`, `mode not allowed`, or a wrong declaration, for example `declared read, but kubectl delete writes`. |
@@ -1490,9 +1490,12 @@ In every mode:
    of the exposed files. It also looks for these values in base64 and
    in URL encoding. If it finds a value, it withholds the output
    (ADR 0029 has the rules: which values, and how base64 is found).
-5. Then the redaction tool (gitleaks, or another tool that a flag of
-   `pasteless serve` names) removes other secrets from the output.
-   This step is not built yet.
+5. Then the output scanner (gitleaks or betterleaks, or another program
+   that `--output-scanner` names) looks for other secrets in the output.
+   The runner replaces each value that the scanner finds with
+   `[REDACTED]`, and the status has the flag `redacted`. When the scanner
+   cannot say that the output is clean, the runner withholds it (ADR
+   0031). The review says which scanner checks the output, or `none`.
 
 A request that exposes a secret can be auto-accepted. The advisor
 judges if the command is legitimate. Example: a program misbehaves

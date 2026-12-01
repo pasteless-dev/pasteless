@@ -15,6 +15,7 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/audit"
 	"github.com/pasteless-dev/pasteless/internal/policy"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/redact"
 	"github.com/pasteless-dev/pasteless/internal/relay"
 	"github.com/pasteless-dev/pasteless/internal/sandbox"
 	"github.com/pasteless-dev/pasteless/internal/store"
@@ -28,6 +29,7 @@ type ServeOptions struct {
 	StartRelay    bool           // start a relay when none runs
 	LocalPolicy   string         // the path of a local policy file that narrows the policy
 	RunTimeout    time.Duration  // the time limit of a command
+	OutputScanner string         // the program that finds secrets in the output (ADR 0031): "" (gitleaks or betterleaks, if in PATH), a program, or off
 	AuditLog      string         // where the audit log goes (ADR 0030): "" (syslog, or stderr), syslog, stderr, file:PATH or off
 	AdviceCommand *AdviceCommand // the advice command (ADR 0016). nil: none
 	Exec          sandbox.Executor
@@ -204,6 +206,16 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		Place: Place{Host: host, User: uname, Dir: wd}, Exec: o.Exec,
 		Run: RunConfig{Dir: wd, Env: processEnv(), Timeout: o.RunTimeout, Home: home,
 			Always: sandbox.StatePaths(dataDir), Hide: sandbox.DefaultSecrets(home)}}
+	scanner, err := redact.Find(o.OutputScanner)
+	if err != nil {
+		return err
+	}
+	core.Run.Redact = scanner
+	if scanner == nil {
+		o.logf("runner: no output scanner (gitleaks, betterleaks): the output is checked only for the values of the exposed files")
+	} else {
+		o.logf("runner: output scanner %s", scanner.Path)
+	}
 	adv, err := adviceCommandFor(o.AdviceCommand, wd)
 	if err != nil {
 		return err

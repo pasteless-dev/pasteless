@@ -35,8 +35,9 @@ programs.
 | Item | Where | When |
 |---|---|---|
 | Audit log, open questions: other steps, secrets in the command, the length of a line with rsyslog (not tested) | [ADR 0030](decisions/0030-audit-log.md) (Open questions) | later |
+| Output scanner, open questions: gitleaks in the CI, a scanner that comes with the release, a value that is only in the text in an encoded form, the time limit and the size | [ADR 0031](decisions/0031-output-scanner.md) (Open questions) | later |
 | Secret files, open questions: the secrets of the process environment, hex and other encodings, a file that changes during the run, the limits of the scan and of the check | [ADR 0029](decisions/0029-secrets-exposure-and-output-check.md) (Open questions) | later |
-| Runner hardening, the rest: gitleaks as a second redaction tool, the layer that `read` mode discards, more facts, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v0 |
+| Runner hardening, the rest: the layer that `read` mode discards, more facts, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v0 |
 | The history for the advice command (design 6.9): which records, how many, what form, other environments. Version 0 gives it none | [ADR 0023](decisions/0023-no-history-for-the-advice-command-in-version-0.md) | later |
 | The diff (design 6.5): the snapshot store, the input of the advice command and the review. Version 0 has none | [ADR 0022](decisions/0022-no-diff-in-version-0.md) | later |
 | Instructions for the testers of version 0: do not switch the approval UI to auto-accept `write` (there is no diff) | [ADR 0022](decisions/0022-no-diff-in-version-0.md) (Note) | v0 |

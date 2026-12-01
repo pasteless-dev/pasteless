@@ -167,7 +167,7 @@ func (e *e2e) startRunner() {
 	opts := runner.ServeOptions{Name: e.name, DataDir: e.st.Dir(), RelayDir: filepath.Dir(e.paths.Runners),
 		RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: e.t.Logf,
 		// Not the default: the program of a test is not `pasteless`.
-		AuditLog: "off", AdviceCommand: &runner.AdviceCommand{Argv: []string{"/bin/false"}}}
+		AuditLog: "off", OutputScanner: "off", AdviceCommand: &runner.AdviceCommand{Argv: []string{"/bin/false"}}}
 	go func() { e.done <- runner.Serve(ctx, opts) }()
 	e.t.Cleanup(func() { e.stopRunner() })
 
