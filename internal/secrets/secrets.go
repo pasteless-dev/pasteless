@@ -70,7 +70,7 @@ type Plan struct {
 }
 
 // Make plans a run. always are the paths that no request can show. list are the secret files
-// of the list (design 6.4). names are the names that the request gives with `--secret`: a path
+// of the list (design 6.4). names are the names that the request gives with `--unhide`: a path
 // (`~` is the home directory, a relative path starts in dir), or `ssh-agent`. A name shows a
 // hidden path when it is that path, or inside it: a hidden directory shows whole.
 func Make(always, list []string, dir, home, sshSock string, names []string) Plan {

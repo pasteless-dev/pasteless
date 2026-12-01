@@ -18,7 +18,7 @@ func ref() KeyringRef { return KeyringRef{Pin: h("a"), Version: 9} }
 
 func goodRequest() *Request {
 	return &Request{To: kid("runner"), Env: "prod", Command: "kubectl get pods -n web",
-		Mode: ModeRead, Secrets: []string{}, Why: "fix login",
+		Mode: ModeRead, Unhide: []string{}, Why: "fix login",
 		Nonce: strings.Repeat("b1", 16), User: ref()}
 }
 
@@ -44,7 +44,7 @@ func TestRoundTrips(t *testing.T) {
 		&Status{ID: "prod:42", Request: h("5"), To: kid("req"), Status: StatusDone, Exit: &exit,
 			Flags: []string{"redacted"}, Stdout: &BlobRef{Blob: h("d"), Bytes: 12}, Org: ref()},
 		&Record{Env: "prod", Seq: 1042, ID: "prod:42", Request: h("5"), Review: &approve, Why: "check the pods",
-			Command: "ls", Mode: ModeRead, Secrets: []string{}, Requester: kid("req"), User: h("a"),
+			Command: "ls", Mode: ModeRead, Unhide: []string{}, Requester: kid("req"), User: h("a"),
 			DecidedBy: []KeyID{kid("dev")}, Status: StatusDone, Exit: &exit,
 			Advice:      &RecordAdvice{Name: "m", Recommendation: "accept", Strength: "strong", ModeCorrect: true, ModeStrength: "strong", Origin: OriginCommand},
 			OutputBytes: 12, Org: ref()},
@@ -95,8 +95,8 @@ func TestRequestRefusals(t *testing.T) {
 		"empty env":        func(r *Request) { r.Env = "" },
 		"bad pin":          func(r *Request) { r.User.Pin = "sha256:zz" },
 		"version zero":     func(r *Request) { r.User.Version = 0 },
-		"empty secret":     func(r *Request) { r.Secrets = []string{""} },
-		"too many secrets": func(r *Request) { r.Secrets = make([]string, MaxSecrets+1) },
+		"empty secret":     func(r *Request) { r.Unhide = []string{""} },
+		"too many secrets": func(r *Request) { r.Unhide = make([]string, MaxUnhide+1) },
 	}
 	for name, mutate := range cases {
 		r := goodRequest()
@@ -358,7 +358,7 @@ func TestStatusQueuedAndOutput(t *testing.T) {
 	}
 	// A record never has the interim status.
 	r := &Record{Env: "prod", Seq: 1, ID: "prod:1", Request: h("5"), Command: "ls", Mode: ModeRead,
-		Secrets: []string{}, Requester: kid("req"), User: h("a"), DecidedBy: []KeyID{},
+		Unhide: []string{}, Requester: kid("req"), User: h("a"), DecidedBy: []KeyID{},
 		NoAdvice: NoAdviceNoReview, Status: StatusQueued, Org: ref()}
 	if err := r.Validate(); err == nil {
 		t.Error("record accepted the status queued")
@@ -410,7 +410,7 @@ func TestExposeRules(t *testing.T) {
 func TestRecordAdviceRules(t *testing.T) {
 	good := func() *Record {
 		return &Record{Env: "prod", Seq: 1, ID: "prod:1", Request: h("5"), Command: "ls", Mode: ModeRead,
-			Secrets: []string{}, Expose: []string{}, Requester: kid("req"), User: h("a"), DecidedBy: []KeyID{},
+			Unhide: []string{}, Expose: []string{}, Requester: kid("req"), User: h("a"), DecidedBy: []KeyID{},
 			NoAdvice: NoAdviceFailed, Status: StatusRejected, Org: ref()}
 	}
 	if err := good().Validate(); err != nil {

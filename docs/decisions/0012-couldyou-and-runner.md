@@ -369,7 +369,7 @@ path: the runner accepts only a signed decision, even on one machine.
   > that you cannot undo. The default is `--read`. If `couldyou` prints
   > `pending ID`, run `couldyou --resume ID`. Do not send the request again.
   > A command that uses credentials fails until you name the files with
-  > `--secret`. `couldyou --help` has the details.
+  > `--unhide`. `couldyou --help` has the details.
 
 ### Tests
 - Unit tests for each package, with the vectors of the earlier ADRs.

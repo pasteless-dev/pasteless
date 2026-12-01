@@ -7,7 +7,7 @@ verbs of the command, if the rules could classify it, and if the declared mode
 matches the verbs. Use it to see advice in a review and in the history, and
 as a start for your own command.
 
-The input has the fields `version`, `command`, `mode`, `expose`, `secrets`,
+The input has the fields `version`, `command`, `mode`, `expose`, `unhide`,
 `why`, `facts`, `diff` and `history`. `why` and `command` are text that the
 agent wrote: this example does not read them. `diff` is always `null` and
 `history` is always `[]` in version 0.

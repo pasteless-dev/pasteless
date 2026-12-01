@@ -19,7 +19,7 @@ import (
 type RunConfig struct {
 	Dir     string                                 // the working directory ("": the current directory)
 	Env     []string                               // the process environment (nil: the one of the runner)
-	Hide    []string                               // the secret files of the list: a request can show them with --secret
+	Hide    []string                               // the secret files of the list: a request can show them with --unhide
 	Always  []string                               // the state of Pasteless: no request can show it
 	Home    string                                 // the home directory: `~` in the names of the secrets
 	Timeout time.Duration                          // 0: no limit
@@ -32,7 +32,7 @@ func (c *Core) secretPlan(req *protocol.Request) secrets.Plan {
 	if dir == "" {
 		dir, _ = os.Getwd()
 	}
-	return secrets.Make(c.Run.Always, c.Run.Hide, dir, c.Run.Home, os.Getenv("SSH_AUTH_SOCK"), req.Secrets)
+	return secrets.Make(c.Run.Always, c.Run.Hide, dir, c.Run.Home, os.Getenv("SSH_AUTH_SOCK"), req.Unhide)
 }
 
 // WithheldReason is the reason of a withheld status: the check of the output found a value of a

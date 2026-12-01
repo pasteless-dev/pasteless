@@ -38,7 +38,7 @@ type Spec struct {
 // file NoticeName of a hidden directory (ADR 0012). It tells the agent what
 // happened and what to do.
 const NoticeText = "This file is hidden by Pasteless.\n" +
-	"The user can show it to one command: run couldyou again, and name the file with --secret FILE.\n"
+	"The user can show it to one command: run couldyou again, and name the file with --unhide FILE.\n"
 
 // NoticeName is the name of the notice file in a hidden directory.
 const NoticeName = "PASTELESS-HIDDEN.txt"

@@ -159,9 +159,9 @@ func (c *Core) writeRecord(e *Entry, st protocol.Status, info settle) error {
 	if decided == nil {
 		decided = []protocol.KeyID{}
 	}
-	secrets, expose := req.Secrets, req.Expose
-	if secrets == nil {
-		secrets = []string{}
+	unhide, expose := req.Unhide, req.Expose
+	if unhide == nil {
+		unhide = []string{}
 	}
 	if expose == nil {
 		expose = []string{}
@@ -172,7 +172,7 @@ func (c *Core) writeRecord(e *Entry, st protocol.Status, info settle) error {
 	}
 	_, err = c.State.AppendRecord(func(seq int64) (protocol.Envelope, error) {
 		rec := &protocol.Record{Env: c.Env, Seq: seq, ID: e.ID, Request: e.Hash, Review: info.review,
-			Command: req.Command, Mode: req.Mode, Why: req.Why, Secrets: secrets, Expose: expose,
+			Command: req.Command, Mode: req.Mode, Why: req.Why, Unhide: unhide, Expose: expose,
 			Requester: e.Envelope.Signatures[0].KeyID, User: req.User.Pin, DecidedBy: decided,
 			Advice: advice, NoAdvice: noAdvice, Status: st.Status, Exit: st.Exit, OutputBytes: info.outBytes, Org: c.orgRef()}
 		return protocol.SignMessage(rec, c.Key.Signer())

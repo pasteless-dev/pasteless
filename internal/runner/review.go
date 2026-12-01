@@ -300,7 +300,7 @@ func (c *Core) prepare(it *Item) *prepared {
 	an := verbs.Analyze(req.Command, ask)
 	p := &prepared{an: an, facts: c.facts(req, an), afterRecord: c.State.LastSeq()}
 	p.input = &AdviceInput{Version: AdviceInputVersion, Command: req.Command, Mode: string(req.Mode),
-		Expose: orEmpty(req.Expose), Secrets: orEmpty(req.Secrets), Why: req.Why,
+		Expose: orEmpty(req.Expose), Unhide: orEmpty(req.Unhide), Why: req.Why,
 		Facts: p.facts, History: []json.RawMessage{}}
 	return p
 }

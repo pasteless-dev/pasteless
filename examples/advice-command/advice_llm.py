@@ -75,7 +75,7 @@ def user_message(request):
         "declared_mode": request.get("mode"),
         "command": request.get("command"),
         "why": request.get("why"),
-        "secrets": request.get("secrets", []),
+        "unhide": request.get("unhide", []),
         "expose": request.get("expose", []),
         "facts": request.get("facts", []),
     }

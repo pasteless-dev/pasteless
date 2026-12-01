@@ -14,7 +14,7 @@ schema, so the choices are recorded here.
   `PAE(type, payload)` (ADR 0003, design 4.2).
 - **Every field is required.** A field with no value is `null` (`diff`,
   `advisor`, `history`, `exit`, `output`, `review` in a record) or empty
-  (`secrets`, `reasons`, `flags`, `label`, `reason`). Only `decision` omits
+  (`unhide`, `reasons`, `flags`, `label`, `reason`). Only `decision` omits
   the unused one of `approve` and `decline`, and exactly one must be present.
 - **Times** are RFC 3339 in UTC, written with `Z`. A time with an offset is
   refused, so that an instant has one spelling.

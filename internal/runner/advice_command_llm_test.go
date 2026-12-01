@@ -71,7 +71,7 @@ func TestExampleAdviceCommandWithAModel(t *testing.T) {
 	}
 	input := func(mode, command, why string, f []protocol.Fact) *AdviceInput {
 		return &AdviceInput{Version: AdviceInputVersion, Command: command, Mode: mode, Why: why,
-			Expose: []string{}, Secrets: []string{}, Facts: f, History: []json.RawMessage{}}
+			Expose: []string{}, Unhide: []string{}, Facts: f, History: []json.RawMessage{}}
 	}
 	const strongAccept = `{"recommendation":"accept","strength":"strong","mode_correct":true,"mode_strength":"strong","explanation":"It reads."}`
 

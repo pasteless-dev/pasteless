@@ -25,7 +25,7 @@ func script(t *testing.T, body string) string {
 const goodAdvice = `{"name":"fake","recommendation":"accept","strength":"strong","mode_correct":true,"mode_strength":"strong","explanation":"reads only"}`
 
 func testInput() *AdviceInput {
-	return &AdviceInput{Version: AdviceInputVersion, Command: "ls", Mode: "read", Expose: []string{}, Secrets: []string{},
+	return &AdviceInput{Version: AdviceInputVersion, Command: "ls", Mode: "read", Expose: []string{}, Unhide: []string{},
 		History: nil}
 }
 

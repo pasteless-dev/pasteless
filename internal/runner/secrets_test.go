@@ -41,7 +41,7 @@ func newSecretsWorld(t *testing.T) *secretsWorld {
 // run sends a request, approves it, runs it, and gives the final status.
 func (s *secretsWorld) run(t *testing.T, command string, secrets ...string) (*protocol.Status, sandbox.Spec, protocol.Hash) {
 	t.Helper()
-	in, err := s.c.HandleRequest(s.w.request(func(r *protocol.Request) { r.Command, r.Secrets = command, secrets }))
+	in, err := s.c.HandleRequest(s.w.request(func(r *protocol.Request) { r.Command, r.Unhide = command, secrets }))
 	if err != nil || len(in.Reviews) != 1 {
 		why := ""
 		if err == nil && len(in.Answers) > 1 && in.Answers[1].Sealed != nil {
@@ -91,7 +91,7 @@ func TestTheReviewSaysWhichSecretsTheCommandSees(t *testing.T) {
 	s := newSecretsWorld(t)
 	fact := func(secrets ...string) string {
 		in, err := s.c.HandleRequest(s.w.request(func(r *protocol.Request) {
-			r.Secrets = secrets
+			r.Unhide = secrets
 		}))
 		if err != nil || len(in.Reviews) != 1 {
 			t.Fatalf("%v %+v", err, in)
@@ -166,7 +166,7 @@ func TestTheOutputWithASecretValueIsWithheld(t *testing.T) {
 	// The history has the withheld request, with the size of what it held.
 	recs, _ := s.c.State.RecordsAfter(0)
 	last := recs[len(recs)-1]
-	if last.Status != protocol.StatusWithheld || last.OutputBytes == 0 || len(last.Secrets) != 1 {
+	if last.Status != protocol.StatusWithheld || last.OutputBytes == 0 || len(last.Unhide) != 1 {
 		t.Errorf("record: %+v", last)
 	}
 }

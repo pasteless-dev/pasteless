@@ -606,7 +606,7 @@ package, with test vectors.
  "env": "prod",
  "command": "kubectl get pods -n web",
  "mode": "read",
- "secrets": [],
+ "unhide": [],
  "expose": [],
  "why": "the login page returns 500, so I check the pods",
  "nonce": "b1946ac92492d2347c6235b4d2611184",
@@ -617,7 +617,7 @@ package, with test vectors.
   characters. No control characters.
 - `mode`: `read`, `write` or `irreversible` (section 6.3). `couldyou` uses
   `read` when the agent gives no mode.
-- `secrets`: the secret files that the command needs (section 6.4).
+- `unhide`: the hidden files that the command needs (section 6.4).
 - `expose`: the parts of the host that the command needs, beyond the
   default sandbox: `processes`, or `device:/dev/NAME` (section 6.3 and
   ADR 0013).
@@ -731,7 +731,7 @@ or
  "id": "prod:42", "request": "sha256:…", "review": "sha256:…",
  "command": "kubectl get pods -n web", "mode": "read",
  "why": "the login page returns 500, so I check the pods",
- "secrets": [], "expose": [], "requester": "ed25519:7c21…", "user": "sha256:<pin>",
+ "unhide": [], "expose": [], "requester": "ed25519:7c21…", "user": "sha256:<pin>",
  "decided_by": ["ed25519:aa01…"],
  "advice": {"name": "qwen3-8b, prompt v4", "recommendation": "accept", "strength": "strong",
             "mode_correct": true, "mode_strength": "strong", "origin": "command"},
@@ -824,7 +824,7 @@ first word that is not an option starts the command. `--` ends the
 options. Thus `couldyou join a b` runs the unix command `join a b`.
 
 ```
-couldyou [--on ENV] [--read | --write | --irreversible] [--secret FILE]...
+couldyou [--on ENV] [--read | --write | --irreversible] [--unhide FILE]...
          [--expose WHAT]... [-t SECONDS] [--why TEXT] [--] COMMAND...
 couldyou --resume ID [-t SECONDS]
 couldyou --join STRING
@@ -841,7 +841,7 @@ couldyou --help
   relay if that environment is connected to it, else to pasteless.dev
   (`PASTELESS_URL`).
 - Without a mode option, the mode is `read`.
-- `--secret` names a secret file or an agent socket that the command
+- `--unhide` names a hidden file or an agent socket that the command
   needs (section 6.4). Without it, all of them are hidden, in every
   mode.
 - `--expose` names a part of the host that the command needs:
@@ -1471,15 +1471,15 @@ instead of its content (see below).
 
 In every mode:
 
-1. The request names the secret files that it needs:
-   `couldyou --secret .env grep -c '^DB_PASSWORD=' .env`, or
-   `couldyou --write --secret ~/.kube kubectl apply -f app.yaml`.
+1. The request names the hidden files that it needs:
+   `couldyou --unhide .env grep -c '^DB_PASSWORD=' .env`, or
+   `couldyou --write --unhide ~/.kube kubectl apply -f app.yaml`.
 2. bwrap shows these files, and hides all other files of the list.
    It also hides the sockets of the SSH agent and of the GPG agent,
-   unless the request declares them (`--secret ssh-agent`).
+   unless the request declares them (`--unhide ssh-agent`).
    A hidden file does not look empty. It holds a notice: "This file is
    hidden by Pasteless. The user can show it to one command: run
-   couldyou again, and name the file with --secret FILE." A hidden
+   couldyou again, and name the file with --unhide FILE." A hidden
    directory has the names of its entries (the first 64), and each name
    holds the notice. The directory also has the file
    `PASTELESS-HIDDEN.txt`. The names show, and the content does not. Thus
@@ -1582,7 +1582,7 @@ configures. The agent never chooses these commands.
   starts it without a shell. Usually it calls a model service. ADR 0016
   has the exact rules.
 - The advice command gets one JSON object on stdin: the request, with its
-  secrets (names only) and its exposures as fields of their own, the
+  `unhide` names and its exposures as fields of their own, the
   facts, the diff and the history. It prints one JSON object on stdout,
   at most 16 KiB.
 - It answers: a recommendation (accept or reject), strong or weak; whether the declared
@@ -1980,7 +1980,7 @@ port on the host, and a trusted process would read MCP from the agent.
 The runner could watch what a command does, for example with strace:
 the files that it opens and writes, the processes and the network
 connections. Then it could compare this with the declared mode and the
-declared secrets.
+names that the request unhides.
 
 - The rule is not defined yet: which observations break which
   declaration.

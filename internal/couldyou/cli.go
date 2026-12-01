@@ -35,7 +35,7 @@ func DefaultConfig() (Config, error) {
 const Help = `couldyou runs a command on another machine, after a user approves it.
 
 Usage:
-  couldyou [--on ENV] [--read | --write | --irreversible] [--secret FILE]...
+  couldyou [--on ENV] [--read | --write | --irreversible] [--unhide FILE]...
            [--expose WHAT]... [-t SECONDS] [--why TEXT] [--] COMMAND...
   couldyou --resume ID [-t SECONDS]
   couldyou --join STRING [--name TEXT]
@@ -70,12 +70,12 @@ writes lines that start with "couldyou: ":
   withheld ID    The command ran. The output is not shown.
   ignored ID     The runner stopped. Nothing ran. You can send it again.
 
-Secrets. Files that hold credentials are hidden from every command: ~/.ssh,
+Hidden files. Files that hold credentials are hidden from every command: ~/.ssh,
 ~/.aws, ~/.kube, ~/.netrc, ~/.docker/config.json, shell histories, and the
 files .env, .env.*, .envrc, *.tfvars and terraform.tfstate* in the working
 directory. The owner of the machine can add more. A hidden file shows a short
 notice instead of its content. A command that needs a credential file fails
-until you name the file with --secret.
+until you name the file with --unhide.
 
 By default the command sees only its own processes (ps does not show the
 host), a read-only /sys, and a minimal /dev with no disks or graphics cards.
@@ -113,8 +113,8 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 	fs.SetOutput(io.Discard)
 	on := fs.String("on", "", "")
 	rd, wr, irr := fs.Bool("read", false, ""), fs.Bool("write", false, ""), fs.Bool("irreversible", false, "")
-	var secrets, expose stringList
-	fs.Var(&secrets, "secret", "")
+	var unhide, expose stringList
+	fs.Var(&unhide, "unhide", "")
 	fs.Var(&expose, "expose", "")
 	secs := fs.Int("t", 0, "")
 	why := fs.String("why", "", "")
@@ -148,8 +148,8 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 		return 0, fail("give one command, or one of --resume, --join and --environments (see couldyou --help)")
 	}
 	isRun := len(rest) > 0
-	if !isRun && (set["on"] || set["read"] || set["write"] || set["irreversible"] || set["secret"] || set["expose"] || set["why"]) {
-		return 0, fail("the options --on, --read, --write, --irreversible, --secret, --expose and --why are for a command")
+	if !isRun && (set["on"] || set["read"] || set["write"] || set["irreversible"] || set["unhide"] || set["expose"] || set["why"]) {
+		return 0, fail("the options --on, --read, --write, --irreversible, --unhide, --expose and --why are for a command")
 	}
 	if set["name"] && !set["join"] {
 		return 0, fail("--name is for --join")
@@ -179,7 +179,7 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 			wait = *secs
 		}
 		res, err := cl.Run(RunOptions{Env: *on, Command: strings.Join(rest, " "), Mode: mode,
-			Secrets: secrets, Expose: expose, Why: *why, Wait: time.Duration(wait) * time.Second})
+			Unhide: unhide, Expose: expose, Why: *why, Wait: time.Duration(wait) * time.Second})
 		if err != nil {
 			return 0, err
 		}

@@ -101,7 +101,7 @@ func (w *world) requestWith(signer, to *store.KeyPair, env string, mutate func(*
 	w.t.Helper()
 	w.nonce++
 	req := &protocol.Request{To: w.runner.KeyID(), Env: "dev", Command: "ls", Mode: protocol.ModeRead, Why: "a test",
-		Secrets: []string{}, Expose: []string{}, Nonce: strings.Repeat("0", 28) + hex4(w.nonce),
+		Unhide: []string{}, Expose: []string{}, Nonce: strings.Repeat("0", 28) + hex4(w.nonce),
 		User: protocol.KeyringRef{Pin: w.id.User.Pin(), Version: w.id.User.Version()}}
 	if mutate != nil {
 		mutate(req)
@@ -209,7 +209,7 @@ func TestCheckSignature(t *testing.T) {
 	// A request that the requester key did not sign: another key signs, but the
 	// envelope names the requester key.
 	req := &protocol.Request{To: w.runner.KeyID(), Env: "dev", Command: "ls", Mode: protocol.ModeRead, Why: "a test",
-		Secrets: []string{}, Expose: []string{}, Nonce: strings.Repeat("0", 32),
+		Unhide: []string{}, Expose: []string{}, Nonce: strings.Repeat("0", 32),
 		User: protocol.KeyringRef{Pin: w.id.User.Pin(), Version: w.id.User.Version()}}
 	b, _ := json.Marshal(req)
 	e, _ := protocol.SignWith(protocol.TypeRequest, b, w.req.Signer())
@@ -265,7 +265,7 @@ func TestCheckRejectReasons(t *testing.T) {
 		{"an empty command", func(r *protocol.Request) { r.Command = "" }, nil, "bad request"},
 		{"a mode that does not exist", func(r *protocol.Request) { r.Mode = "delete" }, nil, "bad request"},
 		{"an exposure that does not exist", func(r *protocol.Request) { r.Expose = []string{"network"} }, nil, "unknown exposure"},
-		{"secrets are allowed", func(r *protocol.Request) { r.Secrets = []string{".env"} }, nil, ""},
+		{"secrets are allowed", func(r *protocol.Request) { r.Unhide = []string{".env"} }, nil, ""},
 		{"a device that does not exist", func(r *protocol.Request) { r.Expose = []string{"device:/dev/nope"} }, nil, "device not found"},
 		{"a sure write declared read", func(r *protocol.Request) { r.Command = "kubectl delete pod x" }, nil,
 			"declared read, but kubectl delete writes"},

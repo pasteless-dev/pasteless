@@ -462,13 +462,13 @@ func TestEndToEndSecrets(t *testing.T) {
 		t.Fatalf("hidden: stdout %q, stderr %q, exit %d", out, errs, code)
 	}
 	// Named: the command sees the file, and a command that does not print a value works.
-	out, errs, code = e.couldyou("--secret", ".env", "grep", "-c", "'^DB_PASSWORD='", ".env")
+	out, errs, code = e.couldyou("--unhide", ".env", "grep", "-c", "'^DB_PASSWORD='", ".env")
 	if out != "1\n" || code != 0 {
 		t.Fatalf("named: stdout %q, stderr %q, exit %d", out, errs, code)
 	}
 	// Named, and the output has a value: the output is withheld.
 	for _, cmd := range []string{"cat .env", "sh -c 'cat .env | base64 -w0'", "sh -c 'echo $(sed -n 2p .env) >&2'"} {
-		out, errs, code = e.couldyou(append([]string{"--secret", ".env"}, strings.Fields(cmd)...)...)
+		out, errs, code = e.couldyou(append([]string{"--unhide", ".env"}, strings.Fields(cmd)...)...)
 		if code != couldyou.NoResult || !strings.Contains(errs, "withheld") || strings.Contains(out+errs, "hunter2") {
 			t.Errorf("%q: stdout %q, stderr %q, exit %d", cmd, out, errs, code)
 		}

@@ -29,7 +29,7 @@ func (c *Core) auditRequest(e *Entry, v *Verified) {
 	r := &v.Request
 	c.audit().Info("request", "env", c.Env, "id", e.ID, "request", string(e.Hash),
 		"requester", string(e.Envelope.Signatures[0].KeyID), "user", string(v.Member.User),
-		"mode", string(r.Mode), "command", r.Command, "secrets", list(r.Secrets), "expose", list(r.Expose))
+		"mode", string(r.Mode), "command", r.Command, "unhide", list(r.Unhide), "expose", list(r.Expose))
 }
 
 // auditReview logs a review that the runner signed.

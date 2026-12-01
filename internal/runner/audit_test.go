@@ -33,7 +33,7 @@ func TestAuditLogHasEachStep(t *testing.T) {
 	ex.result = sandbox.Result{Stdout: []byte("the-output-must-not-be-in-the-log\n")}
 
 	in, _ := c.HandleRequest(w.request(func(r *protocol.Request) {
-		r.Command, r.Why, r.Secrets = `echo "x" event=status`, "a reason that is not in the log", []string{".env"}
+		r.Command, r.Why, r.Unhide = `echo "x" event=status`, "a reason that is not in the log", []string{".env"}
 	}))
 	_, hash := w.openReview(in.Reviews[0], w.id.Device)
 	dec := w.approveBy(w.id.Device, w.id.User, hash)
@@ -52,7 +52,7 @@ func TestAuditLogHasEachStep(t *testing.T) {
 	for _, want := range []string{
 		// the request
 		`id=dev:1`, `request=` + string(in.Entry.Hash), `requester=` + string(w.req.KeyID()), `user=` + string(w.id.User.Pin()),
-		`mode=read`, `command="echo \"x\" event=status"`, `secrets=.env`,
+		`mode=read`, `command="echo \"x\" event=status"`, `unhide=.env`,
 		// the review
 		`review=` + string(hash), `facts="`, `enforcement/file system=read-only`, `auto_acceptable=`, `advice="accept strong"`,
 		`mode_correct=true`, `origin=command`,

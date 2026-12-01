@@ -8,9 +8,11 @@ one of them, for example `kubectl` needs `~/.kube`. The request must be able to 
 approver must see what it asks for, and the runner must not send the value back to the agent.
 
 ## Decision
-- **The request shows a hidden path by name.** `couldyou --secret FILE` names it. A name shows a
-  hidden path when it is that path or inside it. A name inside a hidden directory shows the whole
-  directory, because the sandbox cannot show one file of a directory that it hides.
+- **The request shows a hidden path by name.** `couldyou --unhide FILE` names it. The flag names
+  the action. `--secret` was too easy to read as "this file is secret", which is the opposite. A
+  name shows a hidden path when it is that path or inside it. A name inside a hidden directory
+  shows the whole directory, because the sandbox cannot show one file of a directory that it
+  hides.
 - **The state of Pasteless is never shown.** A name that matches it is refused. A name that matches
   no hidden path changes nothing. In both cases the review says so.
 - **The runner scans the project.** It looks in the working directory for the files of design 6.4
@@ -43,4 +45,5 @@ approver must see what it asks for, and the runner must not send the value back 
 - **Other encodings.** The check knows URL encoding and base64, and not hex.
 - **The limits** of the scan and of the check are a first choice.
 
-Docs updated: `docs/design.md` section 6.4; the todo.
+Docs updated: `docs/design.md` sections 4.7, 6.1 and 6.4 (the flag and the field `unhide`); ADR
+0005, 0012 and 0016 (the name of the field and of the flag); the todo.

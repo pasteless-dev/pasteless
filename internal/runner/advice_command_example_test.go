@@ -47,7 +47,7 @@ func TestExampleAdviceCommand(t *testing.T) {
 		{"irreversible", "irreversible", facts("irreversible: rm", "yes", "yes", "none"), "reject", "weak", true, "weak"},
 	}
 	for _, tc := range cases {
-		in := &AdviceInput{Version: AdviceInputVersion, Command: "x", Mode: tc.mode, Expose: []string{}, Secrets: []string{},
+		in := &AdviceInput{Version: AdviceInputVersion, Command: "x", Mode: tc.mode, Expose: []string{}, Unhide: []string{},
 			Facts: tc.facts, History: []json.RawMessage{}}
 		v, err := a.Run(context.Background(), in, nil, nil)
 		if err != nil {
@@ -60,7 +60,7 @@ func TestExampleAdviceCommand(t *testing.T) {
 		}
 	}
 	// An input version that the command does not know is refused.
-	bad := &AdviceInput{Version: 2, Command: "x", Mode: "read", Expose: []string{}, Secrets: []string{}, History: []json.RawMessage{}}
+	bad := &AdviceInput{Version: 2, Command: "x", Mode: "read", Expose: []string{}, Unhide: []string{}, History: []json.RawMessage{}}
 	if v, err := a.Run(context.Background(), bad, nil, nil); err == nil {
 		t.Errorf("version 2 accepted: %+v", v)
 	}

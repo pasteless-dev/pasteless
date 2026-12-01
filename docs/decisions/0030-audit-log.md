@@ -18,7 +18,7 @@ log that the tools of the host can read: a line for each step, as it happens, wi
 | Event | When | The fields |
 |---|---|---|
 | `start` | The runner is ready. | `env`, the key of the runner, the pin and the version of the organization keyring, the version of the policy, the advice command. |
-| `request` | The runner accepts a request for the first time. A request that it sent again is not logged again. | `env`, `id`, the hash of the request, the key of the requester, the pin of the user, `mode`, `command`, `secrets` and `expose` (the names that the request gives). |
+| `request` | The runner accepts a request for the first time. A request that it sent again is not logged again. | `env`, `id`, the hash of the request, the key of the requester, the pin of the user, `mode`, `command`, `unhide` and `expose` (the names that the request gives). |
 | `review` | The runner signs a review. | `env`, `id`, the hash of the review and of the request, the number of approvers, all the facts, `auto_acceptable`, `blockers`, the advice (`accept strong`, the judgment of the mode, the origin, the name) or `none`, and when the review expires. |
 | `decision` | A decision comes to the runner, valid or not. | `env`, what the runner did (`result`: `approved`, `declined`, `counted: …`, or `ignored: …` with the reason), and, when the decision is readable: `kind`, the hash that it names, the key of the device, the pin of the user and the versions of the keyrings that it names. |
 | `status` | A request has its final status. | `env`, `id`, the hash of the request, `status`, `exit`, `reason`, `flags`, `output_bytes`. |

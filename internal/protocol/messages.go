@@ -25,17 +25,17 @@ const (
 
 // Limits (design 4.7). Each reader enforces them.
 const (
-	MaxCommand  = 2000 // characters
-	MaxWhy      = 128  // characters: what the agent says about why it needs the command
-	MaxEnv      = 128  // bytes
-	MaxName     = 128  // bytes
-	MaxSecrets  = 32
-	MaxExpose   = 8   // exposures in one request (ADR 0013)
-	MaxDevice   = 256 // bytes in the path of a device
-	MaxSecret   = 256 // bytes
-	MaxFacts    = 256
-	MaxText     = 4096          // bytes, for one fact value or one explanation
-	MaxApprover = MaxRecipients // devices in the `to` of a review
+	MaxCommand    = 2000 // characters
+	MaxWhy        = 128  // characters: what the agent says about why it needs the command
+	MaxEnv        = 128  // bytes
+	MaxName       = 128  // bytes
+	MaxUnhide     = 32
+	MaxExpose     = 8   // exposures in one request (ADR 0013)
+	MaxDevice     = 256 // bytes in the path of a device
+	MaxUnhideName = 256 // bytes
+	MaxFacts      = 256
+	MaxText       = 4096          // bytes, for one fact value or one explanation
+	MaxApprover   = MaxRecipients // devices in the `to` of a review
 )
 
 // Mode is what a request declares that the command does (design 6.3).
@@ -138,7 +138,7 @@ type Request struct {
 	Env     string     `json:"env"`
 	Command string     `json:"command"`
 	Mode    Mode       `json:"mode"`
-	Secrets []string   `json:"secrets"`
+	Unhide  []string   `json:"unhide"`
 	Expose  []string   `json:"expose"`
 	Why     string     `json:"why"`
 	Nonce   string     `json:"nonce"` // 32 lowercase hex digits
@@ -163,14 +163,14 @@ func (r *Request) Validate() error {
 	if !r.Mode.valid() {
 		return fmt.Errorf("request: bad mode %q", string(r.Mode))
 	}
-	if len(r.Secrets) > MaxSecrets {
-		return errors.New("request: too many secrets")
+	if len(r.Unhide) > MaxUnhide {
+		return errors.New("request: too many unhide names")
 	}
-	for _, s := range r.Secrets {
+	for _, s := range r.Unhide {
 		if s == "" {
-			return errors.New("request: empty secret name")
+			return errors.New("request: empty unhide name")
 		}
-		if err := checkText("request: secret", s, MaxSecret, false); err != nil {
+		if err := checkText("request: unhide name", s, MaxUnhideName, false); err != nil {
 			return err
 		}
 	}
@@ -507,7 +507,7 @@ type Record struct {
 	Command     string        `json:"command"`
 	Mode        Mode          `json:"mode"`
 	Why         string        `json:"why"` // what the agent said about why it needed the command, or ""
-	Secrets     []string      `json:"secrets"`
+	Unhide      []string      `json:"unhide"`
 	Expose      []string      `json:"expose"`
 	Requester   KeyID         `json:"requester"`
 	User        Hash          `json:"user"`
@@ -547,8 +547,8 @@ func (r *Record) Validate() error {
 	if !r.Mode.valid() {
 		return fmt.Errorf("record: bad mode %q", string(r.Mode))
 	}
-	if len(r.Secrets) > MaxSecrets {
-		return errors.New("record: too many secrets")
+	if len(r.Unhide) > MaxUnhide {
+		return errors.New("record: too many unhide names")
 	}
 	if err := CheckExpose("record", r.Expose); err != nil {
 		return err

@@ -43,7 +43,7 @@ func testRef(c string) protocol.KeyringRef {
 func signedRequest(t testing.TB, signer *store.KeyPair, runner protocol.KeyID, env, command string, n int) protocol.Envelope {
 	t.Helper()
 	req := &protocol.Request{To: runner, Env: env, Command: command, Mode: protocol.ModeRead, Why: "a test",
-		Secrets: []string{}, Expose: []string{}, Nonce: strings.Repeat("0", 31) + string(rune('a'+n)),
+		Unhide: []string{}, Expose: []string{}, Nonce: strings.Repeat("0", 31) + string(rune('a'+n)),
 		User: testRef("a")}
 	e, err := protocol.SignMessage(req, signer.Signer())
 	if err != nil {

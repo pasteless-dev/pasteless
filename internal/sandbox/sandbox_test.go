@@ -157,7 +157,7 @@ func TestHiddenPaths(t *testing.T) {
 		}
 		// The agent learns what happened: the notice shows in place of the file,
 		// and in the hidden directory at the name of each entry.
-		if strings.Count(out, "hidden by Pasteless") != 3 || !strings.Contains(out, "--secret") {
+		if strings.Count(out, "hidden by Pasteless") != 3 || !strings.Contains(out, "--unhide") {
 			t.Errorf("writable=%v: the notice is wrong: %q", writable, out)
 		}
 	}
