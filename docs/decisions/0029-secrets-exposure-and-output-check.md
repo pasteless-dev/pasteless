@@ -1,5 +1,5 @@
 # 0029. Secret files: what the request shows, and the check of the output
-Status: proposed
+Status: accepted
 Date: 2026-12-01
 
 ## Context
