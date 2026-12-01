@@ -29,6 +29,10 @@ log that the tools of the host can read: a line for each step, as it happens, wi
 - The destination is `--audit-log`: `syslog`, `stderr`, `file:PATH`, or `off`. With no value,
   the runner uses syslog, and when the machine has none, it uses the standard error and says so.
   An explicit `syslog` that does not work is an error. A file has the mode 0600.
+- A value that can be long has a limit: `facts` 3000 bytes, `blockers` 1000, `reason` 500 and
+  `advice_name` 128. A cut value ends with `…[cut N bytes]`. The command has no limit: it is what
+  the log is for, and the protocol limits it to 2000 characters. The reason for the limits is in
+  "The length of a line".
 - Syslog gets the facility `authpriv` and the level `info`, with the tag `pasteless`. A line for
   syslog has no time and no level of its own. A line for the standard error or a file has the time.
 
@@ -41,12 +45,24 @@ log that the tools of the host can read: a line for each step, as it happens, wi
   write to syslog can add a line. The records of the history are the signed evidence (design 6.9).
 - The log has the command, so it can have a secret that the agent put in the command. This is
   also true of the history. The runner does not remove it.
-- The line of a review has all the facts, so it is long.
+- The line of a review has all the facts. In a test world, a request line has 337 bytes and a
+  review line has 847 bytes. The limits above keep a line near 8 KiB in the worst case, and a
+  command with many multi-byte characters can make it longer.
+
+## The length of a line
+- **journald** `[tested 2026-12-01, systemd 257, through log/syslog of Go]`: a line of up to
+  210,000 bytes arrives whole. The limit is the size of a datagram on the socket, 212,992 bytes
+  (`net.core.wmem_max`). Above it, the write fails with `message too long`. `LineMax` of
+  journald is for the standard output of a service, not for datagrams of syslog.
+- **The logger of Go** drops the error of a write. A line that the socket refuses is lost, and
+  nothing says so. This is why the values have limits.
+- **rsyslog** `[source: the global() page of the rsyslog documentation, checked 2026-12-01; not
+  tested here: rsyslog is not installed]`: `maxMessageSize` is 8 KiB by default, and a longer
+  message is cut. The page also says that a message over UDP is about 4 KiB in practice.
+- A syslog daemon on another machine, or a collector, can have another limit. The full review
+  is in the history record and in the signed message.
 
 ## Open questions
-- **The length of a line.** A syslog daemon can cut a long line. The line of a review has all
-  the facts, and the full review is in the history and in the signed message.
-  `[unverified: the limit of a line in rsyslog and in journald, checked 2026-12-01]`
 - **Other steps.** The start of the command, the keyring and policy changes, and the moment of
   a relay connection are not logged.
 - **A log that is not private.** The command can hold a credential. A later version can

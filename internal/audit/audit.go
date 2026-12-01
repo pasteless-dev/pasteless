@@ -10,6 +10,7 @@ import (
 	"log/syslog"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
 
 // Tag is the program name in the syslog line.
@@ -72,6 +73,28 @@ func Handler(w io.Writer, withTime bool) slog.Handler {
 		case slog.MessageKey:
 			a.Key = "event"
 		}
+		if max, ok := maxValue[a.Key]; ok && a.Value.Kind() == slog.KindString {
+			a.Value = slog.StringValue(Cut(a.Value.String(), max))
+		}
 		return a
 	}})
+}
+
+// maxValue are the limits of the values that can be long, in bytes. A syslog daemon can cut a
+// line (rsyslog: 8 KiB by default), and the socket of journald refuses a message that is more
+// than 212,992 bytes. The Go library gives that error to the logger, and the logger drops it: the
+// line would be lost with no trace (ADR 0030). The command has no limit: it is what the log is for,
+// and the protocol limits it to 2000 characters.
+var maxValue = map[string]int{"facts": 3000, "blockers": 1000, "reason": 500, "advice_name": 128}
+
+// Cut shortens a text to at most max bytes, at the end of a character. It says how much it cut.
+func Cut(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	n := max
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return fmt.Sprintf("%s…[cut %d bytes]", s[:n], len(s)-n)
 }

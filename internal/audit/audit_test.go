@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestOneLineForEachEventWithTheNameAsTheEvent(t *testing.T) {
@@ -82,4 +83,33 @@ func TestDestinations(t *testing.T) {
 	}
 	closeFn()
 	_ = warned // there is a syslog here, or there is a warning: both are right
+}
+
+// A line that is too long can be lost: a syslog daemon cuts it, or the socket refuses it, and the
+// logger drops the error. So the values that can be long have a limit.
+func TestLongValuesAreCut(t *testing.T) {
+	var b bytes.Buffer
+	log := slog.New(Handler(&b, false))
+	log.Info("review", "id", "dev:1", "facts", strings.Repeat("g/n=v; ", 2000), "blockers", strings.Repeat("b", 5000),
+		"command", strings.Repeat("c", 2000), "advice_name", strings.Repeat("n", 300))
+	out := b.String()
+	if len(out) > 8192 {
+		t.Errorf("the line has %d bytes: more than the 8 KiB of rsyslog", len(out))
+	}
+	for _, want := range []string{"…[cut 11000 bytes]", "…[cut 4000 bytes]", "…[cut 172 bytes]"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in %q", want, out[:min(len(out), 300)])
+		}
+	}
+	// The command is whole: it is the reason for the log.
+	if !strings.Contains(out, strings.Repeat("c", 2000)) {
+		t.Error("the command was cut")
+	}
+	// A cut keeps a character whole.
+	if got := Cut(strings.Repeat("é", 10), 5); !strings.HasPrefix(got, "éé…") || !utf8.ValidString(got) {
+		t.Errorf("%q", got)
+	}
+	if Cut("short", 10) != "short" || Cut("exact", 5) != "exact" {
+		t.Error("a short text changed")
+	}
 }
