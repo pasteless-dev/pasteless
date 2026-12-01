@@ -1,5 +1,5 @@
 # 0028. The Go version, and how the programs are built
-Status: proposed
+Status: accepted
 Date: 2026-12-01
 
 ## Context
