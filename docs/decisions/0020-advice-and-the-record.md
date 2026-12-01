@@ -93,3 +93,5 @@ Note (2026-12-01): The reason `no_command` does not exist. Every runner has an
 advice command (ADR 0019), so the case cannot happen. The reason `no_advisor` is
 the case where the advice command asks the advisors and none can answer (ADR
 0017).
+
+Note (2026-12-01): ADR 0026 adds the field `why` to the record: what the agent said about why it needed the command.

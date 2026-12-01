@@ -48,6 +48,17 @@ func (u *UI) inviteEnv(name string) (string, error) {
 // makeInvite makes an invite and prints it (design 5.8, ADR 0011, ADR 0015).
 // The invite lives in the memory of this process only.
 func (u *UI) makeInvite(o InviteOptions) error {
+	text, _, err := u.newInvite(o)
+	if err != nil {
+		return err
+	}
+	u.printf("%s", text)
+	return nil
+}
+
+// newInvite makes an invite. It returns the text for the user, and the string
+// of the invite alone.
+func (u *UI) newInvite(o InviteOptions) (text, str string, err error) {
 	u.reload() // another program, such as `pasteless invite`, can have signed a version
 	req := invite.Request{Lifetime: o.Life}
 	var what, run string
@@ -55,7 +66,7 @@ func (u *UI) makeInvite(o InviteOptions) error {
 	case "", "requester":
 		env, err := u.inviteEnv(o.Env)
 		if err != nil {
-			return err
+			return "", "", err
 		}
 		req.Kind, req.Pin, req.Env = invite.KindRequester, u.id.User.Pin(), env
 		what = fmt.Sprintf("a requester that sends its commands to %q", env)
@@ -66,10 +77,10 @@ func (u *UI) makeInvite(o InviteOptions) error {
 		run = "On the new machine, run:\n\n    pasteless join %s\n\n"
 	case "runner":
 		if o.Env == "" {
-			return errors.New("name the environment of the runner: invite runner NAME")
+			return "", "", errors.New("name the environment of the runner: invite runner NAME")
 		}
 		if _, taken := u.id.Org.Latest().RunnerFor(o.Env); taken && !o.Replace {
-			return fmt.Errorf("a runner has the name %q already: use replace to replace it", o.Env)
+			return "", "", fmt.Errorf("a runner has the name %q already: use replace to replace it", o.Env)
 		}
 		req.Kind, req.Pin, req.Env, req.Replace = invite.KindRunner, u.id.Org.Pin(), o.Env, o.Replace
 		what = fmt.Sprintf("a runner for the environment %q", o.Env)
@@ -78,15 +89,15 @@ func (u *UI) makeInvite(o InviteOptions) error {
 		}
 		run = "On the server, run:\n\n    pasteless join %s\n\nThen start the runner with: pasteless serve " + shellWord(o.Env) + "\n\n"
 	default:
-		return fmt.Errorf("unknown kind of invite %q", o.Kind)
+		return "", "", fmt.Errorf("unknown kind of invite %q", o.Kind)
 	}
 	iv, err := u.inv.New(req)
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	u.printf("\nInvite for %s. It is valid until %s, and works once.\n", what, iv.Expires.Local().Format("15:04:05"))
-	u.printf(run, iv)
-	return nil
+	text = fmt.Sprintf("\nInvite for %s. It is valid until %s, and works once.\n", what, iv.Expires.Local().Format("15:04:05")) +
+		fmt.Sprintf(run, iv)
+	return text, fmt.Sprint(iv), nil
 }
 
 // shellWord quotes a name for a command line, if it needs it.

@@ -25,6 +25,7 @@ func privateDir(t testing.TB) string {
 // reviewWorld has a user with one device and one runner.
 type reviewWorld struct {
 	t      *testing.T
+	st     *store.Store
 	id     *store.Identity
 	runner *store.KeyPair
 }
@@ -46,7 +47,7 @@ func newReviewWorld(t *testing.T) *reviewWorld {
 	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
 		t.Fatal(err)
 	}
-	return &reviewWorld{t: t, id: id, runner: r}
+	return &reviewWorld{t: t, st: st, id: id, runner: r}
 }
 
 // review makes a sealed review. mutate changes the message before it is signed.
@@ -55,7 +56,7 @@ func (w *reviewWorld) review(signer *store.KeyPair, env string, to []protocol.Ke
 	rv := protocol.Review{ID: env + ":1", Request: protocol.Hash("sha256:" + strings.Repeat("a", 64)), To: to,
 		Requester: protocol.ReviewRequester{Key: w.id.Device.KeyID(), Name: "sandbox", User: w.id.User.Pin(),
 			UserName: "alice", Roles: []string{"admin"}},
-		Env: env, Command: "kubectl get pods", Mode: protocol.ModeRead, Expose: []string{},
+		Env: env, Command: "kubectl get pods", Mode: protocol.ModeRead, Expose: []string{}, Why: "check the pods",
 		Facts: []protocol.Fact{{Group: "location", Name: "host", Value: "laptop"},
 			{Group: "location", Name: "user", Value: "chmd"}, {Group: "location", Name: "directory", Value: "/srv/app"},
 			{Group: "enforcement", Name: "file system", Value: "read-only"}},
@@ -148,7 +149,7 @@ func TestFormat(t *testing.T) {
 	text := Format(r, now)
 	for _, want := range []string{
 		"ON DEV — IRREVERSIBLE", "runs on host laptop, as user chmd, in /srv/app", "cannot be undone",
-		"request dev:1", "the device /dev/sda", "host processes", "From: sandbox, a requester of alice (roles: admin)",
+		"request dev:1", "the device /dev/sda", "host processes", "Requested by: sandbox (owner: alice, roles: admin)", `Agent says: "check the pods"`,
 		"enforcement: file system: read-only", "Advice: none",
 		"Auto-accept: blocked (the mode is irreversible; exposes a device; no advice)", "Valid until",
 	} {

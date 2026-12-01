@@ -29,3 +29,5 @@ The rows with status `proposed` are the open questions.
 | [0022](0022-no-diff-in-version-0.md) | No diff in version 0 | accepted |
 | [0023](0023-no-history-for-the-advice-command-in-version-0.md) | No history for the advice command in version 0 | accepted |
 | [0024](0024-advice-command-and-advisor.md) | Names: the advice command and the advisor | accepted |
+| [0025](0025-the-tui.md) | The approval TUI | accepted |
+| [0026](0026-the-agent-says-why.md) | The agent says why: `--why` | accepted |

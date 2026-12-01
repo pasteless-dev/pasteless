@@ -265,7 +265,7 @@ func (c *Core) prepare(it *Item) *prepared {
 	an := verbs.Analyze(req.Command, ask)
 	p := &prepared{an: an, facts: c.facts(req, an), afterRecord: c.State.LastSeq()}
 	p.input = &AdviceInput{Version: AdviceInputVersion, Command: req.Command, Mode: string(req.Mode),
-		Expose: orEmpty(req.Expose), Secrets: orEmpty(req.Secrets), Label: req.Label,
+		Expose: orEmpty(req.Expose), Secrets: orEmpty(req.Secrets), Why: req.Why,
 		Facts: p.facts, History: []json.RawMessage{}}
 	return p
 }
@@ -304,7 +304,7 @@ func (c *Core) makeReview(it *Item, p *prepared, advice *protocol.Advice, noAdvi
 		Requester: protocol.ReviewRequester{Key: it.V.Requester.Key, Name: it.V.Requester.Name,
 			User: it.V.Member.User, UserName: it.V.Member.Name, Roles: slices.Clone(it.V.Member.Roles)},
 		Env: c.Env, Command: req.Command, Mode: req.Mode,
-		Expose: slices.Clone(req.Expose), Facts: p.facts,
+		Expose: slices.Clone(req.Expose), Why: req.Why, Facts: p.facts,
 		AutoAcceptable: len(blockers) == 0, Blockers: blockers,
 		Policy: c.Keys.PolicyVersion(), Org: c.orgRef(),
 		AfterRecord: p.afterRecord, Expires: expires, Advice: advice,

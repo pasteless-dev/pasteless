@@ -322,7 +322,7 @@ In order of importance:
 2. **The integrity of decisions.** A command runs only with valid
    signed decisions, from devices of members whose roles allow it.
 3. **The confidentiality of inputs and outputs.** The command, the
-   mode, the names of the secret files, the label, the diff, the
+   mode, the names of the secret files, the reason (`why`), the diff, the
    facts, the advice and the output are encrypted end to end.
    pasteless.dev and the relay see only metadata (section 4.10).
 4. **The credentials and the hosts behind each runner.**
@@ -608,7 +608,7 @@ package, with test vectors.
  "mode": "read",
  "secrets": [],
  "expose": [],
- "label": "fix login",
+ "why": "the login page returns 500, so I check the pods",
  "nonce": "b1946ac92492d2347c6235b4d2611184",
  "user": {"pin": "sha256:…", "version": 9}}
 ```
@@ -621,9 +621,11 @@ package, with test vectors.
 - `expose`: the parts of the host that the command needs, beyond the
   default sandbox: `processes`, or `device:/dev/NAME` (section 6.3 and
   ADR 0013).
-- `label`: text from the agent about this request, at most 64
-  characters. The review shows it as text from the agent. It is not the
-  name of the requester (section 5.4).
+- `why`: why the agent needs the command, in its own words. It is
+  optional: an empty text means that the agent gave none. At most 128
+  characters. No control characters. The review shows it as text from
+  the agent: Pasteless does not check it (ADR 0026). It is not the name
+  of the requester (section 5.4).
 - `nonce`: random. Two requests with the same command have different
   hashes.
 - `user`: the user keyring of the requester, and the latest version of
@@ -645,6 +647,7 @@ package, with test vectors.
  "command": "kubectl get pods -n web",
  "mode": "read",
  "expose": [],
+ "why": "the login page returns 500, so I check the pods",
  "facts": [ … ],
  "auto_acceptable": true,
  "blockers": [],
@@ -660,6 +663,8 @@ package, with test vectors.
 
 - `requester`: the requester key and its name, and the user that it
   belongs to, with the roles of that user in this organization.
+- `why` is the `why` of the request, or an empty text. The runner copies
+  it. The approval UI shows it as text from the agent.
 - `diff` is `null` when the working directory of the runner is not a
   git repository.
 - `advice` is the advice as the advisor gave it. The runner never
@@ -725,6 +730,7 @@ or
 {"env": "prod", "seq": 1042,
  "id": "prod:42", "request": "sha256:…", "review": "sha256:…",
  "command": "kubectl get pods -n web", "mode": "read",
+ "why": "the login page returns 500, so I check the pods",
  "secrets": [], "expose": [], "requester": "ed25519:7c21…", "user": "sha256:<pin>",
  "decided_by": ["ed25519:aa01…"],
  "advice": {"name": "qwen3-8b, prompt v4", "recommendation": "accept", "strength": "strong",
@@ -736,6 +742,9 @@ or
 
 - `seq` goes up by one for each record of a runner. A gap shows a
   record that somebody held.
+- `why` is what the agent said about why it needed the command, or an
+  empty text. The record keeps it so that, after an incident, a reader
+  can see what led to the command (ADR 0026).
 - `advice` is the advice of the review that the decision used, without
   the explanation. The review that `review` names has the explanation.
   It is `null` when that review had no advice. With a renewed review,
@@ -816,7 +825,7 @@ options. Thus `couldyou join a b` runs the unix command `join a b`.
 
 ```
 couldyou [--on ENV] [--read | --write | --irreversible] [--secret FILE]...
-         [--expose WHAT]... [-t SECONDS] [--label TEXT] [--] COMMAND...
+         [--expose WHAT]... [-t SECONDS] [--why TEXT] [--] COMMAND...
 couldyou --resume ID [-t SECONDS]
 couldyou --join STRING
 couldyou --environments
@@ -1279,12 +1288,23 @@ The approval UI shows the review in this order:
    runner.
 2. The command.
 3. The secrets that the command can read.
-4. The user of the requester, and the name of the requester.
+4. The requester, as `Requested by: NAME (owner: USER, roles: ROLES)`,
+   and below it what the agent says about why it needs the command:
+   `Agent says: "…"`. The words "Agent says" and the quotes mark the text
+   as text from the agent. Pasteless does not check it. When the agent
+   gave no reason, the line says `Agent gave no reason.`
 5. The facts.
 6. The diff, if there is one.
 7. The advice and the explanation of the advisor, marked as an
    opinion.
-8. The label of the request, marked as text from the agent.
+
+In a terminal, the approval UI is a full-screen TUI (ADR 0025). It shows
+one review. `tab` goes to the review of the next runner. `enter` does what
+the advice says: it approves on `accept` and declines on `reject`. With no
+advice, and for a request that the agent declares `irreversible`, `enter`
+does nothing: the user must press `a` or `d`. `w` shows who is in the
+keyrings, and `i` makes an invite. Outside a terminal, and with
+`--plain`, the approval UI is plain text.
 
 ### 6.2 Order: one queue for each user
 
@@ -1566,8 +1586,10 @@ configures. The agent never chooses these commands.
   command that changes the advice breaks the signature (ADR 0017).
 - The review content goes to the command, and to the service that the
   command calls. The user must trust both.
+- The advice command compares the command with the reason that the agent
+  gave (`why`), and lowers its advice when they do not match (ADR 0026).
 - The advice command reads text that the agent wrote: the command, the diff,
-  the label. The agent can try to steer it. This is why the
+  the reason (`why`). The agent can try to steer it. This is why the
   rule of section 6.8 for auto-accept uses facts only.
 
 ### 6.8 The auto-accept check
@@ -1610,8 +1632,9 @@ The review gives `auto_acceptable` and the `blockers`.
 - The advisor gets the last records of this environment and of the
   other environments that the runner can read. Thus it can see a
   pattern across requests and across environments.
-- The records give the commands, the exposed secrets, the exit codes
-  and the output sizes. An oracle attack leaks through these values.
+- The records give the commands, the reason that the agent gave, the
+  exposed secrets, the exit codes and the output sizes. An oracle attack
+  leaks through these values.
 - pasteless.dev can hold records. It cannot make or change them. A gap
   in `seq` shows a held record.
 - The history has four uses: the audit, the context of the advisor,

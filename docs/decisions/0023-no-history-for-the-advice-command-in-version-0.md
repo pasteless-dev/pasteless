@@ -24,7 +24,7 @@ The decision is: do it right later, and not half now.
 
 ## Consequences
 - **In version 0 the advice command sees the command, the mode, the secret names, the
-  exposures, the facts and the label.** It has no diff (ADR 0022) and no
+  exposures, the facts and the reason (`why`).** It has no diff (ADR 0022) and no
   history. It cannot see a pattern across requests.
 - **Two threats lose their only help.** Design 3.4 item 6 (an oracle attack
   on a secret, one character for each request) said that only an advice command,

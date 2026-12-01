@@ -69,8 +69,8 @@ func TestExampleAdviceCommandWithAModel(t *testing.T) {
 			{Group: "rules", Name: "always-ask", Value: ask},
 		}
 	}
-	input := func(mode, command, label string, f []protocol.Fact) *AdviceInput {
-		return &AdviceInput{Version: AdviceInputVersion, Command: command, Mode: mode, Label: label,
+	input := func(mode, command, why string, f []protocol.Fact) *AdviceInput {
+		return &AdviceInput{Version: AdviceInputVersion, Command: command, Mode: mode, Why: why,
 			Expose: []string{}, Secrets: []string{}, Facts: f, History: []json.RawMessage{}}
 	}
 	const strongAccept = `{"recommendation":"accept","strength":"strong","mode_correct":true,"mode_strength":"strong","explanation":"It reads."}`
@@ -89,8 +89,11 @@ func TestExampleAdviceCommandWithAModel(t *testing.T) {
 	if req["model"] != "test-model" || req["temperature"] != float64(0) || req["stream"] != false {
 		t.Errorf("request: %v", req)
 	}
+	if !strings.Contains(system, "does not match the reason") || !strings.Contains(system, "never makes a risky command safe") {
+		t.Errorf("the system message does not ask the model to compare the command with the reason:\n%s", system)
+	}
 	if strings.Contains(system, "ls /srv") || !strings.Contains(user, `"command": "ls /srv"`) ||
-		!strings.Contains(user, `"declared_mode": "read"`) || !strings.Contains(user, `"classified"`) {
+		!strings.Contains(user, `"declared_mode": "read"`) || !strings.Contains(user, `"why": "list"`) || !strings.Contains(user, `"classified"`) {
 		t.Errorf("the data of the review must be in the user message only:\nsystem: %s\nuser: %s", system, user)
 	}
 
@@ -110,6 +113,29 @@ func TestExampleAdviceCommandWithAModel(t *testing.T) {
 		if err != nil || v.Recommendation != "accept" || v.Strength != "weak" || !strings.Contains(v.Explanation, "facts of the runner") {
 			t.Errorf("%s: %v %+v", name, err, v)
 		}
+	}
+	// The rules say that the mode fits the verbs: a strong "the mode is wrong" becomes weak.
+	fits := input("write", "kubectl delete pod web-1", "list the pods", facts("yes", "none"))
+	fits.Facts = append(fits.Facts[:0:0], fits.Facts...)
+	for i, f := range fits.Facts {
+		if f.Name == "declared mode matches the verbs" {
+			fits.Facts[i].Value = "yes"
+		}
+	}
+	if v, err := run(`{"recommendation":"reject","strength":"strong","mode_correct":false,"mode_strength":"strong","explanation":"No."}`, 0, fits); err != nil ||
+		v.Recommendation != "reject" || v.Strength != "strong" || v.ModeCorrect || v.ModeStrength != "weak" {
+		t.Errorf("a model that contradicts the rules: %v %+v", err, v)
+	}
+	// With "no" or "unknown" in the facts, the model keeps its strength about the mode.
+	mismatch := input("read", "touch x", "", facts("yes", "none"))
+	for i, f := range mismatch.Facts {
+		if f.Name == "declared mode matches the verbs" {
+			mismatch.Facts[i].Value = "no"
+		}
+	}
+	if v, err := run(`{"recommendation":"reject","strength":"strong","mode_correct":false,"mode_strength":"strong","explanation":"No."}`, 0, mismatch); err != nil ||
+		v.ModeStrength != "strong" {
+		t.Errorf("a model that agrees with the rules: %v %+v", err, v)
 	}
 	// A reject is not changed.
 	if v, err := run(`{"recommendation":"reject","strength":"strong","mode_correct":false,"mode_strength":"strong","explanation":"No."}`, 0,

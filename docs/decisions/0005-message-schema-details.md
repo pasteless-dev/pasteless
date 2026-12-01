@@ -53,3 +53,5 @@ Docs updated: none yet (`design.md` 4.7 keeps the examples).
 
 Note (2026-11-28): ADR 0013 adds the field `expose` (a sorted list, at most 8
 entries) to `request`, `review` and `record`.
+
+Note (2026-12-01): ADR 0026 replaces the field `label` (64 characters) with `why` (128 characters). Both are optional.

@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/relay"
@@ -29,6 +31,7 @@ type Options struct {
 	NoServe    bool // do not start a runner (design 2.1, rule 3)
 	In         io.Reader
 	Out        io.Writer
+	Plain      bool   // plain text, also when In and Out are a terminal
 	Wd         string // the working directory. "": the current directory
 	RunnerName string // the name of the runner that the UI starts. "": the default name of Wd
 	// Spawn starts a runner with this name, and returns the function that stops
@@ -53,9 +56,11 @@ type UI struct {
 	lines   chan string
 	early   []*protocol.Frame // frames that came while the UI waited for an answer
 
-	pending []*Review // reviews that wait for the user
-	skipped []*Review // reviews that the user skipped
-	cur     *Review   // the review that the user sees now
+	tui     bool          // the full-screen UI runs (tui.go). It reads In, not u.lines
+	in      *bufio.Reader // the questions at the start of the TUI read from here
+	pending []*Review     // reviews that wait for the user
+	skipped []*Review     // reviews that the user skipped
+	cur     *Review       // the review that the user sees now
 	stops   []func()
 	inv     *invite.Inviter // the invites that this UI made: in memory only (ADR 0011)
 }
@@ -113,7 +118,11 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 	u.frames = make(chan *protocol.Frame, 64)
 	u.lines = make(chan string, 16)
 	go u.readFrames()
-	go u.readLines()
+	if u.tui = !o.Plain && isTerminal(o.In) && isTerminal(o.Out); u.tui {
+		u.in = bufio.NewReader(o.In) // Bubble Tea reads the keys after the questions
+	} else {
+		go u.readLines()
+	}
 	return u, ctx, func() {
 		cancel()
 		for _, stop := range u.stops {
@@ -137,7 +146,16 @@ func Run(ctx context.Context, o Options) error {
 	if err := u.runners(ctx); err != nil {
 		return err
 	}
+	if u.tui {
+		return u.runTUI(ctx)
+	}
 	return u.loop(ctx)
+}
+
+// isTerminal tells if a reader or a writer is a terminal.
+func isTerminal(x any) bool {
+	f, ok := x.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
 }
 
 // identity loads the keys of the user, or does the first start (design 5.9).
@@ -289,6 +307,13 @@ func (u *UI) online(ctx context.Context) ([]string, error) {
 // readAnswer reads one line that the user types, for a question at the start.
 func (u *UI) readAnswer(ctx context.Context, question string) string {
 	u.printf("%s", question)
+	if u.in != nil { // the TUI has not started: read a line of the terminal
+		line, err := u.in.ReadString('\n')
+		if err != nil && line == "" {
+			return ""
+		}
+		return strings.ToLower(strings.TrimSpace(line))
+	}
 	select {
 	case line, ok := <-u.lines:
 		if !ok {
@@ -503,6 +528,18 @@ func (u *UI) loop(ctx context.Context) error {
 	}
 }
 
+// acceptReview opens and checks a sealed review. The review can name a newer
+// version of the keyring that another program signed, so it reads the keys again
+// when the first check fails.
+func (u *UI) acceptReview(s *protocol.Sealed) (*Review, error) {
+	r, err := VerifyReview(s, u.id.Device, u.id.Org)
+	if err != nil {
+		u.reload()
+		r, err = VerifyReview(s, u.id.Device, u.id.Org)
+	}
+	return r, err
+}
+
 func (u *UI) onFrame(f *protocol.Frame) {
 	if f.Join != nil {
 		u.onJoin(f.Join)
@@ -515,14 +552,10 @@ func (u *UI) onFrame(f *protocol.Frame) {
 	if f.Sealed == nil || f.Sealed.Type != protocol.SealedReview {
 		return
 	}
-	r, err := VerifyReview(f.Sealed, u.id.Device, u.id.Org)
+	r, err := u.acceptReview(f.Sealed)
 	if err != nil {
-		// The review can name a newer version of the keyring that another program signed.
-		u.reload()
-		if r, err = VerifyReview(f.Sealed, u.id.Device, u.id.Org); err != nil {
-			u.printf("\nI ignored a review that is not valid: %v\n", err)
-			return
-		}
+		u.printf("\nI ignored a review that is not valid: %v\n", err)
+		return
 	}
 	replace := func(list []*Review) ([]*Review, bool) {
 		for i, x := range list {

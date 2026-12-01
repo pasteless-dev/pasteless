@@ -474,3 +474,5 @@ Notes after acceptance (2026-11-28), from the code of the requester side:
 
 Note (2026-11-29): ADR 0015 renames `couldyou.sock` to `requesters.sock`, and the
 directory `couldyou/` to `requesters/`.
+
+Note (2026-12-01): ADR 0025 adds the TUI. `pasteless` runs it when the input and the output are a terminal. The plain text UI of this ADR runs in each other case, and with `--plain`.

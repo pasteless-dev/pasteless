@@ -26,7 +26,7 @@ const (
 // Limits (design 4.7). Each reader enforces them.
 const (
 	MaxCommand  = 2000 // characters
-	MaxLabel    = 64   // characters
+	MaxWhy      = 128  // characters: what the agent says about why it needs the command
 	MaxEnv      = 128  // bytes
 	MaxName     = 128  // bytes
 	MaxSecrets  = 32
@@ -140,7 +140,7 @@ type Request struct {
 	Mode    Mode       `json:"mode"`
 	Secrets []string   `json:"secrets"`
 	Expose  []string   `json:"expose"`
-	Label   string     `json:"label"`
+	Why     string     `json:"why"`
 	Nonce   string     `json:"nonce"` // 32 lowercase hex digits
 	User    KeyringRef `json:"user"`
 }
@@ -177,7 +177,7 @@ func (r *Request) Validate() error {
 	if err := CheckExpose("request", r.Expose); err != nil {
 		return err
 	}
-	if err := checkText("request: label", r.Label, MaxLabel, true); err != nil {
+	if err := checkText("request: why", r.Why, MaxWhy, true); err != nil { // it can be empty
 		return err
 	}
 	if !isHex(r.Nonce, 32) {
@@ -277,6 +277,7 @@ type Review struct {
 	Command        string          `json:"command"`
 	Mode           Mode            `json:"mode"`
 	Expose         []string        `json:"expose"`
+	Why            string          `json:"why"` // text of the agent: the review shows it as such
 	Facts          []Fact          `json:"facts"`
 	AutoAcceptable bool            `json:"auto_acceptable"`
 	Blockers       []string        `json:"blockers"`
@@ -331,6 +332,9 @@ func (r *Review) Validate() error {
 		return errors.New("review: empty command")
 	}
 	if err := checkText("review: command", r.Command, MaxCommand, true); err != nil {
+		return err
+	}
+	if err := checkText("review: why", r.Why, MaxWhy, true); err != nil {
 		return err
 	}
 	if !r.Mode.valid() {
@@ -502,6 +506,7 @@ type Record struct {
 	Review      *Hash         `json:"review"` // null when there was no review
 	Command     string        `json:"command"`
 	Mode        Mode          `json:"mode"`
+	Why         string        `json:"why"` // what the agent said about why it needed the command, or ""
 	Secrets     []string      `json:"secrets"`
 	Expose      []string      `json:"expose"`
 	Requester   KeyID         `json:"requester"`
@@ -534,6 +539,9 @@ func (r *Record) Validate() error {
 		return errors.New("record: empty command")
 	}
 	if err := checkText("record: command", r.Command, MaxCommand, true); err != nil {
+		return err
+	}
+	if err := checkText("record: why", r.Why, MaxWhy, true); err != nil {
 		return err
 	}
 	if !r.Mode.valid() {

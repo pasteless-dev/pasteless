@@ -18,7 +18,7 @@ func ref() KeyringRef { return KeyringRef{Pin: h("a"), Version: 9} }
 
 func goodRequest() *Request {
 	return &Request{To: kid("runner"), Env: "prod", Command: "kubectl get pods -n web",
-		Mode: ModeRead, Secrets: []string{}, Label: "fix login",
+		Mode: ModeRead, Secrets: []string{}, Why: "fix login",
 		Nonce: strings.Repeat("b1", 16), User: ref()}
 }
 
@@ -26,7 +26,7 @@ func goodReview() *Review {
 	return &Review{ID: "prod:42", Request: h("5"), To: []KeyID{kid("dev")},
 		Requester: ReviewRequester{Key: kid("req"), Name: "laptop sandbox", User: h("a"),
 			UserName: "alice", Roles: []string{"sre"}},
-		Env: "prod", Command: "kubectl get pods -n web", Mode: ModeRead,
+		Env: "prod", Command: "kubectl get pods -n web", Mode: ModeRead, Why: "fix login",
 		Facts: []Fact{{"location", "host", "laptop"}}, AutoAcceptable: true, Blockers: []string{},
 		Policy: 7, Org: ref(), AfterRecord: 1042,
 		Expires: time.Date(2026, 11, 26, 11, 0, 0, 0, time.UTC)}
@@ -43,7 +43,7 @@ func TestRoundTrips(t *testing.T) {
 			At: time.Date(2026, 11, 26, 10, 2, 13, 0, time.UTC)},
 		&Status{ID: "prod:42", Request: h("5"), To: kid("req"), Status: StatusDone, Exit: &exit,
 			Flags: []string{"redacted"}, Stdout: &BlobRef{Blob: h("d"), Bytes: 12}, Org: ref()},
-		&Record{Env: "prod", Seq: 1042, ID: "prod:42", Request: h("5"), Review: &approve,
+		&Record{Env: "prod", Seq: 1042, ID: "prod:42", Request: h("5"), Review: &approve, Why: "check the pods",
 			Command: "ls", Mode: ModeRead, Secrets: []string{}, Requester: kid("req"), User: h("a"),
 			DecidedBy: []KeyID{kid("dev")}, Status: StatusDone, Exit: &exit,
 			Advice:      &RecordAdvice{Name: "m", Recommendation: "accept", Strength: "strong", ModeCorrect: true, ModeStrength: "strong", Origin: OriginCommand},
@@ -87,8 +87,8 @@ func TestRequestRefusals(t *testing.T) {
 		"too long":         func(r *Request) { r.Command = strings.Repeat("a", MaxCommand+1) },
 		"bad mode":         func(r *Request) { r.Mode = "Read" },
 		"empty mode":       func(r *Request) { r.Mode = "" },
-		"label too long":   func(r *Request) { r.Label = strings.Repeat("a", MaxLabel+1) },
-		"label control":    func(r *Request) { r.Label = "a\tb" },
+		"why too long":     func(r *Request) { r.Why = strings.Repeat("a", MaxWhy+1) },
+		"why control":      func(r *Request) { r.Why = "a\tb" },
 		"short nonce":      func(r *Request) { r.Nonce = "ab" },
 		"upper nonce":      func(r *Request) { r.Nonce = strings.Repeat("B1", 16) },
 		"bad runner key":   func(r *Request) { r.To = "ed25519:00" },
@@ -427,6 +427,8 @@ func TestRecordAdviceRules(t *testing.T) {
 		return &RecordAdvice{Name: "m", Recommendation: "reject", Strength: "weak", ModeStrength: "strong", Origin: OriginCommand}
 	}
 	cases := map[string]func(*Record){
+		"why too long":       func(r *Record) { r.Why = strings.Repeat("a", MaxWhy+1) },
+		"why control":        func(r *Record) { r.Why = "a\tb" },
 		"neither":            func(r *Record) { r.NoAdvice = "" },
 		"unknown reason":     func(r *Record) { r.NoAdvice = "because" },
 		"both":               func(r *Record) { r.Advice = advice() },
@@ -444,5 +446,31 @@ func TestRecordAdviceRules(t *testing.T) {
 	r.NoAdvice, r.Advice = "", advice()
 	if err := r.Validate(); err != nil {
 		t.Errorf("advice: %v", err)
+	}
+}
+
+// The reason of the agent is optional (ADR 0026). It can be empty, and it has a limit.
+func TestWhyIsOptional(t *testing.T) {
+	r := goodRequest()
+	r.Why = ""
+	if _, err := Marshal(r); err != nil {
+		t.Errorf("a request with no why: %v", err)
+	}
+	r.Why = strings.Repeat("é", MaxWhy)
+	if _, err := Marshal(r); err != nil {
+		t.Errorf("a request with %d characters: %v", MaxWhy, err)
+	}
+	rv := goodReview()
+	rv.Why = ""
+	if _, err := Marshal(rv); err != nil {
+		t.Errorf("a review with no why: %v", err)
+	}
+	rv.Why = strings.Repeat("a", MaxWhy+1)
+	if _, err := Marshal(rv); err == nil {
+		t.Error("a review with a why that is too long")
+	}
+	rv.Why = "a\tb"
+	if _, err := Marshal(rv); err == nil {
+		t.Error("a review with a control character in why")
 	}
 }

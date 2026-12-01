@@ -245,8 +245,21 @@ func (e *e2e) joinRequester() {
 
 func (e *e2e) couldyou(args ...string) (stdout, stderr string, code int) {
 	var out, errb bytes.Buffer
-	code = couldyou.Execute(args, &out, &errb, couldyou.Config{Dir: e.reqDir, Socket: e.paths.Requesters, Every: 20 * time.Millisecond})
+	code = couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: e.reqDir, Socket: e.paths.Requesters, Every: 20 * time.Millisecond})
 	return out.String(), errb.String(), code
+}
+
+// withWhy adds --why to a command line that runs a command: couldyou refuses a
+// command that has no reason. A test that is about the missing reason does not
+// use the helpers.
+func withWhy(args []string) []string {
+	for _, a := range args {
+		switch a {
+		case "--why", "--join", "--resume", "--environments", "--help":
+			return args
+		}
+	}
+	return append([]string{"--why", "a test"}, args...)
 }
 
 func waitFor(t *testing.T, what string, ok func() bool) {

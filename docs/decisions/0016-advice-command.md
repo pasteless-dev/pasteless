@@ -38,8 +38,8 @@ user chose the command, and the user is responsible for it.
 The runner writes one JSON object on stdin, then closes stdin. The object
 has these fields:
 
-- `command`, `mode`, `expose`, `secrets` (names only) and `label`, as in the
-  request (design 4.7). `label` is text that the agent wrote;
+- `command`, `mode`, `expose`, `secrets` (names only) and `why`, as in the
+  request (design 4.7). `why` is text that the agent wrote (ADR 0026);
 - `facts`, as in the review;
 - `diff`: the text of the diff, or `null`. It is always `null` in version 0
   (ADR 0022);

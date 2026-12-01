@@ -147,8 +147,21 @@ func (l *lab) join() {
 
 func (l *lab) couldyou(args ...string) (string, string, int) {
 	var out, errb bytes.Buffer
-	code := couldyou.Execute(args, &out, &errb, couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
+	code := couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
 	return out.String(), errb.String(), code
+}
+
+// withWhy adds --why to a command line that runs a command: couldyou refuses a
+// command that has no reason. A test that is about the missing reason does not
+// use the helpers.
+func withWhy(args []string) []string {
+	for _, a := range args {
+		switch a {
+		case "--why", "--join", "--resume", "--environments", "--help":
+			return args
+		}
+	}
+	return append([]string{"--why", "a test"}, args...)
 }
 
 // asyncCouldyou runs couldyou in the background.
@@ -210,7 +223,7 @@ func TestFirstStartStartsARunnerAndApproves(t *testing.T) {
 	res := l.asyncCouldyou("echo", "hello")
 	waitReview(t, l, res, "[a] approve")
 	review := l.out.String()
-	for _, want := range []string{"ON DEV — READ", "echo hello", "request dev:1", "From: test sandbox, a requester of"} {
+	for _, want := range []string{"ON DEV — READ", "echo hello", "request dev:1", "Requested by: test sandbox (owner:"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("missing %q in the review:\n%s", want, review)
 		}
@@ -413,7 +426,7 @@ func TestInviteCommand(t *testing.T) {
 	}
 	// The requester works: a command goes through with an approval.
 	res := l.asyncCouldyou("echo", "joined")
-	waitReview(t, l, res, "From: test sandbox")
+	waitReview(t, l, res, "Requested by: test sandbox")
 	l.type_("a")
 	if r := get(t, res); r.out != "joined\n" || r.code != 0 {
 		t.Fatalf("%+v", r)

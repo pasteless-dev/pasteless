@@ -45,7 +45,7 @@ func TestHeadOfAQueueGetsAReview(t *testing.T) {
 	w := newWorld(t)
 	c := w.coreAt(w.now)
 	in, err := c.HandleRequest(w.request(func(r *protocol.Request) {
-		r.Command, r.Label = "kubectl get pods", "check"
+		r.Command, r.Why = "kubectl get pods", "check the pods"
 		r.Expose = []string{"processes"}
 	}))
 	if err != nil || len(in.Reviews) != 1 {
@@ -53,7 +53,7 @@ func TestHeadOfAQueueGetsAReview(t *testing.T) {
 	}
 	rv, hash := w.openReview(in.Reviews[0], w.id.Device)
 	if rv.ID != "dev:1" || rv.Request != in.Entry.Hash || rv.Env != "dev" || rv.Command != "kubectl get pods" ||
-		rv.Mode != protocol.ModeRead || !slices.Equal(rv.Expose, []string{"processes"}) {
+		rv.Mode != protocol.ModeRead || !slices.Equal(rv.Expose, []string{"processes"}) || rv.Why != "check the pods" {
 		t.Fatalf("%+v", rv)
 	}
 	if !slices.Equal(rv.To, []protocol.KeyID{w.id.Device.KeyID()}) {
@@ -279,7 +279,7 @@ func TestReviewAndRecordOfRejection(t *testing.T) {
 	}
 	r := recs[0]
 	if r.Seq != 1 || r.ID != "dev:1" || r.Status != protocol.StatusRejected || r.Command != "ls" || r.Review != nil ||
-		r.Exit != nil || r.Advice != nil || r.NoAdvice != protocol.NoAdviceNoReview || r.Requester != w.req.KeyID() || r.User != w.id.User.Pin() {
+		r.Exit != nil || r.Advice != nil || r.NoAdvice != protocol.NoAdviceNoReview || r.Why != "a test" || r.Requester != w.req.KeyID() || r.User != w.id.User.Pin() {
 		t.Fatalf("%+v", r)
 	}
 	// The next review names the last record.

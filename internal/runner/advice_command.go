@@ -40,7 +40,7 @@ type AdviceInput struct {
 	Mode    string          `json:"mode"`
 	Expose  []string        `json:"expose"`
 	Secrets []string        `json:"secrets"` // names only
-	Label   string          `json:"label"`   // text that the agent wrote
+	Why     string          `json:"why"`     // text that the agent wrote
 	Facts   []protocol.Fact `json:"facts"`
 	// Diff and History are null and empty until the runner makes them (design
 	// 6.5 and 6.9; see `docs/todo.md`, advice command).

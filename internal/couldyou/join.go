@@ -18,9 +18,12 @@ const DefaultJoinWait = 120
 // Paragraph is what `couldyou --join` prints for the instructions of the
 // agent (ADR 0012).
 const Paragraph = `You can run commands on other machines with ` + "`couldyou COMMAND`" + `. A user
-approves each command before it runs. Say what the command does: use
---write for a change that you can undo and --irreversible for one that you
-cannot undo. The default is --read. If couldyou prints "pending ID", run
+approves each command before it runs. Say why you need the command, in one
+short sentence: --why "check the pods after the deploy". The user reads it
+next to the command, and a command with a reason is easier to approve. Say
+what the command does: use --write for a change
+that you can undo and --irreversible for one that you cannot undo. The
+default is --read. If couldyou prints "pending ID", run
 "couldyou --resume ID". Do not send the request again. Couldyou does not
 read stdin: put the data in the command, for example with a here-document.
 A command that uses credentials fails until you name the files with

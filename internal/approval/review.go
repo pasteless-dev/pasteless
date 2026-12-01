@@ -1,6 +1,6 @@
 // Package approval is the approval UI (design 2.1, 6.1, ADR 0012): it shows
 // each review to the user, and signs the decision of the user with the device
-// key. This first version has plain text and no TUI.
+// key. It has a full-screen UI (tui.go, ADR 0025) and a plain text UI.
 package approval
 
 import (
@@ -71,11 +71,13 @@ func VerifyReview(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain)
 
 // safe makes text from an agent or from a host safe to show in a terminal. It
 // writes a character that can change how text looks (a direction mark, a
-// zero-width character) as \u{XXXX}, so that the user sees what is there.
+// zero-width character, a control character) as \u{XXXX}, so that the user sees
+// what is there.
 func safe(s string) string {
 	var b strings.Builder
 	for _, r := range s {
-		if unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Co, r) || r == unicode.ReplacementChar {
+		control := unicode.Is(unicode.Cc, r) && r != '\n' && r != '\t' // for example an escape sequence
+		if control || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Co, r) || r == unicode.ReplacementChar {
 			fmt.Fprintf(&b, "\\u{%04X}", r)
 			continue
 		}
@@ -118,8 +120,11 @@ func Format(r *Review, now time.Time) string {
 			fmt.Fprintf(&b, "    %s\n", exposureText(e))
 		}
 	}
-	fmt.Fprintf(&b, "\nFrom: %s, a requester of %s (roles: %s)\n", safe(rv.Requester.Name), safe(rv.Requester.UserName),
+	fmt.Fprintf(&b, "\nRequested by: %s (owner: %s, roles: %s)\n", safe(rv.Requester.Name), safe(rv.Requester.UserName),
 		safe(strings.Join(rv.Requester.Roles, ", ")))
+	for _, l := range agentSays(rv.Why, 72, func(s string) string { return s }) {
+		fmt.Fprintf(&b, "%s\n", l)
+	}
 	fmt.Fprintf(&b, "\nFacts:\n")
 	for _, f := range rv.Facts {
 		if f.Group == "location" {

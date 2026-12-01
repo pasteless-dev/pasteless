@@ -177,8 +177,21 @@ func (w *world) join() {
 // couldyou runs the command line and returns its streams and exit code.
 func (w *world) couldyou(args ...string) (stdout, stderr string, code int) {
 	var out, errb bytes.Buffer
-	code = Execute(args, &out, &errb, w.config())
+	code = Execute(withWhy(args), &out, &errb, w.config())
 	return out.String(), errb.String(), code
+}
+
+// withWhy adds --why to a command line that runs a command: couldyou refuses a
+// command that has no reason. A test that is about the missing reason does not
+// use the helpers.
+func withWhy(args []string) []string {
+	for _, a := range args {
+		switch a {
+		case "--why", "--join", "--resume", "--environments", "--help":
+			return args
+		}
+	}
+	return append([]string{"--why", "a test"}, args...)
 }
 
 // ---- the fake runner ----

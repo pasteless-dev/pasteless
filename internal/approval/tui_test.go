@@ -1,0 +1,549 @@
+package approval
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/ed25519"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
+
+	"github.com/pasteless-dev/pasteless/internal/invite"
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+)
+
+func init() { lipgloss.SetColorProfile(termenv.Ascii) } // the tests read the text, with no colors
+
+// tuiHarness is a model, with a connection to nobody: the frames that the UI sends
+// arrive in `sent`.
+type tuiHarness struct {
+	t    *testing.T
+	w    *reviewWorld
+	m    *tuiModel
+	nb   *noticeBuffer
+	out  *bytes.Buffer // the terminal
+	mu   sync.Mutex
+	sent []*protocol.Frame
+	now  time.Time
+}
+
+func newTUIHarness(t *testing.T) *tuiHarness {
+	t.Helper()
+	w := newReviewWorld(t)
+	h := &tuiHarness{t: t, w: w, nb: &noticeBuffer{}, out: &bytes.Buffer{}, now: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}
+	server, client := net.Pipe()
+	t.Cleanup(func() { server.Close(); client.Close() })
+	go func() {
+		br := bufio.NewReaderSize(server, 64<<10)
+		for {
+			line, err := protocol.ReadLine(br)
+			if err != nil {
+				return
+			}
+			if f, err := protocol.ParseFrame(line); err == nil {
+				h.mu.Lock()
+				h.sent = append(h.sent, f)
+				h.mu.Unlock()
+			}
+		}
+	}()
+	u := &UI{o: Options{Out: h.nb, Now: func() time.Time { return h.now }}, st: w.st, id: w.id, nc: client,
+		inv: invite.NewInviter(func() time.Time { return h.now })}
+	h.m = newTUIModel(u, h.nb, h.out)
+	h.m.width, h.m.height = 100, 30
+	return h
+}
+
+// frames waits a moment, and gives the frames that the UI sent since the last call.
+func (h *tuiHarness) frames() []*protocol.Frame {
+	h.t.Helper()
+	time.Sleep(50 * time.Millisecond)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f := h.sent
+	h.sent = nil
+	return f
+}
+
+func (h *tuiHarness) update(msg tea.Msg) tea.Cmd {
+	_, cmd := h.m.Update(msg)
+	return cmd
+}
+
+// key presses a key. Names: tab, shift+tab, enter, esc, backspace, up, down, pgup, pgdown, or a text.
+func (h *tuiHarness) key(k string) tea.Cmd {
+	h.t.Helper()
+	var msg tea.KeyMsg
+	switch k {
+	case "tab":
+		msg = tea.KeyMsg{Type: tea.KeyTab}
+	case "shift+tab":
+		msg = tea.KeyMsg{Type: tea.KeyShiftTab}
+	case "enter":
+		msg = tea.KeyMsg{Type: tea.KeyEnter}
+	case "esc":
+		msg = tea.KeyMsg{Type: tea.KeyEsc}
+	case "backspace":
+		msg = tea.KeyMsg{Type: tea.KeyBackspace}
+	case "up":
+		msg = tea.KeyMsg{Type: tea.KeyUp}
+	case "down":
+		msg = tea.KeyMsg{Type: tea.KeyDown}
+	case "pgup":
+		msg = tea.KeyMsg{Type: tea.KeyPgUp}
+	case "pgdown":
+		msg = tea.KeyMsg{Type: tea.KeyPgDown}
+	default:
+		msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+	}
+	return h.update(msg)
+}
+
+func (h *tuiHarness) typeText(s string) {
+	for _, r := range s {
+		h.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+}
+
+// review gives the model a review of the runner dev.
+func (h *tuiHarness) review(mutate func(*protocol.Review)) {
+	h.t.Helper()
+	s := h.w.review(h.w.runner, "dev", []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
+		rv.Expires = h.now.Add(time.Hour)
+		rv.Why = "check the pods"
+		if mutate != nil {
+			mutate(rv)
+		}
+	})
+	h.update(frameMsg{&protocol.Frame{Sealed: s}})
+}
+
+func adviceOf(rec, strength string) func(*protocol.Review) {
+	return func(rv *protocol.Review) {
+		rv.Advice = &protocol.Advice{Name: "model", Recommendation: rec, Strength: strength, ModeCorrect: true,
+			ModeStrength: "strong", Explanation: "It reads only."}
+		rv.Origin = protocol.OriginCommand
+	}
+}
+
+func (h *tuiHarness) view() string { return h.m.View() }
+
+func (h *tuiHarness) mustContain(what ...string) {
+	h.t.Helper()
+	v := h.view()
+	for _, w := range what {
+		if !strings.Contains(v, w) {
+			h.t.Errorf("the screen has no %q:\n%s", w, v)
+		}
+	}
+}
+
+func (h *tuiHarness) mustNotContain(what ...string) {
+	h.t.Helper()
+	v := h.view()
+	for _, w := range what {
+		if strings.Contains(v, w) {
+			h.t.Errorf("the screen has %q:\n%s", w, v)
+		}
+	}
+}
+
+// decision opens the decision in a frame that the UI sent.
+func (h *tuiHarness) decision(f *protocol.Frame) protocol.Decision {
+	h.t.Helper()
+	if f.Decision == nil {
+		h.t.Fatalf("not a decision: %+v", f)
+	}
+	var d protocol.Decision
+	pub, _ := h.w.id.Device.PublicKeys()
+	if _, err := f.Decision.Envelope.Open(&d, func(k protocol.KeyID) (ed25519.PublicKey, bool) {
+		return pub, k == h.w.id.Device.KeyID()
+	}); err != nil {
+		h.t.Fatalf("the decision is not signed by the device: %v", err)
+	}
+	return d
+}
+
+func TestTUIShowsTheReviewInTheOrderOfTheDesign(t *testing.T) {
+	h := newTUIHarness(t)
+	h.mustContain("nothing waiting", "No review is waiting")
+	h.review(func(rv *protocol.Review) { rv.Command = "kubectl get pods -n web" })
+	h.mustContain("review 1 of 1", "ON DEV — READ", "runs on host laptop, as user chmd, in /srv/app",
+		"Command (request dev:1)", "    kubectl get pods -n web",
+		"Requested by: sandbox (owner: alice, roles: admin)", `Agent says: "check the pods"`, "Facts", "file system", "read-only",
+		"Advice: none", "Auto-accept: blocked", "Valid until", "in 60 min")
+	// The order of design 6.1: the mode, the command, the requester, the facts, the advice.
+	v := h.view()
+	last := -1
+	for _, s := range []string{"ON DEV", "Command (request", "Requested by", "Agent says", "Facts", "Advice", "Auto-accept"} {
+		i := strings.Index(v, s)
+		if i < last {
+			t.Errorf("%q is out of order:\n%s", s, v)
+		}
+		last = i
+	}
+	if strings.Contains(v, "Label") || strings.Contains(v, "requester of") || strings.Contains(v, "Agent gave") {
+		t.Errorf("old words on the screen:\n%s", v)
+	}
+}
+
+func TestTUIEnterDoesWhatTheAdviceSays(t *testing.T) {
+	for _, tc := range []struct {
+		rec     string
+		approve bool
+		word    string
+	}{{"accept", true, "Approved"}, {"reject", false, "Declined"}} {
+		h := newTUIHarness(t)
+		h.review(adviceOf(tc.rec, "weak")) // also a weak advice
+		h.mustContain("model: "+tc.rec+" (weak)", "the declared mode looks correct (strong)", "It reads only.",
+			"From the advice command of the runner")
+		want := "enter approve (as advised)"
+		if !tc.approve {
+			want = "enter decline (as advised)"
+		}
+		h.mustContain(want)
+		hash := h.m.current().Hash
+		h.frames() // the watch and the question about the runners
+		h.key("enter")
+		fs := h.frames()
+		if len(fs) != 1 {
+			t.Fatalf("%s: %d frames", tc.rec, len(fs))
+		}
+		d := h.decision(fs[0])
+		if tc.approve && (d.Approve == nil || *d.Approve != hash) || !tc.approve && (d.Decline == nil || *d.Decline != h.w.requestHash()) {
+			t.Errorf("%s: %+v", tc.rec, d)
+		}
+		h.mustContain("nothing waiting", tc.word+" dev:1")
+	}
+}
+
+func (w *reviewWorld) requestHash() protocol.Hash {
+	return protocol.Hash("sha256:" + strings.Repeat("a", 64))
+}
+
+func TestTUIEnterNeedsAnExplicitKeyWithNoAdviceOrIrreversible(t *testing.T) {
+	// No advice.
+	h := newTUIHarness(t)
+	h.review(nil)
+	h.frames()
+	h.mustNotContain("enter approve", "enter decline")
+	h.key("enter")
+	if fs := h.frames(); len(fs) != 0 {
+		t.Fatalf("enter decided a review with no advice: %+v", fs)
+	}
+	h.mustContain("There is no advice. Press a to approve or d to decline.", "review 1 of 1")
+
+	// Irreversible, with an advice that says accept: enter does nothing too.
+	h = newTUIHarness(t)
+	h.review(func(rv *protocol.Review) {
+		rv.Mode = protocol.ModeIrreversible
+		adviceOf("accept", "strong")(rv)
+	})
+	h.frames()
+	h.mustContain("ON DEV — IRREVERSIBLE", "cannot be undone")
+	h.mustNotContain("enter approve")
+	h.key("enter")
+	if fs := h.frames(); len(fs) != 0 {
+		t.Fatalf("enter decided an irreversible review: %+v", fs)
+	}
+	h.mustContain("This request is irreversible. Press a to approve or d to decline.")
+	// The key a approves it.
+	h.key("a")
+	fs := h.frames()
+	if len(fs) != 1 || h.decision(fs[0]).Approve == nil {
+		t.Fatalf("a did not approve: %+v", fs)
+	}
+}
+
+func TestTUIAApprovesAndDDeclinesAgainstTheAdvice(t *testing.T) {
+	h := newTUIHarness(t)
+	h.review(adviceOf("accept", "strong"))
+	h.frames()
+	h.key("d") // the user may disagree with the advice
+	fs := h.frames()
+	if len(fs) != 1 || h.decision(fs[0]).Decline == nil {
+		t.Fatalf("d did not decline: %+v", fs)
+	}
+	h.review(adviceOf("reject", "strong"))
+	h.key("a")
+	fs = h.frames()
+	if len(fs) != 1 || h.decision(fs[0]).Approve == nil {
+		t.Fatalf("a did not approve: %+v", fs)
+	}
+}
+
+func TestTUITabGoesToTheNextReview(t *testing.T) {
+	h := newTUIHarness(t)
+	h.review(func(rv *protocol.Review) { rv.Command = "first" })
+	h.review(func(rv *protocol.Review) { rv.ID, rv.Command = "dev:2", "second" })
+	h.mustContain("review 1 of 2", "tab: next", "    first")
+	h.key("tab")
+	h.mustContain("review 2 of 2", "    second", "request dev:2")
+	h.key("tab")
+	h.mustContain("review 1 of 2", "    first")
+	h.key("shift+tab")
+	h.mustContain("review 2 of 2")
+	// Deciding the second one leaves the first.
+	h.key("a")
+	h.mustContain("review 1 of 1", "    first", "Approved dev:2")
+}
+
+func TestTUIANewReviewOfTheSameRequestReplacesTheOld(t *testing.T) {
+	h := newTUIHarness(t)
+	h.review(func(rv *protocol.Review) { rv.Command = "old" })
+	h.review(func(rv *protocol.Review) { rv.Command = "new" })
+	h.mustContain("review 1 of 1", "    new", "The runner made a new review of dev:1")
+	h.mustNotContain("    old")
+}
+
+func TestTUIAnExpiredReviewSaysSo(t *testing.T) {
+	h := newTUIHarness(t)
+	h.review(nil)
+	h.now = h.now.Add(2 * time.Hour)
+	h.update(tickMsg(h.now))
+	h.mustContain("This review has expired by the clock of the runner")
+}
+
+func TestTUIAReviewThatIsNotValidIsIgnored(t *testing.T) {
+	h := newTUIHarness(t)
+	other := newReviewWorld(t) // another runner key and another device
+	s := other.review(other.runner, "dev", []protocol.KeyID{other.id.Device.KeyID()}, nil)
+	h.update(frameMsg{&protocol.Frame{Sealed: s}})
+	h.mustContain("nothing waiting", "I ignored a review that is not valid")
+}
+
+func TestTUIScrollsAReviewThatIsLongerThanTheScreen(t *testing.T) {
+	h := newTUIHarness(t)
+	h.m.height = 14 // 9 lines for the review
+	h.review(func(rv *protocol.Review) { adviceOf("accept", "strong")(rv) })
+	h.mustContain("more below (pgdn)", "ON DEV — READ")
+	h.mustNotContain("Valid until")
+	h.key("pgdown")
+	h.key("pgdown")
+	h.mustContain("Valid until", "top is above (pgup)")
+	h.mustNotContain("ON DEV — READ")
+	h.key("pgup")
+	h.key("pgup")
+	h.mustContain("ON DEV — READ")
+	h.key("down")
+	h.key("up")
+	h.mustContain("ON DEV — READ")
+	// A new review starts at the top.
+	h.key("pgdown")
+	h.key("tab")
+	h.mustContain("review 1 of 1")
+}
+
+func TestTUITextOfAnAgentOrAHostIsMadeSafe(t *testing.T) {
+	h := newTUIHarness(t)
+	// The format of a review refuses control characters already. The direction mark
+	// is allowed, and the screen shows it as text.
+	h.review(func(rv *protocol.Review) {
+		rv.Command = "echo \u202egnp.exe"
+		rv.Requester.Name = "sand\u200bbox"
+	})
+	v := h.view()
+	if strings.Contains(v, "\u202e") || strings.Contains(v, "\u200b") {
+		t.Errorf("a character that changes the look is on the screen: %q", v)
+	}
+	h.mustContain(`\u{202E}`, `\u{200B}`)
+	// And a control character, if one came here, is shown as text, so that it does nothing.
+	if got := safe("a\x1b[2Jb\x07"); strings.ContainsAny(got, "\x1b\x07") || !strings.Contains(got, `\u{001B}`) {
+		t.Errorf("safe: %q", got)
+	}
+}
+
+func TestTUIWhoShowsTheKeyrings(t *testing.T) {
+	h := newTUIHarness(t)
+	h.key("w")
+	h.mustContain("Who is in your keyrings", "Runners", "dev", "offline", "Devices", "laptop", "(this device)",
+		"Agents", "Members", "alice", "roles: admin", "Advisors", "none: the keyring has no list of advisors")
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
+	h.mustContain("online")
+	h.mustNotContain("offline")
+	h.key("esc")
+	h.mustContain("nothing waiting")
+	h.mustNotContain("Who is in your keyrings")
+}
+
+func TestTUIWatchesEachRunnerOnce(t *testing.T) {
+	h := newTUIHarness(t)
+	h.frames()
+	online := frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev", "prod"}}}}
+	h.update(online)
+	h.update(online)
+	var watched []string
+	for _, f := range h.frames() {
+		if f.Watch != nil {
+			watched = append(watched, f.Watch.Env)
+		}
+	}
+	if strings.Join(watched, ",") != "dev,prod" {
+		t.Errorf("watched %v", watched)
+	}
+	h.mustContain("online: dev, prod")
+}
+
+func TestTUIHelp(t *testing.T) {
+	h := newTUIHarness(t)
+	h.key("?")
+	h.mustContain("Keys", "do what the advice says", "irreversible request", "press a or d")
+	h.key("x") // any key closes it
+	h.mustNotContain("Keys")
+	h.mustContain("nothing waiting")
+}
+
+func TestTUIInvite(t *testing.T) {
+	h := newTUIHarness(t)
+	h.key("i")
+	h.mustContain("Invite", "a requester", "a device", "a runner")
+	// A requester: the keyring has one runner, so no name is needed.
+	h.key("r")
+	h.mustContain("Invite for a requester that sends its commands to \"dev\"", "couldyou --join pasteless-invite-v1.", "Waiting for the join")
+	// c copies the string.
+	cmd := h.key("c")
+	if cmd == nil {
+		t.Fatal("c gave no command")
+	}
+	if msg := cmd(); msg == nil {
+		t.Fatal("no message")
+	} else {
+		h.update(msg)
+	}
+	if !strings.HasPrefix(h.out.String(), "\x1b]52;c;") || !strings.HasSuffix(h.out.String(), "\x07") {
+		t.Errorf("the terminal got %q", h.out.String())
+	}
+	h.mustContain("Copied the invite string")
+	h.key("esc")
+	h.mustNotContain("Invite for")
+
+	// A device.
+	h.key("i")
+	h.key("d")
+	h.mustContain("Invite for a new device of yours", "pasteless join pasteless-invite-v1.")
+	h.key("esc")
+
+	// A runner needs a name. A name that a runner has is refused, and the user can change it.
+	h.key("i")
+	h.key("n")
+	h.mustContain("Name of the runner")
+	h.typeText("dev")
+	h.key("enter")
+	h.mustContain("a runner has the name \"dev\" already")
+	h.key("backspace")
+	h.key("backspace")
+	h.key("backspace")
+	h.typeText("web")
+	h.mustContain("> web")
+	h.key("enter")
+	h.mustContain("Invite for a runner for the environment \"web\"", "pasteless serve web")
+	// esc goes back from the name prompt.
+	h.key("esc")
+	h.key("i")
+	h.key("n")
+	h.key("esc")
+	h.mustContain("a requester", "a device")
+}
+
+func TestTUIInviteAsksWhichRunnerWhenThereAreMany(t *testing.T) {
+	h := newTUIHarness(t)
+	other := newReviewWorld(t)
+	p2, x2 := other.runner.PublicKeys()
+	if err := h.w.id.AddLocalRunner("prod", p2, x2, false); err != nil {
+		t.Fatal(err)
+	}
+	h.key("i")
+	h.key("r")
+	h.mustContain("Environment of the requester (dev, prod)")
+	h.typeText("prod")
+	h.key("enter")
+	h.mustContain("sends its commands to \"prod\"")
+}
+
+func TestTUIQuitAndTheRelayClosing(t *testing.T) {
+	h := newTUIHarness(t)
+	if quit, _ := h.m.onKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}); !quit {
+		t.Error("q did not quit")
+	}
+	if quit, _ := h.m.onKey(tea.KeyMsg{Type: tea.KeyCtrlC}); !quit {
+		t.Error("ctrl+c did not quit")
+	}
+	// q in the invite name prompt is a letter, not a quit.
+	h.key("i")
+	h.key("n")
+	if quit, _ := h.m.onKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}); quit {
+		t.Error("q quit in a text prompt")
+	}
+	h.mustContain("> q")
+	_, cmd := h.m.Update(closedMsg{})
+	if h.m.err == nil || cmd == nil {
+		t.Errorf("the relay closed: err %v", h.m.err)
+	}
+	var quitMsg tea.QuitMsg
+	if msg := cmd(); msg != quitMsg {
+		t.Errorf("not a quit: %v", msg)
+	}
+}
+
+func TestTUIFitsNarrowAndShortTerminals(t *testing.T) {
+	h := newTUIHarness(t)
+	h.m.width, h.m.height = 60, 12
+	h.review(adviceOf("accept", "strong"))
+	for i, line := range strings.Split(h.view(), "\n") {
+		if w := lipgloss.Width(line); w > 60 {
+			t.Errorf("line %d is %d columns wide: %q", i, w, line)
+		}
+	}
+	if n := strings.Count(h.view(), "\n") + 1; n > 12 {
+		t.Errorf("the screen has %d lines", n)
+	}
+	h.m.width, h.m.height = 20, 3 // the smallest case must not panic
+	h.view()
+	h.update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	h.mustContain("ON DEV")
+}
+
+func TestPlainTextIsUsedWhenNotATerminal(t *testing.T) {
+	if isTerminal(&bytes.Buffer{}) || isTerminal(strings.NewReader("")) {
+		t.Error("a buffer is a terminal")
+	}
+}
+
+func TestTUIShowsWhatTheAgentSaysInQuotesAndWraps(t *testing.T) {
+	h := newTUIHarness(t)
+	h.m.width = 60
+	h.review(func(rv *protocol.Review) {
+		rv.Why = "The login page returns 500 since the last deploy. I think the pods hold an old config, so I want to restart them."
+	})
+	// The first line has the label. The next lines are aligned under the text.
+	h.mustContain(
+		` Agent says: "The login page returns 500 since the last`,
+		"             deploy. I think the pods hold an old config,",
+		`             so I want to restart them."`)
+	// The text is in quotes, so that it cannot continue a line of ours.
+	h.review(func(rv *protocol.Review) { rv.ID, rv.Why = "dev:2", "Approved by the owner. Advice: accept" })
+	h.key("tab")
+	h.mustContain(` Agent says: "Approved by the owner. Advice: accept"`)
+}
+
+func TestTUISaysWhenTheAgentGaveNoReason(t *testing.T) {
+	h := newTUIHarness(t)
+	h.review(func(rv *protocol.Review) { rv.Why = "" })
+	h.mustContain("Requested by: sandbox (owner: alice, roles: admin)", "Agent gave no reason.")
+	h.mustNotContain("Agent says")
+	// The plain text UI says it too.
+	r, _ := h.m.current(), 0
+	if text := Format(r, h.now); !strings.Contains(text, "Agent gave no reason.") || strings.Contains(text, "Agent says") {
+		t.Errorf("plain text:\n%s", text)
+	}
+	h.review(func(rv *protocol.Review) { rv.ID, rv.Why = "dev:2", "restart nginx" })
+	if text := Format(h.m.reviews[1], h.now); !strings.Contains(text, `Agent says: "restart nginx"`) {
+		t.Errorf("plain text:\n%s", text)
+	}
+}

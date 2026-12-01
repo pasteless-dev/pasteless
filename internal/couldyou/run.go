@@ -28,7 +28,7 @@ type RunOptions struct {
 	Mode    protocol.Mode // "": read
 	Secrets []string
 	Expose  []string // parts of the host that the command needs (ADR 0013)
-	Label   string
+	Why     string   // why the agent needs the command (optional)
 	Wait    time.Duration
 }
 
@@ -61,7 +61,7 @@ func (c *Client) Run(o RunOptions) (*Result, error) {
 	slices.Sort(expose)
 	expose = slices.Compact(expose)
 	req := &protocol.Request{To: t.Runner.Key, Env: t.Env, Command: o.Command, Mode: o.Mode,
-		Secrets: append([]string{}, o.Secrets...), Expose: expose, Label: o.Label, Nonce: nonce,
+		Secrets: append([]string{}, o.Secrets...), Expose: expose, Why: o.Why, Nonce: nonce,
 		User: protocol.KeyringRef{Pin: rf.Pin, Version: t.User.Version()}}
 	if err := req.Validate(); err != nil {
 		return nil, fail("%v", err)

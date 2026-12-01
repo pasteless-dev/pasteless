@@ -36,7 +36,7 @@ const Help = `couldyou runs a command on another machine, after a user approves 
 
 Usage:
   couldyou [--on ENV] [--read | --write | --irreversible] [--secret FILE]...
-           [--expose WHAT]... [-t SECONDS] [--label TEXT] [--] COMMAND...
+           [--expose WHAT]... [-t SECONDS] [--why TEXT] [--] COMMAND...
   couldyou --resume ID [-t SECONDS]
   couldyou --join STRING [--name TEXT]
   couldyou --environments
@@ -50,6 +50,11 @@ Modes. Say what the command does:
   --irreversible  It changes something that you cannot undo. A user always
                   decides this one.
 A wrong declaration gets the request denied.
+
+Why. Say why you need the command, in one short sentence (at most 128
+characters): --why "the login page returns 500, so I check the pods". The user
+reads it next to the command, and a command with a reason is easier to approve.
+Pasteless does not check it.
 
 Output. The standard output and the standard error of the command come back on
 your standard output and standard error. The exit code is the exit code of
@@ -112,7 +117,7 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 	fs.Var(&secrets, "secret", "")
 	fs.Var(&expose, "expose", "")
 	secs := fs.Int("t", 0, "")
-	label := fs.String("label", "", "")
+	why := fs.String("why", "", "")
 	resume := fs.String("resume", "", "")
 	joinStr := fs.String("join", "", "")
 	name := fs.String("name", "", "")
@@ -143,8 +148,8 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 		return 0, fail("give one command, or one of --resume, --join and --environments (see couldyou --help)")
 	}
 	isRun := len(rest) > 0
-	if !isRun && (set["on"] || set["read"] || set["write"] || set["irreversible"] || set["secret"] || set["expose"] || set["label"]) {
-		return 0, fail("the options --on, --read, --write, --irreversible, --secret, --expose and --label are for a command")
+	if !isRun && (set["on"] || set["read"] || set["write"] || set["irreversible"] || set["secret"] || set["expose"] || set["why"]) {
+		return 0, fail("the options --on, --read, --write, --irreversible, --secret, --expose and --why are for a command")
 	}
 	if set["name"] && !set["join"] {
 		return 0, fail("--name is for --join")
@@ -174,7 +179,7 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 			wait = *secs
 		}
 		res, err := cl.Run(RunOptions{Env: *on, Command: strings.Join(rest, " "), Mode: mode,
-			Secrets: secrets, Expose: expose, Label: *label, Wait: time.Duration(wait) * time.Second})
+			Secrets: secrets, Expose: expose, Why: *why, Wait: time.Duration(wait) * time.Second})
 		if err != nil {
 			return 0, err
 		}

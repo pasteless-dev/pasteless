@@ -31,3 +31,5 @@ closed `pasteless.dev` server depends on them (never the reverse).
 - Whether the approval UI TUI library is Bubble Tea (decide at step 7).
 
 Docs updated: none yet (`design.md` says nothing about the language).
+
+Note (2026-12-01): ADR 0025 proposes the TUI library: Bubble Tea 1.3. The question about the minimum of Go 1.26 stays open.

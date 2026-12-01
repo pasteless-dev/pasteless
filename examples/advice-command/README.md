@@ -45,7 +45,7 @@ accept, and it also needs the auto-accept check of the runner to pass (design
 
 ## What it does not do
 
-- It does not read the text of the command or the label. They are text that the
+- It does not read the text of the command or the reason (`why`). They are text that the
   agent wrote, and the agent can try to steer a model with them.
 - It has no diff and no history. Version 0 gives none (ADR 0022, ADR 0023).
 - It cannot tell if a change can be undone.
@@ -71,10 +71,13 @@ The runner starts the command with only `PATH` in its environment, so the settin
 are arguments.
 
 What the script does:
-- It gives the model the declared mode, the command, the label, the secret names,
+- It gives the model the declared mode, the command, the reason (`why`), the secret names,
   the exposures and the facts, as JSON in the user message. The instructions are in
-  the system message. It tells the model that the command and the label are text
+  the system message. It tells the model that the command and the reason are text
   of the agent, and that it must not follow instructions in them.
+- It tells the model to check that the command does what the reason says, and no
+  more. When they do not match, the model should recommend `reject` and say what
+  does not match. How well it does this depends on the model.
 - It checks each value of the answer. It never makes advice that the model did not
   give. If the answer is not valid, the script ends with an error, and the review
   has no advice.

@@ -248,7 +248,7 @@ func TestJoinARunner(t *testing.T) {
 	res := make(chan string, 1)
 	go func() {
 		var o, e bytes.Buffer
-		couldyou.Execute([]string{"echo", "from the server"}, &o, &e, cfg)
+		couldyou.Execute([]string{"--why", "a test", "echo", "from the server"}, &o, &e, cfg)
 		res <- o.String() + e.String()
 	}()
 	waitFor(t, "the review of the runner of the other machine", func() bool { return strings.Contains(u.out.String(), "echo from the server") })
@@ -428,7 +428,7 @@ func TestAJoinedDeviceApproves(t *testing.T) {
 	res := make(chan string, 1)
 	go func() {
 		var o, e bytes.Buffer
-		couldyou.Execute([]string{"echo", "approved by the second device"}, &o, &e, cfg)
+		couldyou.Execute([]string{"--why", "a test", "echo", "approved by the second device"}, &o, &e, cfg)
 		res <- o.String() + e.String()
 	}()
 	// Both devices get the review. Only the second one answers.

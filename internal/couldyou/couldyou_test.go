@@ -32,7 +32,7 @@ func TestStreamsAndExitCode(t *testing.T) {
 	}
 	w.runner.connect()
 	w.join()
-	out, errs, code := w.couldyou("--write", "--label", "fix", "make", "it")
+	out, errs, code := w.couldyou("--write", "--why", "fix the build", "make", "it")
 	if out != "to stdout\n" || errs != "to stderr\n" || code != 3 {
 		t.Fatalf("got stdout %q, stderr %q, exit %d", out, errs, code)
 	}
@@ -165,7 +165,7 @@ func TestExpiredKey(t *testing.T) {
 	cfg := w.config()
 	cfg.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
 	var out, errb strings.Builder
-	code := Execute([]string{"ls"}, &out, &errb, cfg)
+	code := Execute([]string{"--why", "a test", "ls"}, &out, &errb, cfg)
 	if !strings.Contains(errb.String(), "expired key") || code != NoResult {
 		t.Fatalf("stderr %q, exit %d", errb.String(), code)
 	}
@@ -368,7 +368,7 @@ func TestConnectionLostBeforeTheID(t *testing.T) {
 	cfg := w.config()
 	cfg.Socket = w.proxy(t)
 	var out, errb strings.Builder
-	code := Execute([]string{"ls"}, &out, &errb, cfg)
+	code := Execute([]string{"--why", "a test", "ls"}, &out, &errb, cfg)
 	if out.String() != "ok\n" || errb.String() != "" || code != 0 {
 		t.Fatalf("stdout %q, stderr %q, exit %d", out.String(), errb.String(), code)
 	}
@@ -408,5 +408,37 @@ func TestExposeIsInTheRequest(t *testing.T) {
 	}
 	if _, errs, code = w.couldyou("--expose", "device:/etc/shadow", "ls"); code != NoResult {
 		t.Fatalf("a device outside /dev: %q, exit %d", errs, code)
+	}
+}
+
+// The agent can say why it needs the command (ADR 0026). It does not have to.
+func TestWhyIsOptional(t *testing.T) {
+	w := newWorld(t)
+	w.join()
+	// A command with no reason is sent. The runner of this test is offline, so the
+	// answer is "environment offline", and not a complaint about the reason.
+	var out, errb strings.Builder
+	Execute([]string{"ls"}, &out, &errb, w.config())
+	if strings.Contains(errb.String(), "why") || !strings.Contains(errb.String(), "offline") {
+		t.Errorf("no reason: %q", errb.String())
+	}
+	// A reason that is too long, or has a control character, is refused before it is sent.
+	errb.Reset()
+	if code := Execute([]string{"--why", strings.Repeat("a", 129), "ls"}, &out, &errb, w.config()); code != NoResult || !strings.Contains(errb.String(), "why") {
+		t.Errorf("too long: exit %d, %q", code, errb.String())
+	}
+	errb.Reset()
+	Execute([]string{"--why", strings.Repeat("é", 128), "ls"}, &out, &errb, w.config())
+	if strings.Contains(errb.String(), "why") {
+		t.Errorf("128 characters refused: %q", errb.String())
+	}
+	// --why is for a command.
+	errb.Reset()
+	if code := Execute([]string{"--why", "x", "--environments"}, &out, &errb, w.config()); code != NoResult || !strings.Contains(errb.String(), "--why are for a command") {
+		t.Errorf("--why with --environments: exit %d, %q", code, errb.String())
+	}
+	// The help and the paragraph for the agent tell it to say why.
+	if !strings.Contains(Help, "--why") || !strings.Contains(Paragraph, "--why") {
+		t.Error("the help or the paragraph does not tell the agent to say why")
 	}
 }

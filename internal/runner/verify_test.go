@@ -100,7 +100,7 @@ func (w *world) request(mutate func(*protocol.Request)) *protocol.Sealed {
 func (w *world) requestWith(signer, to *store.KeyPair, env string, mutate func(*protocol.Request)) *protocol.Sealed {
 	w.t.Helper()
 	w.nonce++
-	req := &protocol.Request{To: w.runner.KeyID(), Env: "dev", Command: "ls", Mode: protocol.ModeRead,
+	req := &protocol.Request{To: w.runner.KeyID(), Env: "dev", Command: "ls", Mode: protocol.ModeRead, Why: "a test",
 		Secrets: []string{}, Expose: []string{}, Nonce: strings.Repeat("0", 28) + hex4(w.nonce),
 		User: protocol.KeyringRef{Pin: w.id.User.Pin(), Version: w.id.User.Version()}}
 	if mutate != nil {
@@ -208,7 +208,7 @@ func TestCheckSignature(t *testing.T) {
 	w := newWorld(t)
 	// A request that the requester key did not sign: another key signs, but the
 	// envelope names the requester key.
-	req := &protocol.Request{To: w.runner.KeyID(), Env: "dev", Command: "ls", Mode: protocol.ModeRead,
+	req := &protocol.Request{To: w.runner.KeyID(), Env: "dev", Command: "ls", Mode: protocol.ModeRead, Why: "a test",
 		Secrets: []string{}, Expose: []string{}, Nonce: strings.Repeat("0", 32),
 		User: protocol.KeyringRef{Pin: w.id.User.Pin(), Version: w.id.User.Version()}}
 	b, _ := json.Marshal(req)
