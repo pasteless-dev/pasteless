@@ -22,9 +22,10 @@ runner does not need.
 - `internal/redact` copies the logic of `detectRule` of gitleaks. It has the default rules of
   gitleaks (`rules_gen.go`, generated) and the rules of Pasteless (`rules.go`). It leaves out what
   needs a file name or a commit, because the output of a command has none.
-- The engine also decodes base64 and hex, in place, up to 5 passes, as gitleaks does, and runs
-  the rules again on the result. A secret that a rule finds in a decoded part is not in the text
-  as it is, so the runner replaces the whole encoded part.
+- The engine also decodes percent encoding, Unicode escapes, hex and base64, in place, up to 5
+  passes, as gitleaks does, and runs the rules again on the result. A secret that a rule finds
+  there is not in the text as it is, so the runner replaces the text that it comes from: the whole
+  encoded part, and the plain text next to it that belongs to the secret.
 - The runner replaces each secret that a rule finds with `[REDACTED]`, everywhere in the text,
   and sets the flag `redacted`. When the engine cannot check a stream, the runner withholds the
   output (design 6.4). The check of the values of the exposed files (ADR 0029) comes first.
@@ -50,8 +51,6 @@ The copy is a snapshot of one version. This is how we know when it is old:
 - The binary grows by 0.5 MiB. A scan of 16 KiB takes about 7 ms.
 
 ## Open questions
-- **Other encodings.** Gitleaks also decodes percent encoding and Unicode escapes. The engine
-  does not.
 - **Rules that need a file name** (4 of 222): a later version can read the file name from the
   command.
 - **False positives.** A file of allowed values waits until users ask.

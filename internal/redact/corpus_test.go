@@ -137,7 +137,45 @@ token_file: /etc/app/token
 		secrets: []string{b64enc(b64enc(ghe))}, benign: []string{"x ", " y"}})
 	cs = append(cs, testCase{name: "base64_of_nothing", text: "id " + b64enc("just some words, nothing to hide here") + "\nsum " + sum256 + "\n",
 		benign: []string{b64enc("just some words, nothing to hide here"), sum256}})
+	// Percent encoding and Unicode escapes. A secret can start in plain text and go on encoded.
+	pct := func(s string) string {
+		var sb strings.Builder
+		for _, r := range s {
+			if r < 0x80 && strings.ContainsRune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", r) {
+				sb.WriteRune(r)
+			} else {
+				fmt.Fprintf(&sb, "%%%02X", r)
+			}
+		}
+		return sb.String()
+	}
+	uni := func(s string) string {
+		var sb strings.Builder
+		for _, r := range s {
+			fmt.Fprintf(&sb, `\u%04x`, r)
+		}
+		return sb.String()
+	}
+	pw := "p@ss/" + rs(10, alnum) + "!"
+	cs = append(cs, testCase{name: "percent_url", text: "GET /login?user=app&password=" + pw[:1] + pct(pw[1:]) + "&next=/home HTTP/1.1\n",
+		secrets: []string{pct(pw[1:])}, benign: []string{"GET /login?user=app&"}})
+	cs = append(cs, testCase{name: "percent_token", text: "url https://example.org/?t=" + pct(ghe) + " ok\n",
+		secrets: []string{ghe}, benign: []string{"url https://example.org/?t="}})
+	cs = append(cs, testCase{name: "unicode_escape_json", text: `{"password": "` + uni(kv[len("password="):]) + `", "ok": true}` + "\n",
+		secrets: []string{uni(kv[len("password="):])}, benign: []string{`{"password": "`, `"ok": true}`}})
+	cs = append(cs, testCase{name: "unicode_codepoints", text: "token: " + uniCP(ghe) + "\nend\n",
+		secrets: []string{uniCP(ghe)}, benign: []string{"token: ", "end"}})
+	cs = append(cs, testCase{name: "percent_harmless", text: "GET /a%20b/c%2Fd?q=hello%20world HTTP/1.1\nTitle: caf\\u00e9 au lait\n",
+		benign: []string{"GET /a%20b/c%2Fd?q=hello%20world HTTP/1.1", `caf\u00e9 au lait`}})
 	return cs
+}
+
+func uniCP(s string) string {
+	var sb strings.Builder
+	for _, r := range s {
+		fmt.Fprintf(&sb, "U+%04X ", r)
+	}
+	return sb.String()
 }
 
 func b64enc(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }

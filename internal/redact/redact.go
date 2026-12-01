@@ -126,7 +126,8 @@ func Redact(text []byte) (out []byte, found []string, err error) {
 // hit is a secret that a rule found, and where the match is in the text.
 type hit struct {
 	secret     string
-	start, end int
+	start, end int // the match
+	from, to   int // the secret, inside the match
 }
 
 // findAll gives what the rules find in the text, and the names of the rules.
@@ -165,15 +166,16 @@ func (r *rule) hasKeyword(lower string) bool {
 func (r *rule) find(text string) []hit {
 	var out []hit
 	for _, ix := range r.re.FindAllStringIndex(text, -1) {
+		lead := len(text[ix[0]:ix[1]]) - len(strings.TrimLeft(text[ix[0]:ix[1]], "\n"))
 		match := strings.Trim(text[ix[0]:ix[1]], "\n")
-		secret := match
-		if g := r.re.FindStringSubmatch(match); len(g) >= 2 {
+		secret, from := match, 0
+		if g := r.re.FindStringSubmatchIndex(match); len(g) >= 4 {
 			if r.group > 0 {
-				secret = g[r.group]
+				from, secret = g[2*r.group], match[g[2*r.group]:g[2*r.group+1]]
 			} else {
-				for _, s := range g[1:] {
-					if s != "" {
-						secret = s
+				for i := 2; i+1 < len(g); i += 2 {
+					if g[i] >= 0 && g[i+1] > g[i] {
+						from, secret = g[i], match[g[i]:g[i+1]]
 						break
 					}
 				}
@@ -186,7 +188,8 @@ func (r *rule) find(text string) []hit {
 		if global.allows(secret, match, line) || r.allowed(secret, match, line) {
 			continue
 		}
-		out = append(out, hit{secret, ix[0], ix[1]})
+		at := ix[0] + lead + from
+		out = append(out, hit{secret, ix[0], ix[1], at, at + len(secret)})
 	}
 	return out
 }

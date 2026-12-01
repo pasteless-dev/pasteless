@@ -224,3 +224,31 @@ func TestReplaceRanges(t *testing.T) {
 		}
 	}
 }
+
+func TestPercentAndUnicode(t *testing.T) {
+	for name, tc := range map[string]struct{ in, want string }{
+		"plain text before the escape goes too": {"password=p%40ssword%21 done\n", "password=" + Mark + " done\n"},
+		"unicode escape, two backslashes":       {`{"token": "\\u0067\\u0068\\u0070\\u005f` + "aB3dE5gH7jaB3dE5gH7jaB3dE5gH7jKl9mNo" + `"}`, `{"token": "` + Mark + `"}`},
+		"not an escape":                         {"100% sure, 50%\\ndone \\u12 \\uZZZZ\n", "100% sure, 50%\\ndone \\u12 \\uZZZZ\n"},
+		"a control character in an escape":      {"a%00b%01c password=hunter22secret\n", "a%00b%01c password=" + Mark + "\n"},
+	} {
+		out, _, err := Redact([]byte(tc.in))
+		if err != nil || string(out) != tc.want {
+			t.Errorf("%s:\n  in   %q\n  got  %q\n  want %q (%v)", name, tc.in, out, tc.want, err)
+		}
+	}
+	for in, want := range map[string]string{
+		"a%20b%2Fc": "a b/c", "%41": "A", "100%": "100%", "%zz": "%zz", "%00": "", "%7f": "", "x%C3%A9": "",
+	} {
+		if got := decodePercent(in); got != want {
+			t.Errorf("decodePercent(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{
+		`\u0041\u0042`: "AB", `\\u0041`: "A", "U+0041 U+0042 ": "AB", "U+0041": "A", `\U0041`: "A", `\u00e9`: "é",
+	} {
+		if got := decodeUnicode(in); got != want {
+			t.Errorf("decodeUnicode(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -4,28 +4,27 @@ import (
 	"encoding/base64"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
-// Decoding follows the decoder of gitleaks, for base64 and hex. A text that is encoded is decoded
-// in its place, and the rules run again on the result. A secret that a rule finds in a decoded
-// part is not in the text as it is, so the whole encoded part is replaced. A part can hold
+// Decoding follows the decoder of gitleaks: percent encoding, Unicode escapes, hex and base64. A
+// text that is encoded is decoded in its place, and the rules run again on the result. A secret
+// that a rule finds there is not in the text as it is, so the text that it comes from is replaced:
+// all of the encoded part, and the plain text around it that belongs to the secret. A part can hold
 // another encoded part, so this runs up to maxDepth times.
-//
-// The decoder of gitleaks also does percent encoding and Unicode escapes. This one does not.
 
 const maxDepth = 5 // the same as the default of gitleaks
 
-// An encoded part is a run of 32 or more hex digits, or a run of 16 or more characters of base64.
-// The hex form comes first, so it wins where both match.
-var encoded = regexp.MustCompile(`([0-9A-Fa-f]{32,})|([\w/+-]{16,}={0,2})`)
+// An encoded part is, in this order of choice: from a % escape to the last one on the line; a run of
+// U+XXXX or of \uXXXX; a run of 32 or more hex digits; a run of 16 or more characters of base64.
+var encoded = regexp.MustCompile(`(%[0-9A-Fa-f]{2}(?:.*%[0-9A-Fa-f]{2})?)` +
+	`|((?:U\+[0-9A-Fa-f]{4}(?:\s|$))+|(?i:(?:\\{1,2}u[0-9A-Fa-f]{4})+))` +
+	`|([0-9A-Fa-f]{32,})` +
+	`|([\w/+-]{16,}={0,2})`)
 
-// segment is a part that was decoded. start and end are its place in the decoded text. orig is
-// where the encoded part was in the original text.
-type segment struct {
-	start, end int
-	orig       [2]int
-}
+// segment is a part that was decoded. start and end are its place in the decoded text.
+type segment struct{ start, end int }
 
 // decodePass decodes each encoded part of the text, in its place. src says, for each byte of the
 // text, where it comes from in the original text (nil: the byte is where it was). It gives the new
@@ -45,10 +44,15 @@ func decodePass(text string, src [][2]int) (string, [][2]int, []segment) {
 	)
 	for _, m := range encoded.FindAllStringSubmatchIndex(text, -1) {
 		var dec string
-		if m[2] >= 0 {
-			dec = decodeHex(text[m[0]:m[1]])
-		} else {
-			dec = decodeBase64(text[m[0]:m[1]])
+		switch part := text[m[0]:m[1]]; {
+		case m[2] >= 0:
+			dec = decodePercent(part)
+		case m[4] >= 0:
+			dec = decodeUnicode(part)
+		case m[6] >= 0:
+			dec = decodeHex(part)
+		default:
+			dec = decodeBase64(part)
 		}
 		if dec == "" {
 			continue
@@ -59,9 +63,9 @@ func decodePass(text string, src [][2]int) (string, [][2]int, []segment) {
 			o := at(src, i)
 			orig = [2]int{min(orig[0], o[0]), max(orig[1], o[1])}
 		}
-		segs = append(segs, segment{sb.Len(), sb.Len() + len(dec), orig})
+		segs = append(segs, segment{sb.Len(), sb.Len() + len(dec)})
 		sb.WriteString(dec)
-		for range dec {
+		for range len(dec) {
 			next = append(next, orig)
 		}
 		last = m[1]
@@ -97,12 +101,16 @@ func scan(text string, rs []rule) (values []string, ranges [][2]int, names map[s
 		hits, n := findAll(next, rs)
 		for _, h := range hits {
 			// A match that is in no decoded part was found in an earlier pass.
-			for _, s := range segs {
-				if h.start < s.end && s.start < h.end {
-					values = append(values, h.secret)
-					ranges = append(ranges, s.orig)
-				}
+			if !slices.ContainsFunc(segs, func(s segment) bool { return h.start < s.end && s.start < h.end }) {
+				continue
 			}
+			values = append(values, h.secret)
+			// The secret can have plain text next to the decoded part: take all of it.
+			r := nsrc[h.from]
+			for i := h.from + 1; i < h.to; i++ {
+				r = [2]int{min(r[0], nsrc[i][0]), max(r[1], nsrc[i][1])}
+			}
+			ranges = append(ranges, r)
 		}
 		for k := range n {
 			names[k] = true
@@ -140,6 +148,42 @@ func printable(b []byte) bool {
 		}
 	}
 	return true
+}
+
+// decodePercent decodes the % escapes of a text. It gives "" when an escape is not printable text.
+func decodePercent(s string) string {
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) && isHex(s[i+1]) && isHex(s[i+2]) {
+			c := unhex(s[i+1])<<4 | unhex(s[i+2])
+			if !printable([]byte{c}) {
+				return ""
+			}
+			b = append(b, c)
+			i += 2
+			continue
+		}
+		b = append(b, s[i])
+	}
+	return string(b)
+}
+
+var unicodeEscape = regexp.MustCompile(`U\+([0-9A-Fa-f]{4})\s?|(?i:\\{1,2}u([0-9A-Fa-f]{4}))`)
+
+// decodeUnicode replaces each U+XXXX and each \uXXXX by its character.
+func decodeUnicode(s string) string {
+	return unicodeEscape.ReplaceAllStringFunc(s, func(m string) string {
+		h := strings.TrimLeft(strings.TrimRight(m, " \t\n\r\f\v"), `U+\uU`)
+		n, err := strconv.ParseUint(h, 16, 32)
+		if err != nil {
+			return m
+		}
+		return string(rune(n))
+	})
+}
+
+func isHex(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
 // decodeBase64 decodes standard base64 or base64url. It gives "" for a text that has no digit,
