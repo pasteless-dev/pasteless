@@ -56,6 +56,7 @@ const (
 	overlayHelp
 	overlayWho
 	overlayInvite
+	overlayLog
 )
 
 type inviteStage int
@@ -74,7 +75,9 @@ type tuiModel struct {
 
 	width, height int
 	reviews       []*Review // the reviews that wait. One for each runner, usually
-	cur           int
+	active        string    // the runner on the screen. "": the first one that exists
+	shownID       string    // the review on the screen, when the runner has several
+	last          map[string]lastDecision
 	scroll        int // the first line that the screen shows
 	overlay       overlayKind
 	inv           struct {
@@ -85,8 +88,20 @@ type tuiModel struct {
 		str   string // the string of the invite alone
 		err   string
 	}
-	online   []string
-	watched  map[string]bool // runners for which the UI sent `watch`
+	online  []string
+	watched map[string]bool // runners for which the UI sent `watch`
+
+	// Follow strong advice (tui_auto.go, ADR 0027)
+	levels  map[string]autoLevel // by runner. A runner that is not here has the default level
+	pending map[string]time.Time // review ID -> when the UI approves it
+	manual  map[string]bool      // reviews that the user took over
+	confirm struct {
+		env   string
+		until time.Time
+	}
+	autolog     []autoEntry
+	autoTicking bool
+
 	notice   string
 	noticeAt time.Time
 	err      error // the reason why the UI stops, if it is not the user
@@ -100,7 +115,9 @@ type (
 )
 
 func newTUIModel(u *UI, nb *noticeBuffer, out io.Writer) *tuiModel {
-	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{}}
+	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{},
+		levels: map[string]autoLevel{}, pending: map[string]time.Time{}, manual: map[string]bool{},
+		last: map[string]lastDecision{}}
 	for _, f := range u.early { // frames that came while the UI started
 		m.onFrame(f)
 	}
@@ -191,49 +208,163 @@ func (m *tuiModel) addReview(s *protocol.Sealed) {
 		m.setNotice(fmt.Sprintf("I ignored a review that is not valid: %v", err))
 		return
 	}
+	shown := m.current()
 	for i, x := range m.reviews {
 		if x.Msg.ID == r.Msg.ID {
+			delete(m.pending, r.Msg.ID) // a new review: the old pause and the old takeover end
+			delete(m.manual, r.Msg.ID)
 			m.reviews[i] = r
-			if i == m.cur {
+			if shown != nil && shown.Msg.ID == r.Msg.ID {
 				m.scroll = 0
 				m.setNotice("The runner made a new review of " + r.Msg.ID + ". This is the new one.")
 			}
 			return
 		}
 	}
-	m.reviews = append(m.reviews, r)
+	if m.activeEnv() == "" {
+		m.active = r.Msg.Env // no runner was on the screen: this review shows at once
+	}
+	m.reviews = append(m.reviews, r) // a review of another runner does not take the screen
 }
 
 // ---- keys ----
 
-func (m *tuiModel) current() *Review {
-	if m.cur < 0 || m.cur >= len(m.reviews) {
-		return nil
+// runners are the runners that are online or that have a review, in order.
+func (m *tuiModel) runners() []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(e string) {
+		if e != "" && !seen[e] {
+			seen[e], out = true, append(out, e)
+		}
 	}
-	return m.reviews[m.cur]
+	for _, e := range m.online {
+		add(e)
+	}
+	for _, r := range m.reviews {
+		add(r.Msg.Env)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// activeEnv is the runner on the screen: the one that the user chose, or the first one.
+func (m *tuiModel) activeEnv() string {
+	rs := m.runners()
+	for _, e := range rs {
+		if e == m.active {
+			return e
+		}
+	}
+	if len(rs) > 0 {
+		return rs[0]
+	}
+	return ""
+}
+
+// current is the review on the screen: the review of the runner on the screen. When
+// the runner has several, the one that n chose, or the first.
+func (m *tuiModel) current() *Review {
+	env := m.activeEnv()
+	var first *Review
+	for _, r := range m.reviews {
+		if r.Msg.Env != env {
+			continue
+		}
+		if r.Msg.ID == m.shownID {
+			return r
+		}
+		if first == nil {
+			first = r
+		}
+	}
+	return first
+}
+
+// others are the reviews that wait and are not on the screen.
+func (m *tuiModel) others() []*Review {
+	cur := m.current()
+	var out []*Review
+	for _, r := range m.reviews {
+		if r != cur {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func (m *tuiModel) next(step int) {
-	if n := len(m.reviews); n > 1 {
-		m.cur = (m.cur + step + n) % n
-		m.scroll = 0
+	rs := m.runners()
+	n := len(rs)
+	if n < 2 {
+		return
 	}
+	i := 0
+	for j, e := range rs {
+		if e == m.activeEnv() {
+			i = j
+		}
+	}
+	m.active, m.shownID, m.scroll = rs[(i+step+n)%n], "", 0
+}
+
+// nextReview goes to the next or the previous review that waits, of any runner (n, p).
+func (m *tuiModel) nextReview(step int) {
+	n := len(m.reviews)
+	if n == 0 {
+		return
+	}
+	idx := -1
+	cur := m.current()
+	for i, r := range m.reviews {
+		if r == cur {
+			idx = i
+		}
+	}
+	j := (idx + step + n) % n
+	if idx < 0 && step < 0 {
+		j = n - 1
+	}
+	r := m.reviews[j]
+	m.active, m.shownID, m.scroll = r.Msg.Env, r.Msg.ID, 0
 }
 
 func (m *tuiModel) decide(approve bool) {
-	r := m.current()
-	if r == nil {
-		return
+	if r := m.current(); r != nil {
+		m.decideReview(r, approve, false)
 	}
+}
+
+// lastDecision is the last decision for a runner. The screen of a runner that has no
+// review shows it.
+type lastDecision struct {
+	id       string
+	approved bool
+	byAdvice bool
+	at       time.Time
+}
+
+// decideReview signs and sends the decision, and takes the review off the screen. It
+// tells if it did.
+func (m *tuiModel) decideReview(r *Review, approve, byAdvice bool) bool {
 	if err := m.u.decide(r, approve); err != nil {
 		m.setNotice("I could not send the decision: " + err.Error())
-		return
+		return false
 	}
-	m.reviews = append(m.reviews[:m.cur], m.reviews[m.cur+1:]...)
-	if m.cur >= len(m.reviews) {
-		m.cur = 0
+	for i, x := range m.reviews {
+		if x.Msg.ID == r.Msg.ID {
+			m.reviews = append(m.reviews[:i], m.reviews[i+1:]...)
+			break
+		}
 	}
+	m.last[r.Msg.Env] = lastDecision{id: r.Msg.ID, approved: approve, byAdvice: byAdvice, at: m.now()}
+	if m.shownID == r.Msg.ID {
+		m.shownID = ""
+	}
+	delete(m.pending, r.Msg.ID)
+	delete(m.manual, r.Msg.ID)
 	m.scroll = 0
+	return true
 }
 
 // enter does what the advice says. With no advice, or for a request that the
@@ -257,7 +388,7 @@ func (m *tuiModel) enter() {
 }
 
 func (m *tuiModel) bodyHeight() int {
-	if h := m.height - 5; h > 1 {
+	if h := m.height - 6; h > 1 {
 		return h
 	}
 	return 1
@@ -296,6 +427,8 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = ""
 		}
 		cmd = tick()
+	case autoTickMsg:
+		m.autoTicking = false
 	case copiedMsg:
 		if msg.err != nil {
 			m.setNotice("I could not copy: " + msg.err.Error())
@@ -310,6 +443,12 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.pullNotices()
+	m.autoEvaluate()
+	if len(m.pending) > 0 && !m.autoTicking {
+		m.autoTicking = true
+		cmd = tea.Batch(cmd, autoTick())
+	}
+	m.pullNotices()
 	m.clampScroll()
 	return m, cmd
 }
@@ -319,6 +458,7 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 	if key == "ctrl+c" {
 		return true, nil
 	}
+	m.cancelPending() // a key means that the user is here: no approval by the UI now
 	switch m.overlay {
 	case overlayHelp:
 		m.overlay = overlayNone
@@ -331,16 +471,35 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 			m.scrollKey(key)
 		}
 		return false, nil
+	case overlayLog:
+		switch key {
+		case "esc", "l", "q":
+			m.overlay = overlayNone
+		default:
+			m.scrollKey(key)
+		}
+		return false, nil
 	case overlayInvite:
 		return false, m.inviteKey(k)
+	}
+	if key != "3" {
+		m.confirm.env = "" // any other key cancels the first press of 3
 	}
 	switch key {
 	case "q":
 		return true, nil
-	case "tab", "right", "n":
+	case "0", "1", "2", "3":
+		m.setLevel(autoLevel(key[0] - '0'))
+	case "l":
+		m.overlay, m.scroll = overlayLog, 0
+	case "tab", "right":
 		m.next(1)
-	case "shift+tab", "left", "p":
+	case "shift+tab", "left":
 		m.next(-1)
+	case "n":
+		m.nextReview(1)
+	case "p":
+		m.nextReview(-1)
 	case "a":
 		m.decide(true)
 	case "d":
@@ -490,7 +649,7 @@ func wrap(text string, width int, indent string) []string {
 
 // reviewLines is the review in the order of design 6.1. Every text of an agent or
 // of a host goes through safe.
-func reviewLines(r *Review, now time.Time, width int) []string {
+func reviewLines(r *Review, now time.Time, width int, auto string) []string {
 	rv := &r.Msg
 	place := map[string]string{}
 	for _, f := range rv.Facts {
@@ -560,6 +719,9 @@ func reviewLines(r *Review, now time.Time, width int) []string {
 		l = append(l, "Auto-accept: possible")
 	} else {
 		l = append(l, wrap("Auto-accept: blocked — "+safe(strings.Join(rv.Blockers, "; ")), width, "")...)
+	}
+	if auto != "" {
+		l = append(l, wrap(auto, width, "")...)
 	}
 	if !now.Before(rv.Expires) {
 		l = append(l, styleBad.Render("!! This review has expired by the clock of the runner. The runner will refuse an approval."))
@@ -675,8 +837,13 @@ func helpLines() []string {
 		"               press a or d.",
 		"  a            approve",
 		"  d            decline",
-		"  tab          the review of the next runner (shift+tab: the previous one)",
+		"  tab          the next runner (shift+tab: the previous one)",
+		"  n            the next review that waits, of any runner (p: the previous one)",
 		"  up, down     scroll the review (also j, k, pgup, pgdn, home, end)",
+		"  0 1 2 3      follow strong advice on this runner: 0 off, 1 deny always,",
+		"               2 also accept read-only, 3 also accept writes (press 3 twice)",
+		"  space        stops an approval that the UI is about to make (any key does)",
+		"  l            the decisions that the UI made by advice",
 		"  w            who is in your keyrings, and which runners are online",
 		"  i            invite a sandbox, a device or a runner",
 		"  ?            this help",
@@ -731,6 +898,8 @@ func (m *tuiModel) bodyLines() []string {
 		return helpLines()
 	case overlayWho:
 		return m.whoLines()
+	case overlayLog:
+		return m.logLines()
 	case overlayInvite:
 		var out []string
 		for _, line := range m.inviteLines() {
@@ -748,11 +917,14 @@ func (m *tuiModel) bodyLines() []string {
 	r := m.current()
 	if r == nil {
 		var l []string
-		l = append(l, "", "  No review is waiting.", "")
-		if len(m.online) > 0 {
-			l = append(l, "  Online: "+strings.Join(m.online, ", "))
+		env := m.activeEnv()
+		if env == "" {
+			l = append(l, "", "  No runner is online.")
 		} else {
-			l = append(l, styleDim.Render("  No runner is online."))
+			l = append(l, "", "  Nothing is waiting on "+safe(env)+".")
+			if d, ok := m.last[env]; ok {
+				l = append(l, "", "  "+m.lastText(d))
+			}
 		}
 		l = append(l, "")
 		for _, h := range wrap("A request of an agent shows here when it comes. w shows who is in your keyrings, i makes an invite.", w-2, "  ") {
@@ -760,7 +932,7 @@ func (m *tuiModel) bodyLines() []string {
 		}
 		return l
 	}
-	return reviewLines(r, m.now(), w)
+	return reviewLines(r, m.now(), w, m.autoLineFor(r))
 }
 
 func (m *tuiModel) header() string {
@@ -769,23 +941,88 @@ func (m *tuiModel) header() string {
 		name = m.u.id.User.Latest().Name
 	}
 	left := " pasteless · " + safe(name)
-	if len(m.online) > 0 {
-		left += " · online: " + strings.Join(m.online, ", ")
+	right, warn := m.headerRight()
+	warnWidth := 0
+	if warn != "" {
+		warn = " " + warn + " "
+		warnWidth = lipgloss.Width(warn)
 	}
-	right := "nothing waiting "
-	if n := len(m.reviews); n > 0 {
-		right = fmt.Sprintf("review %d of %d", m.cur+1, n)
-		if n > 1 {
-			right += " · tab: next"
-		}
-		right += " "
-	}
-	pad := m.width - lipgloss.Width(left) - lipgloss.Width(right)
+	pad := m.width - lipgloss.Width(left) - lipgloss.Width(right) - warnWidth
 	if pad < 1 {
 		pad = 1
-		left = ansi.Truncate(left, max(1, m.width-lipgloss.Width(right)-1), "…")
+		left = ansi.Truncate(left, max(1, m.width-lipgloss.Width(right)-warnWidth-1), "…")
 	}
-	return styleHead.Render(left + strings.Repeat(" ", pad) + right)
+	out := styleHead.Render(left + strings.Repeat(" ", pad) + right)
+	if warn != "" {
+		out += styleIrrev.Render(warn)
+	}
+	return out
+}
+
+// headerRight says which runner is on the screen, how to go to another one or to
+// another review, and, in a different color, which other runner accepts by advice.
+func (m *tuiModel) headerRight() (right, warn string) {
+	env := m.activeEnv()
+	if env == "" {
+		return "no runner is online ", ""
+	}
+	rs := m.runners()
+	right = "runner " + safe(env)
+	if len(rs) > 1 {
+		i := 0
+		for j, e := range rs {
+			if e == env {
+				i = j
+			}
+		}
+		right += fmt.Sprintf(", %d of %d · tab: next", i+1, len(rs))
+	}
+	switch others := m.others(); {
+	case len(others) == 1 && others[0].Msg.Env == env:
+		right += " · n: another review"
+	case len(others) == 1:
+		right += " · n: " + safe(others[0].Msg.Env) + " has a review"
+	case len(others) > 1:
+		right += fmt.Sprintf(" · n: %d more reviews", len(others))
+	}
+	right += " "
+	var accepts []string
+	for _, e := range rs {
+		switch m.levelOf(e) {
+		case autoAcceptRead:
+			if e != env {
+				accepts = append(accepts, safe(e)+" accepts reads")
+			}
+		case autoAcceptWrite:
+			if e != env {
+				accepts = append(accepts, safe(e)+" accepts writes")
+			}
+		}
+	}
+	return right, strings.Join(accepts, ", ")
+}
+
+// lastText says what the last decision for a runner was, and how long ago.
+func (m *tuiModel) lastText(d lastDecision) string {
+	word := "declined"
+	if d.approved {
+		word = "approved"
+	}
+	who := "by you"
+	if d.byAdvice {
+		who = "by advice"
+	}
+	ago := m.now().Sub(d.at)
+	var when string
+	switch {
+	case ago < 90*time.Second:
+		when = fmt.Sprintf("%d s ago", int(ago.Seconds()))
+	case ago < 90*time.Minute:
+		when = fmt.Sprintf("%d min ago", int(ago.Minutes()))
+	default:
+		when = fmt.Sprintf("%d h ago", int(ago.Hours()))
+	}
+	return fmt.Sprintf("Last: %s %s %s, %s", safe(d.id), word, who, when)
 }
 
 func (m *tuiModel) keysLine() string {
@@ -799,14 +1036,19 @@ func (m *tuiModel) keysLine() string {
 			}
 		}
 		k = append(k, "a approve", "d decline")
-		if len(m.reviews) > 1 {
-			k = append(k, "tab next")
+	}
+	if m.overlay == overlayNone {
+		if len(m.runners()) > 1 {
+			k = append(k, "tab next runner")
+		}
+		if len(m.others()) > 0 {
+			k = append(k, "n next review")
 		}
 	}
 	switch m.overlay {
 	case overlayNone:
-		k = append(k, "? help", "q quit", "w who", "i invite")
-	case overlayWho:
+		k = append(k, "? help", "q quit", "0-3 follow advice", "l log", "w who", "i invite")
+	case overlayWho, overlayLog:
 		k = append(k, "up/down scroll", "esc back")
 	case overlayInvite:
 		k = append(k, "esc back")
@@ -839,6 +1081,7 @@ func (m *tuiModel) View() string {
 	}
 	var b strings.Builder
 	b.WriteString(m.header() + "\n")
+	b.WriteString(ansi.Truncate(m.settingsLine(), w, "") + "\n")
 	b.WriteString(strings.Repeat("─", w) + "\n")
 	for _, l := range shown {
 		b.WriteString(ansi.Truncate(" "+l, w, "") + "\n")

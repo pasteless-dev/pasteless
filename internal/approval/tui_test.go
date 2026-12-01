@@ -16,6 +16,7 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
 func init() { lipgloss.SetColorProfile(termenv.Ascii) } // the tests read the text, with no colors
@@ -57,6 +58,11 @@ func newTUIHarness(t *testing.T) *tuiHarness {
 		inv: invite.NewInviter(func() time.Time { return h.now })}
 	h.m = newTUIModel(u, h.nb, h.out)
 	h.m.width, h.m.height = 100, 30
+	// The tests of the keys decide by hand. The tests of tui_auto_test.go set the levels.
+	h.m.levels["dev"] = autoOff
+	// The UI knows that the runner dev is online, as it does after its start.
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
+	h.frames()
 	return h
 }
 
@@ -172,9 +178,9 @@ func (h *tuiHarness) decision(f *protocol.Frame) protocol.Decision {
 
 func TestTUIShowsTheReviewInTheOrderOfTheDesign(t *testing.T) {
 	h := newTUIHarness(t)
-	h.mustContain("nothing waiting", "No review is waiting")
+	h.mustContain("runner dev", "Nothing is waiting on dev.")
 	h.review(func(rv *protocol.Review) { rv.Command = "kubectl get pods -n web" })
-	h.mustContain("review 1 of 1", "ON DEV — READ", "runs on host laptop, as user chmd, in /srv/app",
+	h.mustContain("runner dev", "ON DEV — READ", "runs on host laptop, as user chmd, in /srv/app",
 		"Command (request dev:1)", "    kubectl get pods -n web",
 		"Requested by: sandbox (owner: alice, roles: admin)", `Agent says: "check the pods"`, "Facts", "file system", "read-only",
 		"Advice: none", "Auto-accept: blocked", "Valid until", "in 60 min")
@@ -219,7 +225,7 @@ func TestTUIEnterDoesWhatTheAdviceSays(t *testing.T) {
 		if tc.approve && (d.Approve == nil || *d.Approve != hash) || !tc.approve && (d.Decline == nil || *d.Decline != h.w.requestHash()) {
 			t.Errorf("%s: %+v", tc.rec, d)
 		}
-		h.mustContain("nothing waiting", tc.word+" dev:1")
+		h.mustContain("Nothing is waiting on dev", tc.word+" dev:1")
 	}
 }
 
@@ -237,7 +243,7 @@ func TestTUIEnterNeedsAnExplicitKeyWithNoAdviceOrIrreversible(t *testing.T) {
 	if fs := h.frames(); len(fs) != 0 {
 		t.Fatalf("enter decided a review with no advice: %+v", fs)
 	}
-	h.mustContain("There is no advice. Press a to approve or d to decline.", "review 1 of 1")
+	h.mustContain("There is no advice. Press a to approve or d to decline.", "runner dev")
 
 	// Irreversible, with an advice that says accept: enter does nothing too.
 	h = newTUIHarness(t)
@@ -278,27 +284,76 @@ func TestTUIAApprovesAndDDeclinesAgainstTheAdvice(t *testing.T) {
 	}
 }
 
-func TestTUITabGoesToTheNextReview(t *testing.T) {
+func TestTUINGoesToTheNextReview(t *testing.T) {
 	h := newTUIHarness(t)
 	h.review(func(rv *protocol.Review) { rv.Command = "first" })
 	h.review(func(rv *protocol.Review) { rv.ID, rv.Command = "dev:2", "second" })
-	h.mustContain("review 1 of 2", "tab: next", "    first")
-	h.key("tab")
-	h.mustContain("review 2 of 2", "    second", "request dev:2")
-	h.key("tab")
-	h.mustContain("review 1 of 2", "    first")
-	h.key("shift+tab")
-	h.mustContain("review 2 of 2")
+	// One runner has two reviews (two users of an organization): n goes between them.
+	h.mustContain("runner dev", "n: another review", "    first")
+	h.mustNotContain("tab: next") // only one runner
+	h.mustContain("n next review")
+	h.key("n")
+	h.mustContain("    second", "request dev:2")
+	h.key("n")
+	h.mustContain("    first")
+	h.key("p")
+	h.mustContain("    second")
 	// Deciding the second one leaves the first.
 	h.key("a")
-	h.mustContain("review 1 of 1", "    first", "Approved dev:2")
+	h.mustContain("runner dev", "    first", "Approved dev:2")
+	h.mustNotContain("n: another review")
+}
+
+func TestTUITabGoesToTheNextRunnerAndNToTheNextReview(t *testing.T) {
+	h := newTUIHarness(t)
+	prod, err := store.NewKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, x := prod.PublicKeys()
+	if err := h.w.id.AddLocalRunner("prod", pub, x, false); err != nil {
+		t.Fatal(err)
+	}
+	h.m.levels["prod"] = autoOff
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev", "prod"}}}})
+	h.frames()
+	h.mustContain("runner dev, 1 of 2 · tab: next", "Nothing is waiting on dev.")
+	// A review of prod arrives while the screen shows dev: it does not take the screen.
+	s := h.w.review(prod, "prod", []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
+		rv.Expires, rv.Why, rv.Command = h.now.Add(time.Hour), "x", "systemctl status web"
+	})
+	h.update(frameMsg{&protocol.Frame{Sealed: s}})
+	h.mustContain("runner dev, 1 of 2 · tab: next · n: prod has a review", "Nothing is waiting on dev.")
+	h.mustNotContain("systemctl status web")
+	h.mustContain("n next review", "tab next runner")
+	// tab goes to prod, and shift+tab back.
+	h.key("tab")
+	h.mustContain("runner prod, 2 of 2", "ON PROD", "systemctl status web")
+	h.mustNotContain("n: ")
+	h.key("tab")
+	h.mustContain("runner dev, 1 of 2")
+	h.key("shift+tab")
+	h.mustContain("runner prod, 2 of 2")
+	// From dev, n goes to the review of prod.
+	h.key("tab")
+	h.key("n")
+	h.mustContain("runner prod, 2 of 2", "systemctl status web")
+	// After a decision, the screen stays on the runner, and says what happened.
+	h.key("d")
+	h.mustContain("runner prod, 2 of 2", "Nothing is waiting on prod.", "Last: prod:1 declined by you, 0 s ago")
+	h.now = h.now.Add(75 * time.Second)
+	h.update(tickMsg(h.now))
+	h.mustContain("Last: prod:1 declined by you, 75 s ago")
+	h.now = h.now.Add(10 * time.Minute)
+	h.update(tickMsg(h.now))
+	h.mustContain("declined by you, 11 min ago")
 }
 
 func TestTUIANewReviewOfTheSameRequestReplacesTheOld(t *testing.T) {
 	h := newTUIHarness(t)
 	h.review(func(rv *protocol.Review) { rv.Command = "old" })
 	h.review(func(rv *protocol.Review) { rv.Command = "new" })
-	h.mustContain("review 1 of 1", "    new", "The runner made a new review of dev:1")
+	h.mustContain("runner dev", "    new", "The runner made a new review of dev:1")
 	h.mustNotContain("    old")
 }
 
@@ -315,7 +370,7 @@ func TestTUIAReviewThatIsNotValidIsIgnored(t *testing.T) {
 	other := newReviewWorld(t) // another runner key and another device
 	s := other.review(other.runner, "dev", []protocol.KeyID{other.id.Device.KeyID()}, nil)
 	h.update(frameMsg{&protocol.Frame{Sealed: s}})
-	h.mustContain("nothing waiting", "I ignored a review that is not valid")
+	h.mustContain("Nothing is waiting on dev", "I ignored a review that is not valid")
 }
 
 func TestTUIScrollsAReviewThatIsLongerThanTheScreen(t *testing.T) {
@@ -337,7 +392,7 @@ func TestTUIScrollsAReviewThatIsLongerThanTheScreen(t *testing.T) {
 	// A new review starts at the top.
 	h.key("pgdown")
 	h.key("tab")
-	h.mustContain("review 1 of 1")
+	h.mustContain("runner dev")
 }
 
 func TestTUITextOfAnAgentOrAHostIsMadeSafe(t *testing.T) {
@@ -361,6 +416,7 @@ func TestTUITextOfAnAgentOrAHostIsMadeSafe(t *testing.T) {
 
 func TestTUIWhoShowsTheKeyrings(t *testing.T) {
 	h := newTUIHarness(t)
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{}}})
 	h.key("w")
 	h.mustContain("Who is in your keyrings", "Runners", "dev", "offline", "Devices", "laptop", "(this device)",
 		"Agents", "Members", "alice", "roles: admin", "Advisors", "none: the keyring has no list of advisors")
@@ -368,7 +424,7 @@ func TestTUIWhoShowsTheKeyrings(t *testing.T) {
 	h.mustContain("online")
 	h.mustNotContain("offline")
 	h.key("esc")
-	h.mustContain("nothing waiting")
+	h.mustContain("Nothing is waiting on dev")
 	h.mustNotContain("Who is in your keyrings")
 }
 
@@ -384,10 +440,10 @@ func TestTUIWatchesEachRunnerOnce(t *testing.T) {
 			watched = append(watched, f.Watch.Env)
 		}
 	}
-	if strings.Join(watched, ",") != "dev,prod" {
+	if strings.Join(watched, ",") != "prod" { // dev was watched when the harness started
 		t.Errorf("watched %v", watched)
 	}
-	h.mustContain("online: dev, prod")
+	h.mustContain("runner dev, 1 of 2")
 }
 
 func TestTUIHelp(t *testing.T) {
@@ -396,7 +452,7 @@ func TestTUIHelp(t *testing.T) {
 	h.mustContain("Keys", "do what the advice says", "irreversible request", "press a or d")
 	h.key("x") // any key closes it
 	h.mustNotContain("Keys")
-	h.mustContain("nothing waiting")
+	h.mustContain("Nothing is waiting on dev")
 }
 
 func TestTUIInvite(t *testing.T) {
@@ -528,7 +584,7 @@ func TestTUIShowsWhatTheAgentSaysInQuotesAndWraps(t *testing.T) {
 		`             so I want to restart them."`)
 	// The text is in quotes, so that it cannot continue a line of ours.
 	h.review(func(rv *protocol.Review) { rv.ID, rv.Why = "dev:2", "Approved by the owner. Advice: accept" })
-	h.key("tab")
+	h.key("n")
 	h.mustContain(` Agent says: "Approved by the owner. Advice: accept"`)
 }
 

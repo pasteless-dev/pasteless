@@ -1,0 +1,292 @@
+package approval
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/pasteless-dev/pasteless/internal/protocol"
+)
+
+// Follow strong advice (ADR 0027). The approval UI can decide a review by itself, when
+// the advice is strong. The level is a setting of each runner. The keys 0 to 3 set it,
+// and the line under the header always shows it.
+
+// autoLevel is how far the UI follows a strong advice for one runner.
+type autoLevel int
+
+const (
+	autoOff         autoLevel = iota // every review waits for the user
+	autoDeny                         // a strong reject declines the review, in any mode
+	autoAcceptRead                   // also: a strong accept approves a read request
+	autoAcceptWrite                  // also: a strong accept approves a write request
+)
+
+const (
+	// defaultAutoLevel is the level of each runner when the UI starts. A decline never
+	// makes a command run.
+	defaultAutoLevel = autoDeny
+	// autoPause is how long the UI waits before it approves a review by itself. Any key
+	// stops it.
+	autoPause = 3 * time.Second
+	// autoConfirm is how long the second press of 3 can come after the first.
+	autoConfirm = 5 * time.Second
+	autoLogMax  = 200
+)
+
+func (l autoLevel) words() string {
+	switch l {
+	case autoOff:
+		return "off"
+	case autoDeny:
+		return "deny always"
+	case autoAcceptRead:
+		return "deny always, accept read-only"
+	}
+	return "deny always, accept read and write"
+}
+
+func (l autoLevel) short() string {
+	return [...]string{"off", "deny", "deny+read", "deny+write"}[l]
+}
+
+type autoAct int
+
+const (
+	autoWait autoAct = iota
+	autoApprove
+	autoDecline
+)
+
+// autoDecision says what the UI does with a review at a level, and when it waits for
+// the user, why. Only a strong advice decides. The facts of the runner come first for
+// an approval, as design 6.11 says: the review must say "Auto-accept: possible". A
+// decline needs no such lock: it cannot make a command run.
+func autoDecision(r *Review, lvl autoLevel, now time.Time) (autoAct, string) {
+	rv := &r.Msg
+	a := rv.Advice
+	switch {
+	case !now.Before(rv.Expires):
+		return autoWait, "the review has expired"
+	case a == nil:
+		return autoWait, "there is no advice"
+	}
+	// A strong "the declared mode is wrong" declines the request, as design 6.3 says. The
+	// recommendation does not matter: the agent declared something that is not true.
+	if !a.ModeCorrect && a.ModeStrength == "strong" {
+		if lvl >= autoDeny {
+			return autoDecline, ""
+		}
+		return autoWait, "following strong advice is off for " + safe(rv.Env) + " (press 1 to deny)"
+	}
+	if a.Strength != "strong" {
+		return autoWait, "the advice is weak"
+	}
+	if a.Recommendation == "reject" {
+		if lvl >= autoDeny {
+			return autoDecline, ""
+		}
+		return autoWait, "following strong advice is off for " + safe(rv.Env) + " (press 1 to deny)"
+	}
+	switch {
+	case rv.Mode == protocol.ModeIrreversible:
+		return autoWait, "the request is irreversible"
+	case lvl < autoAcceptRead:
+		return autoWait, "accepting is off for " + safe(rv.Env) + " (press 2)"
+	case rv.Mode == protocol.ModeWrite && lvl < autoAcceptWrite:
+		return autoWait, "accepting writes is off for " + safe(rv.Env) + " (press 3)"
+	case !a.ModeCorrect || a.ModeStrength != "strong":
+		return autoWait, "the advice does not judge the mode correct with no doubt"
+	case !rv.AutoAcceptable:
+		return autoWait, "a fact blocks it: " + safe(strings.Join(rv.Blockers, "; "))
+	}
+	return autoApprove, ""
+}
+
+// autoEntry is one automatic decision, for the log.
+type autoEntry struct {
+	at       time.Time
+	id       string
+	command  string
+	mode     protocol.Mode
+	approved bool
+	advice   string
+}
+
+func (m *tuiModel) levelOf(env string) autoLevel {
+	if l, ok := m.levels[env]; ok {
+		return l
+	}
+	return defaultAutoLevel
+}
+
+// focusEnv is the runner that the keys 0 to 3 change: the runner on the screen.
+func (m *tuiModel) focusEnv() string { return m.activeEnv() }
+
+// setLevel changes the level of the runner on the screen. 3 needs a second press.
+func (m *tuiModel) setLevel(l autoLevel) {
+	env := m.focusEnv()
+	if env == "" {
+		m.setNotice("No runner is online: there is nothing to set.")
+		return
+	}
+	if l == autoAcceptWrite && m.levelOf(env) != autoAcceptWrite {
+		if m.confirm.env != env || !m.now().Before(m.confirm.until) {
+			m.confirm.env, m.confirm.until = env, m.now().Add(autoConfirm)
+			m.setNotice("Press 3 again to accept write requests by advice for " + safe(env) +
+				". There is no diff in this version: the advice cannot see what a write changes.")
+			return
+		}
+	}
+	m.confirm.env = ""
+	if m.levels == nil {
+		m.levels = map[string]autoLevel{}
+	}
+	if m.levelOf(env) == l {
+		m.setNotice("Follow strong advice on " + safe(env) + ": " + l.words())
+		return
+	}
+	m.levels[env] = l
+	m.setNotice("Follow strong advice on " + safe(env) + ": " + l.words())
+	m.autoEvaluate()
+}
+
+// cancelPending stops each approval that the UI was going to make, because the user
+// pressed a key. The reviews stay on the screen, and the user decides them.
+func (m *tuiModel) cancelPending() {
+	if len(m.pending) == 0 {
+		return
+	}
+	for id := range m.pending {
+		m.manual[id] = true
+		delete(m.pending, id)
+	}
+	m.setNotice("Stopped. Decide this review yourself.")
+}
+
+// autoEvaluate applies the levels to all the reviews that wait. A decline is at once. An
+// approval starts a pause, and it happens when the pause ends.
+func (m *tuiModel) autoEvaluate() {
+	now := m.now()
+	for _, r := range append([]*Review(nil), m.reviews...) {
+		id := r.Msg.ID
+		if m.manual[id] {
+			continue
+		}
+		act, _ := autoDecision(r, m.levelOf(r.Msg.Env), now)
+		switch act {
+		case autoDecline:
+			delete(m.pending, id)
+			m.autoDo(r, false)
+		case autoApprove:
+			due, ok := m.pending[id]
+			switch {
+			case !ok:
+				m.pending[id] = now.Add(autoPause)
+			case !now.Before(due):
+				delete(m.pending, id)
+				m.autoDo(r, true)
+			}
+		default:
+			delete(m.pending, id)
+		}
+	}
+}
+
+func (m *tuiModel) autoDo(r *Review, approve bool) {
+	if !m.decideReview(r, approve, true) {
+		return
+	}
+	m.pullNotices() // the plain line "Approved dev:1." gives way to the line below
+	adv := ""
+	if a := r.Msg.Advice; a != nil {
+		adv = fmt.Sprintf("advice %s, %s · %s", a.Recommendation, a.Strength, safe(a.Name))
+	}
+	m.autolog = append([]autoEntry{{at: m.now(), id: r.Msg.ID, command: r.Msg.Command, mode: r.Msg.Mode,
+		approved: approve, advice: adv}}, m.autolog...)
+	if len(m.autolog) > autoLogMax {
+		m.autolog = m.autolog[:autoLogMax]
+	}
+	word := "Declined"
+	if approve {
+		word = "Approved"
+	}
+	m.setNotice(fmt.Sprintf("%s %s %q by advice (%s)", word, safe(r.Msg.ID), safe(r.Msg.Command), strings.TrimPrefix(adv, "advice ")))
+}
+
+// autoTick is the clock of the pause.
+type autoTickMsg time.Time
+
+func autoTick() tea.Cmd {
+	return tea.Tick(250*time.Millisecond, func(t time.Time) tea.Msg { return autoTickMsg(t) })
+}
+
+// settingsLine is the line under the header. It is always there.
+func (m *tuiModel) settingsLine() string {
+	if len(m.pending) > 0 {
+		// The countdown replaces the settings, so that no one can miss it.
+		var soonest time.Time
+		var id string
+		for k, t := range m.pending {
+			if soonest.IsZero() || t.Before(soonest) {
+				soonest, id = t, k
+			}
+		}
+		secs := int((soonest.Sub(m.now()) + time.Second - 1) / time.Second)
+		if secs < 0 {
+			secs = 0
+		}
+		return styleHead.Render(fmt.Sprintf(" Approving %s in %d s — press space to decide yourself (any key works) ", safe(id), secs))
+	}
+	env := m.focusEnv()
+	if env == "" {
+		return styleDim.Render(" Follow strong advice: no runner is online")
+	}
+	l := m.levelOf(env)
+	text := " Follow strong advice: " + l.words()
+	hint := "   [0 off  1 deny  2 +read  3 +write]"
+	switch {
+	case l >= autoAcceptRead:
+		return styleHead.Render(text) + hint
+	case l == autoOff:
+		return styleDim.Render(text + hint)
+	}
+	return styleBold.Render(text) + hint
+}
+
+// autoLineFor is the line "Auto: ..." in a review: what the UI does with it, or why it
+// waits for the user.
+func (m *tuiModel) autoLineFor(r *Review) string {
+	id := r.Msg.ID
+	if m.manual[id] {
+		return "Auto: you took over this review"
+	}
+	if due, ok := m.pending[id]; ok {
+		secs := int((due.Sub(m.now()) + time.Second - 1) / time.Second)
+		return fmt.Sprintf("Auto: approving in %d s (press space to decide yourself)", max(secs, 0))
+	}
+	act, why := autoDecision(r, m.levelOf(r.Msg.Env), m.now())
+	if act == autoWait && why != "" {
+		return "Auto: waits for you — " + why
+	}
+	return ""
+}
+
+func (m *tuiModel) logLines() []string {
+	l := []string{styleBold.Render("Decisions by advice"), ""}
+	if len(m.autolog) == 0 {
+		return append(l, styleDim.Render("  None yet in this session."))
+	}
+	for _, e := range m.autolog {
+		word := "declined"
+		if e.approved {
+			word = "approved"
+		}
+		l = append(l, fmt.Sprintf("  %s  %-8s %-9s %s", e.at.Local().Format("15:04:05"), safe(e.id), word, string(e.mode)))
+		l = append(l, wrap(safe(e.command), 100, "      ")...)
+		l = append(l, styleDim.Render("      "+e.advice))
+	}
+	return l
+}

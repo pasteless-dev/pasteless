@@ -43,7 +43,7 @@ synonyms for these terms.
 | **Policy** | The signed rules of one environment: roles, modes, approvals. |
 | **Request** | A message from a requester: "run this command, in this environment, with this mode". |
 | **Mode** | What a request declares that the command does: `read` (the default), `write` or `irreversible`. A declaration can only make the outcome stricter: a clearly wrong declaration gets the request denied. |
-| **Approval UI mode** | The setting of an approval UI for one environment that says what it may auto-accept: `read` or `write` (section 6.11). |
+| **Approval UI level** | The setting of an approval UI for one environment that says how far it follows a strong advice: off, deny, deny and accept read-only, or deny and accept read and write (section 6.11, ADR 0027). |
 | **Fact** | A statement about a request that the runner computes with code. A fact never comes from a model, and never comes from text of the agent. |
 | **Advice command** | The program that the runner starts to get advice on a request. It can call a model, ask the advisors of the organization (`pasteless advise`), or be a script. It runs on the machine of the runner. |
 | **Job** | The message that asks an advisor for advice on one request (ADR 0017). The advisor answers with advice. |
@@ -1299,12 +1299,14 @@ The approval UI shows the review in this order:
    opinion.
 
 In a terminal, the approval UI is a full-screen TUI (ADR 0025). It shows
-one review. `tab` goes to the review of the next runner. `enter` does what
+one review: the review of the runner on the screen. `tab` goes to the next
+runner, and `n` to the next review that waits. `enter` does what
 the advice says: it approves on `accept` and declines on `reject`. With no
 advice, and for a request that the agent declares `irreversible`, `enter`
 does nothing: the user must press `a` or `d`. `w` shows who is in the
-keyrings, and `i` makes an invite. Outside a terminal, and with
-`--plain`, the approval UI is plain text.
+keyrings, and `i` makes an invite. `0` to `3` set how far the UI follows
+a strong advice (section 6.11). Outside a terminal, and with `--plain`, the
+approval UI is plain text.
 
 ### 6.2 Order: one queue for each user
 
@@ -1693,31 +1695,38 @@ The runner applies a decision like this:
 7. The first complete decision wins. A later decision gets
    "already decided".
 
-### 6.11 Auto-accept
+### 6.11 Follow strong advice
 
-- Auto-accept is a setting of the approval UI, for each environment.
-  It is off by default. When it is on, the approval UI has a mode for
-  that environment:
-  - **`read`:** it approves a review of a request declared `read`, with
-    a strong accept, that is auto-acceptable, and whose declaration the
-    advisor judges correct with no doubt. All other requests wait for
-    the user.
-  - **`write`:** it also approves the same kind of review for a request
-    declared `write`.
-  - In both modes, a request declared `irreversible` waits for the user.
-- Always, also with auto-accept off, the approval UI declines a request
-  whose declaration the advisor judges wrong with a strong judgment
-  (section 6.3). For a `write` request, this includes a change that the
-  advisor strongly judges irreversible.
-- A user who expects many writes switches the approval UI to `write`.
-- With auto-decline on, the approval UI signs a decline for a strong
-  reject. The auto-accept check is not necessary for a decline: a decline cannot
-  make a command run.
-- The decision looks the same as a decision of a user. The runner
-  cannot tell the difference, and does not try.
-- An approval UI with auto-accept must run. For a server, the user can
+- The approval UI can decide a review by itself. It follows a **strong**
+  advice, and only a strong one. A weak advice, or no advice, always waits
+  for the user. The level is a setting for each runner, and the TUI shows it
+  on the line under the header (ADR 0027):
+  - **0, off:** every review waits for the user.
+  - **1, deny:** it declines a review when the advice is a strong `reject`,
+    or when it judges the declared mode wrong with a strong judgment
+    (section 6.3). Any mode.
+  - **2, deny and accept read-only:** it also approves a `read` review when
+    the advice is a strong `accept`, the advice judges the mode correct
+    with no doubt, and the review says `Auto-accept: possible` (section
+    6.8).
+  - **3, deny and accept read and write:** it also approves a `write`
+    review in the same way.
+  - A request declared `irreversible` is never approved by the UI.
+- The start level of each runner is 1. A level stays for the whole run of
+  the UI, and it is not kept between two runs.
+- The keys `0`, `1`, `2` and `3` set the level of the runner on the screen. A
+  lower level is one key from any level. `3` needs a second press, because a
+  version with no diff cannot show what a write changes.
+- Before an approval, the UI waits 3 seconds. The line under the header says
+  `Approving ID in N s — press space to decide yourself (any key works)`. Any
+  key stops it, and the user decides the review. A decline has no pause: it
+  cannot make a command run.
+- A decision by the UI looks the same as a decision of a user. The runner
+  cannot tell the difference, and does not try. The UI keeps a log of its
+  decisions in memory (`l`).
+- An approval UI that follows advice must run. For a server, the user can
   run an approval UI on a machine that they control, with their device
-  key.
+  key. Only the TUI follows advice.
 
 ### 6.12 Audit
 

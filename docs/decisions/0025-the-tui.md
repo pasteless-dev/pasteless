@@ -46,7 +46,8 @@ control character, and a character that changes how text looks, as `\u{XXXX}`.
 |---|---|
 | `enter` | Does what the advice says: it approves on `accept`, and it declines on `reject`. |
 | `a`, `d` | Approve, decline. |
-| `tab`, `shift+tab` | The review of the next or the previous runner. |
+| `tab`, `shift+tab` | The next or the previous runner. |
+| `n`, `p` | The next or the previous review that waits, of any runner. |
 | `up`, `down`, `pgup`, `pgdn` | Scroll. |
 | `w` | Who is in the keyrings (below). |
 | `i` | An invite for a requester, a device or a runner. |
@@ -61,8 +62,8 @@ A weak advice is followed in the same way as a strong one: the user pressed
 `enter`.
 
 There is no `skip`. A review that the user does not decide waits at its runner
-until it expires. `tab` shows the review of another runner. A runner has one review
-at a time for each user (design 6.2), so there is nothing else to skip to.
+until it expires. `tab` shows another runner, and `n` the next review that waits. A runner
+has one review at a time for each user (design 6.2), so there is nothing else to skip to.
 
 ### What `w` shows
 The contents of the keyrings: the runners, with `online` or `offline`, the devices,
@@ -105,3 +106,5 @@ before the UI started shows at once.
 - **Auto-accept** (design 6.11) is a separate piece.
 
 Docs updated: `docs/design.md` section 6.1; ADR 0001 and ADR 0012 have a note.
+
+Note (2026-12-01): ADR 0027 adds the keys `0` to `3` (follow strong advice), `l` (the log of the decisions by advice) and `space` (stops an approval). The screen has one more line under the header, with the level of the runner on the screen. The header says which runner is on the screen. `tab` goes through the runners (it went through the reviews before), and `n` and `p` go through the reviews. The auto-accept of design 6.11 is built in the TUI by this ADR.
