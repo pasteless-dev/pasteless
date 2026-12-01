@@ -87,7 +87,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends meson ninja-build libcap-dev pkg-config
           mkdir -p "$RUNNER_TEMP/src" "$RUNNER_TEMP/bin"
           curl -fsSL "https://github.com/containers/bubblewrap/archive/refs/tags/v${{ matrix.version }}.tar.gz" | tar xz -C "$RUNNER_TEMP/src" --strip-components=1
-          (cd "$RUNNER_TEMP/src" && meson setup _build && ninja -C _build)
+          # The old versions define `bool` themselves, and the compiler of the runner takes C23 by default.
+          (cd "$RUNNER_TEMP/src" && meson setup _build -Dc_std=gnu11 && ninja -C _build)
           cp "$RUNNER_TEMP/src/_build/bwrap" "$RUNNER_TEMP/bin/bwrap"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: allow user namespaces
