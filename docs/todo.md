@@ -35,7 +35,7 @@ programs.
 | Item | Where | When |
 |---|---|---|
 | Audit log, open questions: other steps, secrets in the command, the length of a line with rsyslog (not tested) | [ADR 0030](decisions/0030-audit-log.md) (Open questions) | later |
-| The layer that `read` mode discards: build the probe and the layer, then the size limit of the layer, the CI with pinned `bwrap` versions, and which paths get a layer | [ADR 0032](decisions/0032-read-mode-overlay.md) | v0 |
+| The layer that `read` mode discards, what is left: a limit on the size of the layer, the paths that get a layer (`~/.cache`), the verb rules for a write under `read` | [ADR 0032](decisions/0032-read-mode-overlay.md) (Open questions) | later |
 | Output scanner, open questions: the rules that need a file name, false positives and a file of allowed values | [ADR 0031](decisions/0031-output-scanner.md) (Open questions) | later |
 | Secret files, open questions: the secrets of the process environment, hex and other encodings, a file that changes during the run, the limits of the scan and of the check | [ADR 0029](decisions/0029-secrets-exposure-and-output-check.md) (Open questions) | later |
 | Runner hardening, the rest: more facts, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v0 |
