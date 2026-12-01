@@ -1,5 +1,5 @@
 # 0032. The layer that `read` mode discards, and the probe
-Status: proposed
+Status: accepted
 Date: 2026-12-02
 
 ## Context

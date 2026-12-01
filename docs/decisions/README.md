@@ -36,4 +36,4 @@ The rows with status `proposed` are the open questions.
 | [0029](0029-secrets-exposure-and-output-check.md) | Secret files: what the request shows, and the check of the output | accepted |
 | [0030](0030-audit-log.md) | The audit log | accepted |
 | [0031](0031-output-scanner.md) | The output scanner: a copy of the engine of gitleaks | accepted |
-| [0032](0032-read-mode-overlay.md) | The layer that `read` mode discards, and the probe | proposed |
+| [0032](0032-read-mode-overlay.md) | The layer that `read` mode discards, and the probe | accepted |
