@@ -57,7 +57,7 @@ func TestAdviceCommandRun(t *testing.T) {
 	envOut := filepath.Join(dir, "env.txt")
 	t.Setenv("PASTELESS_SECRET_FOR_TEST", "must-not-leak")
 	a := &AdviceCommand{Argv: []string{script(t, `cat > "$1"; env > "$2"; pwd >> "$2"; echo '`+goodAdvice+`'`), got, envOut}}
-	v, err := a.Run(context.Background(), testInput(), nil)
+	v, err := a.Run(context.Background(), testInput(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestAdviceCommandFailures(t *testing.T) {
 		if name == "no program" {
 			a.Argv = []string{"/nonexistent/advice-command"}
 		}
-		if v, err := a.Run(context.Background(), testInput(), nil); err == nil {
+		if v, err := a.Run(context.Background(), testInput(), nil, nil); err == nil {
 			t.Errorf("%s: accepted %+v", name, v)
 		}
 	}
@@ -107,7 +107,7 @@ func TestAdviceCommandTimeoutKillsChildren(t *testing.T) {
 	// The child would write the marker after 2 seconds. The kill at the timeout must stop it.
 	a := &AdviceCommand{Argv: []string{script(t, `(sleep 2; echo alive > "$1") & sleep 30`), marker}, Timeout: 300 * time.Millisecond}
 	start := time.Now()
-	_, err := a.Run(context.Background(), testInput(), nil)
+	_, err := a.Run(context.Background(), testInput(), nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "did not end") {
 		t.Fatalf("error: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestAdviceCommandStopsWhenTheContextEnds(t *testing.T) {
 	a := &AdviceCommand{Argv: []string{script(t, `sleep 30`)}, Timeout: time.Minute}
 	go func() { time.Sleep(200 * time.Millisecond); cancel() }()
 	start := time.Now()
-	if _, err := a.Run(ctx, testInput(), nil); err == nil {
+	if _, err := a.Run(ctx, testInput(), nil, nil); err == nil {
 		t.Fatal("no error")
 	}
 	if time.Since(start) > 3*time.Second {
@@ -163,7 +163,7 @@ func TestAdviceCommandExamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &AdviceCommand{Argv: []string{script(t, `cat >/dev/null; cat "$1"`), abs}}
-	v, err := a.Run(context.Background(), &input, nil)
+	v, err := a.Run(context.Background(), &input, nil, nil)
 	if err != nil || v.Recommendation != "accept" || len(out) == 0 {
 		t.Errorf("output: %v %+v", err, v)
 	}

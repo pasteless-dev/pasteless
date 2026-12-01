@@ -153,7 +153,7 @@ func TestRecordKeepsTheAdviceOrTheReason(t *testing.T) {
 		{"failed", `exit 1`, 0, false, protocol.NoAdviceFailed},
 		{"bad output", `echo no`, 0, false, protocol.NoAdviceBadOutput},
 		{"timeout", `sleep 5`, 300 * time.Millisecond, false, protocol.NoAdviceTimeout},
-		{"no advice", ``, 0, true, protocol.NoAdviceNoCommand},
+		{"a Core with no command (only a test)", ``, 0, true, protocol.NoAdviceFailed},
 	}
 	for _, tc := range cases {
 		c, ex := w.runnerCore()

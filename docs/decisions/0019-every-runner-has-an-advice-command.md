@@ -56,7 +56,8 @@ then has no advice on any review, unless its own advice command gives it.
 Docs updated: `docs/design.md` sections 6.7 and 6.10; ADR 0009 (a note),
 ADR 0016 and ADR 0017.
 
-Note (2026-12-01): A runner that the approval UI starts (design 2.1) gets no flag,
-so it has no advice command. The user starts such a runner by hand, with
-`pasteless serve --advice-command CMD`. A way to give the flag to a runner that
-the UI starts is open.
+Note (2026-12-01): The rule is built. A runner started by `pasteless serve` always
+has an advice command: `pasteless advise` by default (ADR 0017), or the command
+of `--advice-command`. A runner that the approval UI starts has the default. With
+no advisor in the keyring, `pasteless advise` ends with an error, and the review
+has no advice. The record has the reason `no_advisor`.

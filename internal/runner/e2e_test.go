@@ -165,7 +165,9 @@ func (e *e2e) startRunner() {
 	e.cancel = cancel
 	e.done = make(chan error, 1)
 	opts := runner.ServeOptions{Name: e.name, DataDir: e.st.Dir(), RelayDir: filepath.Dir(e.paths.Runners),
-		RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: e.t.Logf}
+		RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: e.t.Logf,
+		// Not the default: the program of a test is not `pasteless`.
+		AdviceCommand: &runner.AdviceCommand{Argv: []string{"/bin/false"}}}
 	go func() { e.done <- runner.Serve(ctx, opts) }()
 	e.t.Cleanup(func() { e.stopRunner() })
 

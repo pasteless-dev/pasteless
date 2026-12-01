@@ -23,7 +23,6 @@ keyring. A sentence like "the advisor asks the advisor" has no clear meaning.
 | the advisor (the program of the runner) | the advice command |
 | the flag `--advisor` | `--advice-command` |
 | the flag `--advisor-timeout` | `--advice-timeout` |
-| the record reason `no_advisor` (no command) | `no_command` |
 | `testdata/advisor/` | `testdata/advice-command/` |
 | worker (a machine of the organization) | advisor |
 | the keyring list `workers`, the change `add worker` | `advisors`, `add advisor` |
@@ -32,8 +31,8 @@ keyring. A sentence like "the advisor asks the advisor" has no clear meaning.
 | `origin: "worker"` | `origin: "advisor"` |
 | the relay error `no-worker`, the record reason `no_worker` | `no-advisor`, `no_advisor` |
 
-The record reason `no_advisor` has a new meaning: no advisor is connected. The
-old meaning, "the runner has no command", is `no_command`.
+The record reason `no_advisor` means that no advisor can give advice (ADR 0017).
+There is no reason for "the runner has no command": every runner has one.
 
 Where a text says "the advisor" about a judgment of a request, it means whoever
 gave the advice: an advisor, or the advice command. The glossary says so.

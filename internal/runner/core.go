@@ -284,7 +284,9 @@ func (c *Core) advance(user protocol.Hash, eff *Effects) error {
 // when the item has left the head of its queue meanwhile (ADR 0016).
 func (c *Core) advise(head *Item) (p *prepared, advice *protocol.Advice, noAdvice string, ok bool) {
 	if c.AdviceCommand == nil {
-		return nil, nil, protocol.NoAdviceNoCommand, true
+		// Serve gives every runner an advice command (ADR 0019). Only a test builds a
+		// Core without one.
+		return nil, nil, protocol.NoAdviceFailed, true
 	}
 	if _, err := c.approvers(head); err != nil {
 		return nil, nil, protocol.NoAdviceNoReview, true // makeReview gives the error
@@ -294,7 +296,7 @@ func (c *Core) advise(head *Item) (p *prepared, advice *protocol.Advice, noAdvic
 	head.advising, head.cancel = true, cancel
 	user := head.V.Member.User
 	c.mu.Unlock()
-	a, err := c.AdviceCommand.Run(ctx, p.input, log.Printf)
+	a, err := c.AdviceCommand.Run(ctx, p.input, c, log.Printf)
 	c.mu.Lock()
 	cancel()
 	head.advising, head.cancel = false, nil
@@ -366,4 +368,11 @@ func (c *Core) StatusFor(id string) (*protocol.Sealed, error) {
 		return nil, ErrUnknownID
 	}
 	return c.State.Final(e), nil
+}
+
+// AskAdvisors answers the question of the advice command about the advisors
+// (ADR 0017). The keyring has no list of advisors yet, so no advisor exists, and
+// the answer is always "no advisor". See the row "Advisors" in `docs/todo.md`.
+func (c *Core) AskAdvisors(ctx context.Context, in *AdviceInput) AskReply {
+	return AskReply{Error: ErrNoAdvisor}
 }

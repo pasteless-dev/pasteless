@@ -416,7 +416,7 @@ func TestRecordAdviceRules(t *testing.T) {
 	if err := good().Validate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []string{NoAdviceNoCommand, NoAdviceFailed, NoAdviceTimeout, NoAdviceBadOutput, NoAdviceNoReview} {
+	for _, code := range []string{NoAdviceNoAdvisor, NoAdviceFailed, NoAdviceTimeout, NoAdviceBadOutput, NoAdviceNoReview} {
 		r := good()
 		r.NoAdvice = code
 		if err := r.Validate(); err != nil {

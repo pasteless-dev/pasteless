@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -203,18 +202,12 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		Place: Place{Host: host, User: uname, Dir: wd}, Exec: o.Exec,
 		Run: RunConfig{Dir: wd, Env: processEnv(), Timeout: o.RunTimeout,
 			Hide: append(sandbox.StatePaths(dataDir), sandbox.DefaultSecrets(home)...)}}
-	if o.AdviceCommand != nil {
-		adv := *o.AdviceCommand
-		adv.Argv = slices.Clone(adv.Argv)
-		if strings.Contains(adv.Argv[0], "/") && !filepath.IsAbs(adv.Argv[0]) {
-			// The command runs in another directory: a relative path would break.
-			adv.Argv[0] = filepath.Join(wd, adv.Argv[0])
-		}
-		core.AdviceCommand = &adv
-		o.logf("runner: advice command %q", adv.Argv)
-	} else {
-		o.logf("runner: no advice command (--advice-command): the reviews have no advice (ADR 0019)")
+	adv, err := adviceCommandFor(o.AdviceCommand, wd)
+	if err != nil {
+		return err
 	}
+	core.AdviceCommand = adv
+	o.logf("runner: advice command %q", adv.Argv)
 	core.Verifier = &Verifier{Env: o.Name, Key: key, Keys: keys}
 	ignored, err := core.IgnoreOpen() // step 6
 	if err != nil {

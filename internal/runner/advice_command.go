@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -75,12 +76,71 @@ func noAdviceCode(err error) string {
 	return protocol.NoAdviceFailed
 }
 
+// The messages on descriptor 3 of the advice command (ADR 0017). The command
+// writes one line, AskLine. The runner answers with one line, an AskReply.
+const (
+	AskLine         = `{"ask":"advisors"}`
+	ErrNoAdvisor    = "no-advisor"
+	maxAskLineBytes = 1024
+)
+
+// AskReply is the answer of the runner to the line AskLine. Error is
+// ErrNoAdvisor when no advisor can give advice. Else Output is the output
+// that the command must print (ADR 0017).
+type AskReply struct {
+	Error  string          `json:"error,omitempty"`
+	Output json.RawMessage `json:"output,omitempty"`
+}
+
+// Asker answers the question of an advice command about the advisors.
+type Asker interface {
+	AskAdvisors(ctx context.Context, in *AdviceInput) AskReply
+}
+
+// serveAsk reads the line of the command on its descriptor 3, and answers it.
+// It returns the code of the answer, or "" when the command did not ask.
+func serveAsk(ctx context.Context, conn *os.File, asker Asker, in *AdviceInput) string {
+	defer conn.Close()
+	line, err := bufio.NewReaderSize(io.LimitReader(conn, maxAskLineBytes), maxAskLineBytes).ReadString('\n')
+	if err != nil || strings.TrimSpace(line) != AskLine {
+		return ""
+	}
+	reply := AskReply{Error: ErrNoAdvisor}
+	if asker != nil {
+		reply = asker.AskAdvisors(ctx, in)
+	}
+	b, err := json.Marshal(reply)
+	if err != nil {
+		return ""
+	}
+	conn.Write(append(b, '\n'))
+	return reply.Error
+}
+
+// socketPair makes the two ends of a connected unix socket.
+func socketPair() (parent, child *os.File, err error) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The end of the runner is not blocking, so that Close stops a read of serveAsk
+	// even when a child of the command keeps the other end open.
+	if err := syscall.SetNonblock(fds[0], true); err != nil {
+		syscall.Close(fds[0])
+		syscall.Close(fds[1])
+		return nil, nil, err
+	}
+	return os.NewFile(uintptr(fds[0]), "advice-parent"), os.NewFile(uintptr(fds[1]), "advice-child"), nil
+}
+
 // Run starts the command with the input, and checks the output. An error means
 // that the review has no advice. The runner kills the command, and its
-// children, at the timeout or when ctx ends.
-func (a *AdviceCommand) Run(ctx context.Context, in *AdviceInput, logf func(string, ...any)) (*protocol.Advice, error) {
+// children, at the timeout or when ctx ends. The command gets a connected
+// socket as descriptor 3, to ask the advisors (ADR 0017). asker can be nil:
+// then no advisor exists.
+func (a *AdviceCommand) Run(ctx context.Context, in *AdviceInput, asker Asker, logf func(string, ...any)) (*protocol.Advice, error) {
 	if len(a.Argv) == 0 {
-		return nil, failure(protocol.NoAdviceNoCommand, errors.New("no advice command"))
+		return nil, failure(protocol.NoAdviceFailed, errors.New("no advice command"))
 	}
 	input, err := json.Marshal(in)
 	if err != nil {
@@ -105,7 +165,22 @@ func (a *AdviceCommand) Run(ctx context.Context, in *AdviceInput, logf func(stri
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second // a child that holds a pipe must not hold the runner
 	stdout.onFull = cancel
-	err = cmd.Run()
+	parent, child, err := socketPair()
+	if err != nil {
+		return nil, failure(protocol.NoAdviceFailed, err)
+	}
+	cmd.ExtraFiles = []*os.File{child}
+	if err := cmd.Start(); err != nil {
+		parent.Close()
+		child.Close()
+		return nil, failure(protocol.NoAdviceFailed, fmt.Errorf("the advice command failed: %w", err))
+	}
+	child.Close() // the command has its own copy
+	asked := make(chan string, 1)
+	go func() { asked <- serveAsk(ctx, parent, asker, in) }()
+	err = cmd.Wait()
+	parent.Close() // ends serveAsk, if the command did not ask
+	reply := <-asked
 	if logf != nil && stderr.Len() > 0 {
 		logf("runner: advice command stderr: %q", stderr.String())
 	}
@@ -114,6 +189,8 @@ func (a *AdviceCommand) Run(ctx context.Context, in *AdviceInput, logf func(stri
 		return nil, failure(protocol.NoAdviceBadOutput, errors.New("the advice command printed more than 16 KiB"))
 	case ctx.Err() == context.DeadlineExceeded:
 		return nil, failure(protocol.NoAdviceTimeout, fmt.Errorf("the advice command did not end in %s", a.timeout()))
+	case err != nil && reply == ErrNoAdvisor:
+		return nil, failure(protocol.NoAdviceNoAdvisor, errors.New("no advisor can give advice"))
 	case err != nil:
 		return nil, failure(protocol.NoAdviceFailed, fmt.Errorf("the advice command failed: %w", err))
 	}

@@ -114,8 +114,12 @@ command a connected unix socket as file descriptor 3, for one run. No other
 process can connect to it, and it ends with the command. A custom command can
 use the same socket.
 
-The steps for one review:
+The messages on descriptor 3 are lines of JSON. The command writes the line
+`{"ask":"advisors"}`. The runner answers with one line: `{"error":"no-advisor"}`
+when no advisor can give advice, or `{"output": …}` with the output that the
+command must print.
 
+The steps for one review:
 1. The runner refreshes the organization chain, at most once in 30 seconds.
    A new advisor is thus known after 30 seconds at most. The 30 seconds of a
    user keyring do not apply here: that figure belongs to the devices.
@@ -150,9 +154,9 @@ that the command contract stays the only interface of the runner, and that a
 script can mix its own model with the advisors.
 
 ### When no advisor is there
-- If the keyring has no advisor, the runner answers on descriptor 3 at once:
-  no advisor. `pasteless advise` ends with an error, and the review has no
-  advice.
+- If the keyring has no advisor, the runner answers `{"error":"no-advisor"}` on
+  descriptor 3 at once. `pasteless advise` ends with an error, and the review
+  has no advice. The record has the reason `no_advisor`, not `failed`.
 - If no advisor that the job names is connected, the relay answers
   `no-advisor` at once. The runner does not wait for the timeout.
 - If advisors are connected but none is idle, the relay answers `busy` at
@@ -292,6 +296,11 @@ advice command (see "The advice command asks the runner").
 - **Latency of a model.** A small model on an iGPU may need more than 30
   seconds. Does the advisor report its latency, and does the timeout depend on
   it?
+
+Note (2026-12-01): The part of this ADR that needs no relay is built: the
+default command `pasteless advise`, descriptor 3, and the answer `no-advisor`.
+The keyring has no list of advisors yet, so the answer is always `no-advisor`.
+The list, the invite, the job and the relay role (ADR 0021) are not built.
 
 Docs updated: `docs/design.md` the glossary (the term job), sections 4.7,
 5.5, 5.8 and 6.7. ADR 0021 (proposed) changes section 2.4.

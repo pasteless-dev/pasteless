@@ -231,7 +231,7 @@ const OriginCommand = "command"
 
 // The reasons why a record has no advice (ADR 0020).
 const (
-	NoAdviceNoCommand = "no_command" // the runner has no advice command
+	NoAdviceNoAdvisor = "no_advisor" // the advice command asked the advisors, and none is connected or in the keyring
 	NoAdviceFailed    = "failed"     // the command did not start, or ended with an error
 	NoAdviceTimeout   = "timeout"    // the command did not end in time
 	NoAdviceBadOutput = "bad_output" // the output is not valid advice
@@ -567,7 +567,7 @@ func (r *Record) Validate() error {
 		if err := checkText("record: advice name", a.Name, MaxName, true); err != nil {
 			return err
 		}
-	} else if !oneOf(r.NoAdvice, NoAdviceNoCommand, NoAdviceFailed, NoAdviceTimeout, NoAdviceBadOutput, NoAdviceNoReview) {
+	} else if !oneOf(r.NoAdvice, NoAdviceNoAdvisor, NoAdviceFailed, NoAdviceTimeout, NoAdviceBadOutput, NoAdviceNoReview) {
 		return fmt.Errorf("record: bad no_advice %q", r.NoAdvice)
 	}
 	if !oneOf(r.Status, StatusDone, StatusWithheld, StatusDeclined, StatusRejected, StatusIgnored) {

@@ -49,7 +49,7 @@ func TestExampleAdviceCommand(t *testing.T) {
 	for _, tc := range cases {
 		in := &AdviceInput{Version: AdviceInputVersion, Command: "x", Mode: tc.mode, Expose: []string{}, Secrets: []string{},
 			Facts: tc.facts, History: []json.RawMessage{}}
-		v, err := a.Run(context.Background(), in, nil)
+		v, err := a.Run(context.Background(), in, nil, nil)
 		if err != nil {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
@@ -61,7 +61,7 @@ func TestExampleAdviceCommand(t *testing.T) {
 	}
 	// An input version that the command does not know is refused.
 	bad := &AdviceInput{Version: 2, Command: "x", Mode: "read", Expose: []string{}, Secrets: []string{}, History: []json.RawMessage{}}
-	if v, err := a.Run(context.Background(), bad, nil); err == nil {
+	if v, err := a.Run(context.Background(), bad, nil, nil); err == nil {
 		t.Errorf("version 2 accepted: %+v", v)
 	}
 }

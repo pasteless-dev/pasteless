@@ -741,12 +741,12 @@ or
   It is `null` when that review had no advice. With a renewed review,
   the record has the last one (ADR 0020).
 - `no_advice` is `""` when `advice` is not `null`. Else it says why:
-  `no_command` (the runner has no advice command), `failed` (the command
-  did not start, or ended with an error), `timeout` (it did not end in
-  time), `bad_output` (the output is not valid advice), `no_review`
-  (the request ended with no review), `no_advisor` (no advisor is
-  connected) or `busy` (all advisors are busy, ADR 0017). Every record has
-  `advice` or `no_advice`. When an advisor gave the advice, `advice` also
+  `failed` (the command did not start, or ended with an error), `timeout`
+  (it did not end in time), `bad_output` (the output is not valid advice),
+  `no_review` (the request ended with no review), `no_advisor` (no advisor
+  can give advice: none is in the keyring, or none is connected) or `busy`
+  (all advisors are busy, ADR 0017). Every record has `advice` or
+  `no_advice`. When an advisor gave the advice, `advice` also
   has the key of the advisor.
 - The record does not say if a person or the auto-accept rule decided.
   The advice and the status show if the advice was followed (ADR 0020).
@@ -1535,7 +1535,8 @@ configures. The agent never chooses these commands.
   Every runner runs an advice command, and no policy or flag turns it
   off (ADR 0019). The default command is `pasteless advise`, which asks
   the advisors of the organization (ADR 0017). The flag
-  `--advice-command` of `pasteless serve` names another command. The runner
+  `--advice-command` of `pasteless serve` names another command. A
+  runner has no way to run without one. The runner
   starts it without a shell. Usually it calls a model service. ADR 0016
   has the exact rules.
 - The advice command gets one JSON object on stdin: the request, with its

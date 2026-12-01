@@ -228,7 +228,8 @@ func TestJoinARunner(t *testing.T) {
 	served := make(chan error, 1)
 	go func() {
 		served <- runner.Serve(ctx, runner.ServeOptions{Name: "server1", DataDir: data2, RelayDir: l.relayDir,
-			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond})
+			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond,
+			AdviceCommand: &runner.AdviceCommand{Argv: []string{"/bin/false"}}}) // not the default: the program of a test is not `pasteless`
 	}()
 	t.Cleanup(func() { cancel(); <-served })
 
@@ -396,7 +397,8 @@ func TestAJoinedDeviceApproves(t *testing.T) {
 	served := make(chan error, 1)
 	go func() {
 		served <- runner.Serve(ctx, runner.ServeOptions{Name: "dev", DataDir: l.data1, RelayDir: l.relayDir,
-			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond})
+			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond,
+			AdviceCommand: &runner.AdviceCommand{Argv: []string{"/bin/false"}}}) // not the default: the program of a test is not `pasteless`
 	}()
 	t.Cleanup(func() { cancel(); <-served })
 	rd0, err := st0.Runner("dev")

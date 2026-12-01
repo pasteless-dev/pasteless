@@ -43,7 +43,8 @@ The field `verdict` of the history record is replaced by two fields:
   `origin`. It does not have the explanation. The review that the record names
   has it.
 - `no_advice`: `""` when `advice` is not `null`. Else it is the reason:
-  - `no_command`: the runner has no advice command (ADR 0019);
+  - `no_advisor`: the advice command asked the advisors, and no advisor can give
+    advice (ADR 0017);
   - `failed`: the command did not start, or ended with an error;
   - `timeout`: the command did not end in time (ADR 0016);
   - `bad_output`: the output is not valid advice, or is more than 16 KiB;
@@ -87,3 +88,8 @@ advice, with the error of the command.
 
 Docs updated: `docs/design.md` (the glossary, section 4.7 with the record,
 and every place that said "verdict"); ADR 0016; ADR 0017; ADR 0018; ADR 0019.
+
+Note (2026-12-01): The reason `no_command` does not exist. Every runner has an
+advice command (ADR 0019), so the case cannot happen. The reason `no_advisor` is
+the case where the advice command asks the advisors and none can answer (ADR
+0017).

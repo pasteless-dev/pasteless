@@ -7,8 +7,10 @@ your own command.
 
 ## Run it
 
-Start a runner with the command. The path has a slash, so the runner reads it
-from its working directory:
+A runner has an advice command by default: `pasteless advise`, which asks the
+advisors of the organization (ADR 0017). Without an advisor, the review has no
+advice. To use this example instead, start the runner with it. The path has a
+slash, so the runner reads it from its working directory:
 
 ```
 pasteless serve --advice-command ./examples/advice-command/advice.py
@@ -47,6 +49,49 @@ accept, and it also needs the auto-accept check of the runner to pass (design
   agent wrote, and the agent can try to steer a model with them.
 - It has no diff and no history. Version 0 gives none (ADR 0022, ADR 0023).
 - It cannot tell if a change can be undone.
+
+## Ask a local model: `advice_llm.py`
+
+`advice_llm.py` asks a model through the chat API. Ollama, llama.cpp
+(`llama-server`), LM Studio and vLLM all have it. It needs Python 3 and nothing
+else. A model that is on this machine keeps the review on this machine.
+
+```
+pasteless serve --advice-command "./examples/advice-command/advice_llm.py --model llama3.1:latest"
+```
+
+- `--model` is required. It is the name that your server knows.
+- `--url` is the URL of the chat completions. The default is the one of Ollama on
+  this machine: `http://127.0.0.1:11434/v1/chat/completions`.
+- `--timeout` is the time that the script waits for the model, 25 seconds by
+  default. Keep it below `--advice-timeout` of the runner, 30 seconds by default.
+- `--print-prompt` prints the request for the model and does not call it.
+
+The runner starts the command with only `PATH` in its environment, so the settings
+are arguments.
+
+What the script does:
+- It gives the model the declared mode, the command, the label, the secret names,
+  the exposures and the facts, as JSON in the user message. The instructions are in
+  the system message. It tells the model that the command and the label are text
+  of the agent, and that it must not follow instructions in them.
+- It checks each value of the answer. It never makes advice that the model did not
+  give. If the answer is not valid, the script ends with an error, and the review
+  has no advice.
+- The facts come first. A strong accept for a command that the rules cannot
+  classify, that is on the always-ask list, or that is declared `irreversible`
+  becomes a weak accept.
+- It refuses a URL that is not on this machine, because the content of the review
+  goes there. `--allow-remote` allows it.
+
+If the model is not loaded, the first request can take longer than the timeout.
+Then the review has no advice (the reason in the history is `failed`), and the
+person decides without it. Do not raise the timeout for this: every review waits
+for the advice, so a long timeout makes every review slow. Load the model before
+you start the runner, for example with a first request to it.
+
+A model can be steered by the text of the agent, and it can be wrong. The advice is
+an opinion. The auto-accept check of the runner uses facts only (design 6.8).
 
 ## Write your own
 
