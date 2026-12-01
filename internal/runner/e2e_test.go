@@ -299,12 +299,14 @@ func TestEndToEnd(t *testing.T) {
 	if out != "out\n" || errs != "err\n" || code != 3 {
 		t.Fatalf("stdout %q, stderr %q, exit %d", out, errs, code)
 	}
-	// A read request cannot write. The verb rules do not see this write (a
-	// redirection is only a probable write), so the sandbox stops it.
+	// A read request cannot change the host. The verb rules do not see this write (a
+	// redirection is only a probable write), so the sandbox stops it: the write fails, or, with the
+	// layer of ADR 0032, it works and is lost.
 	_, errs, code = e.couldyou("sh", "-c", "'echo x > ./pasteless-e2e-file'")
-	if code == 0 {
+	_, probe := (sandbox.Bwrap{}).ProbeLayer()
+	if layer := probe == nil; (code == 0) != layer {
 		os.Remove("pasteless-e2e-file")
-		t.Fatal("a command declared read wrote a file")
+		t.Fatalf("exit %d, and the layer is %v", code, layer)
 	}
 	if _, err := os.Stat("pasteless-e2e-file"); err == nil {
 		os.Remove("pasteless-e2e-file")
