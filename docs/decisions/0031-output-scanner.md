@@ -3,96 +3,53 @@ Status: proposed
 Date: 2026-12-01
 
 ## Context
-Design 6.4 has two checks of the output. The first looks for the values of the secret files that
-the request showed (ADR 0029). The second finds other secrets: a token in the process
-environment, a key in a log, a password in the configuration of a tool. A scanner that knows the
-formats of many tokens finds such values.
+A command can print a secret that no secret file holds: a token in the environment, a key in a
+log. Design 6.4 needs a scanner that knows the formats of many tokens. Gitleaks is a good one,
+and it is MIT licensed. We tried three ways to use it:
 
-Gitleaks is a good scanner, and its rules are MIT licensed. We looked at three ways to use it:
+- **Run the program.** It is another program to install on each runner, on macOS and Windows too.
+- **Import the library.** It works, and it builds static. It adds 204 modules (a config library, a
+  CLI, decoders for archives) and doubles the binary. Three of these modules had a vulnerability
+  that our code could reach.
+- **Copy the engine.** About 250 lines of Go, and no new module.
 
-| Way | Result |
-|---|---|
-| Run the program `gitleaks` | Another program to install on each runner. It is a barrier on macOS and Windows. |
-| Import the library | It works and it builds static for all targets. It adds 204 modules to the graph (a config library, a CLI, and decoders for archives that we never use) and doubles the binary (12 MiB for the library alone, against 9 MiB for Pasteless). Three modules had a vulnerability that our code could reach. |
-| Copy the engine | A few hundred lines of Go. No new module in the runner. |
-
-This repository follows the suckless view: little code, few options, no dependency that
-the runner does not need. So it copies the engine.
+This repository follows the suckless view: little code, few options, no dependency that the
+runner does not need.
 
 ## Decision
-- The runner always scans the output. There is no flag and no setting that turns it off or names
-  another program. A change of the rules is a change of the source.
-- The package `internal/redact` is the engine. A rule has a regular expression, a capture group
-  that holds the secret, keywords, a minimum entropy and allowlists, as in gitleaks. The engine
-  follows the function that checks a rule in gitleaks: a rule with keywords runs only on a text
-  that has one of them; the group is taken when the expression runs again on the match; a secret
-  that has less entropy than the rule asks is not a finding; an allowlist can allow it by a regular
-  expression (on the secret, on the match or on the line) or by a stop word, with `OR` or `AND`.
-- The rules are two lists:
-  - `rules_gen.go` is the default rules of gitleaks. It is generated, and a person does not edit it.
-    The file says which version of gitleaks it copies. The license of gitleaks is in
-    `internal/redact/LICENSE-gitleaks`.
-  - `rules.go` is the rules of Pasteless: a value after a key such as `password` or `token`
-    (not a boolean, a number, a path or a variable), a `Bearer` token, `IDENTIFIED BY '…'` and
-    `user:password@` in a URL.
-- The engine leaves out what needs a file name or a commit: the rules that have a `path` (4 of 222),
-  the rules for a path only (1), and the allowlists by path or by commit. The output of a command
-  has no file name.
-- The runner scans `stdout` and `stderr` one after the other. It replaces each value that a rule
-  finds with `[REDACTED]`, in every place where the value is in the text, the longest first. The
-  status gets the flag `redacted`, and `couldyou` prints `output redacted`.
-- The runner **withholds** the output (status `withheld`, reason `the output could not be checked
-  for secrets`) when the engine cannot say that the output is clean. This is the case when a
-  stream is longer than 1 MiB. The sandbox keeps 16 KiB for each stream, so a command cannot
-  reach this limit. A rule that does not compile is a mistake of the source, and a test finds it.
-- The check of the values of the exposed files comes first. A value that it finds withholds the
-  output with its own reason (ADR 0029).
-- The log of the runner has the names of the rules that found a value, and never a value.
+- The runner always scans `stdout` and `stderr`. There is no flag and no setting. A change of
+  the rules is a change of the source.
+- `internal/redact` copies the logic of `detectRule` of gitleaks. It has the default rules of
+  gitleaks (`rules_gen.go`, generated) and the rules of Pasteless (`rules.go`). It leaves out what
+  needs a file name or a commit, because the output of a command has none.
+- The runner replaces each secret that a rule finds with `[REDACTED]`, everywhere in the text,
+  and sets the flag `redacted`. When the engine cannot check a stream, the runner withholds the
+  output (design 6.4). The check of the values of the exposed files (ADR 0029) comes first.
 
 ### Keeping up with gitleaks
-The copy is a snapshot of one version of gitleaks. Gitleaks adds and changes rules often, so the
-copy must follow it. This part says how.
-
-- **Update the copy.** `internal/redact/update.sh VERSION` downloads the file `gitleaks.toml` and
-  the license of that version. It runs the generator, and it writes `rules_gen.go`. The generator is
-  the Go program in `internal/redact/gen`. It is a separate Go module, so that the runner has no
-  TOML parser. A person runs `update.sh` and reads the diff.
-- **The generator never skips a rule silently.** It stops with an error when the file of gitleaks
-  uses a feature that the engine does not have: a composite rule (`required`), a global allowlist
-  of another form, or an unknown condition. `update.sh` then stops too. The maintainer must
-  choose: add the feature to the engine, leave the rule out on purpose (and write this in the
-  generator), or stay on the old version.
-- **The engine and gitleaks must agree.** A test runs the engine, with the rules of gitleaks alone,
-  and gitleaks itself, on a corpus of fake outputs of tools. They must find the same secrets. The
-  test runs where `REDACT_ORACLE=1` is set.
-- **The CI checks the copy that the repository has.** It installs gitleaks at the version of
-  `rules_gen.go` and runs that test. It also runs `update.sh` for the same version, and it fails when
-  the result differs from the file in the repository.
-- **A weekly workflow checks the newest gitleaks.** It runs `update.sh` for the newest release of
-  gitleaks, and it runs the test with that release. It fails in three cases: upstream has new or
-  changed rules, the generator meets a feature that the engine does not have, or the engine and
-  gitleaks do not agree any more. The failure is the signal to update the copy.
+The copy is a snapshot of one version. This is how we know when it is old:
+- `internal/redact/update.sh VERSION` makes `rules_gen.go` from that version. It stops with an
+  error when the rules use a feature that the engine does not have, and a person decides what to do.
+- A test compares the engine with gitleaks on a corpus. They must find the same secrets.
+- The CI runs that test with gitleaks at the version of the copy. It also makes the copy again,
+  and fails when the file differs.
+- A weekly workflow does the same with the newest release. It fails when upstream has changed, or
+  when the engine and gitleaks do not agree. The failure tells a person to run `update.sh`.
 
 ## Consequences
-- A secret that has a known format does not leave the runner in the output of a command. This
-  includes a token that the command read from the environment.
-- The engine is code of this repository. A bug in it is our bug. The oracle test limits the risk.
-- The rules are a snapshot. Between two updates, the rules of the newest gitleaks are missing.
-- A scanner finds what looks like a secret. A password in a sentence, or a value under a name that
-  nobody thought of, is not found. A test lists the known miss. The design does not claim more.
-- A command that prints a harmless value that looks like a secret gets the text `[REDACTED]`. The
-  agent sees the flag, and can ask for a command that prints less. A user who gets many false
-  positives has no setting: the fix is a change of the rules.
-- The runner needs no other program and no network. The binary grows by 0.5 MiB, from 9.1 to 9.6 MiB.
-  A scan of 16 KiB takes about 7 ms.
+- A secret with a known format does not leave the runner, also when the command read it from the
+  environment.
+- The engine is our code, so its bugs are ours. The test against gitleaks limits the risk. The
+  rules are always a little older than upstream.
+- A scanner finds what looks like a secret. A password in a sentence is not found.
+- A harmless value can get `[REDACTED]` (for example `PASS: test_login`). The agent sees the
+  flag. The only fix is a change of the rules.
+- The binary grows by 0.5 MiB. A scan of 16 KiB takes about 7 ms.
 
 ## Open questions
-- **Decoded text.** Gitleaks decodes base64, hex and percent-encoded text, and scans the result.
-  The engine does not. An agent can ask for the output in an encoded form. The check of the exposed
-  files (ADR 0029) decodes base64, and it works for those values only.
-- **A rule that the engine skips.** The 4 rules with a `path` need a file name. A later version
-  can read the name of a file from the command, for example `cat id_rsa`.
-- **False positives.** `PASS: test_login` matches the rule for a key and a value. A file of
-  allowed values, or a rule change, is a later decision, when users ask.
+- **Decoded text.** Gitleaks also scans decoded base64 and hex. The engine does not.
+- **Rules that need a file name** (4 of 222): a later version can read the file name from the
+  command.
+- **False positives.** A file of allowed values waits until users ask.
 
-Docs updated: `docs/design.md` sections 6.4 and 6.12 (the status table); the todo.
+Docs updated: `docs/design.md` sections 6.4 and 6.12; the todo.
