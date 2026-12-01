@@ -1733,12 +1733,15 @@ The runner applies a decision like this:
 
 ### 6.12 Audit
 
-The runner writes each step to its log (syslog, tag `pasteless`):
+The runner writes each step to its log (syslog, tag `pasteless`), one line
+of `key=value` for each step (ADR 0030). The flag `--audit-log` chooses
+`syslog`, `stderr`, `file:PATH` or `off`:
 
 - the request: hash, requester, user, environment, mode, command;
 - the review: hash, facts, advice, `auto_acceptable`;
-- each decision: hash, device key, user, keyring versions, arrival
-  time;
+- each decision: hash, device key, user, keyring versions, and what the
+  runner did with it, also when it ignored it. The time is the time of the
+  runner;
 - the status: result, exit code, output size.
 
 The outputs are not in the log. The log records what can be verified,

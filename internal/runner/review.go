@@ -362,5 +362,6 @@ func (c *Core) makeReview(it *Item, p *prepared, advice *protocol.Advice, noAdvi
 	if err != nil {
 		return nil, err
 	}
+	c.auditReview(&rv, hash)
 	return &ReviewState{Msg: rv, Hash: hash, Sealed: sealed, Expires: expires, NoAdvice: noAdvice}, nil
 }

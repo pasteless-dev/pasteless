@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"slices"
 	"sort"
 	"sync"
@@ -35,6 +36,8 @@ type Core struct {
 	Exec sandbox.Executor
 	// Run says how a command runs.
 	Run RunConfig
+	// Audit is the audit log (design 6.12, ADR 0030). nil: no log.
+	Audit *slog.Logger
 	// AdviceCommand is the program that gives advice. nil: none, and no review has an
 	// advice (design 6.7, ADR 0016).
 	AdviceCommand *AdviceCommand
@@ -174,6 +177,9 @@ func (c *Core) writeRecord(e *Entry, st protocol.Status, info settle) error {
 			Advice: advice, NoAdvice: noAdvice, Status: st.Status, Exit: st.Exit, OutputBytes: info.outBytes, Org: c.orgRef()}
 		return protocol.SignMessage(rec, c.Key.Signer())
 	})
+	if err == nil {
+		c.auditStatus(e, st, info.outBytes)
+	}
 	return err
 }
 
@@ -218,6 +224,7 @@ func (c *Core) HandleRequest(s *protocol.Sealed) (*Intake, error) {
 	if !fresh {
 		return out, nil // it is in the queue already
 	}
+	c.auditRequest(e, v)
 	if v.Reject != "" {
 		final, _, err := c.finish(e, rejected(v.Reject), settle{})
 		if err != nil {

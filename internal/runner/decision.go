@@ -19,6 +19,14 @@ func ignored(why string) *DecisionResult { return &DecisionResult{Why: "ignored:
 // HandleDecision verifies a signed decision, and applies it (design 6.10). A
 // decision that is not valid, or that is too late, changes nothing.
 func (c *Core) HandleDecision(env protocol.Envelope) (*DecisionResult, error) {
+	res, err := c.handleDecision(env)
+	if err == nil {
+		c.auditDecision(env, res)
+	}
+	return res, err
+}
+
+func (c *Core) handleDecision(env protocol.Envelope) (*DecisionResult, error) {
 	payload, err := env.Bytes()
 	if err != nil || env.PayloadType != protocol.TypeDecision || len(env.Signatures) != 1 {
 		return ignored("not a signed decision"), nil

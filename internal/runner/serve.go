@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/audit"
 	"github.com/pasteless-dev/pasteless/internal/policy"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/relay"
@@ -27,6 +28,7 @@ type ServeOptions struct {
 	StartRelay    bool           // start a relay when none runs
 	LocalPolicy   string         // the path of a local policy file that narrows the policy
 	RunTimeout    time.Duration  // the time limit of a command
+	AuditLog      string         // where the audit log goes (ADR 0030): "" (syslog, or stderr), syslog, stderr, file:PATH or off
 	AdviceCommand *AdviceCommand // the advice command (ADR 0016). nil: none
 	Exec          sandbox.Executor
 	Logf          func(format string, args ...any)
@@ -208,6 +210,13 @@ func Serve(ctx context.Context, o ServeOptions) error {
 	}
 	core.AdviceCommand = adv
 	o.logf("runner: advice command %q", adv.Argv)
+	auditLog, closeAudit, err := audit.New(o.AuditLog, o.logf)
+	if err != nil {
+		return err
+	}
+	defer closeAudit()
+	core.Audit = auditLog
+	auditStart(auditLog, o.Name, key.KeyID(), core.orgRef(), keys.PolicyVersion(), adv.Argv)
 	core.Verifier = &Verifier{Env: o.Name, Key: key, Keys: keys}
 	ignored, err := core.IgnoreOpen() // step 6
 	if err != nil {
