@@ -305,7 +305,7 @@ func (c *Core) makeReview(it *Item, p *prepared, advice *protocol.Advice, noAdvi
 			User: it.V.Member.User, UserName: it.V.Member.Name, Roles: slices.Clone(it.V.Member.Roles)},
 		Env: c.Env, Command: req.Command, Mode: req.Mode,
 		Expose: slices.Clone(req.Expose), Facts: p.facts,
-		AutoAcceptable: false, Blockers: blockers,
+		AutoAcceptable: len(blockers) == 0, Blockers: blockers,
 		Policy: c.Keys.PolicyVersion(), Org: c.orgRef(),
 		AfterRecord: p.afterRecord, Expires: expires, Advice: advice,
 	}

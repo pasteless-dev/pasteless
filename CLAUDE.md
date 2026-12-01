@@ -11,6 +11,8 @@ and the `couldyou` client. The protocol and its test vectors live here.
   each ADR.
 - `docs/todo.md`: the index of everything that is open. It has one row for
   each item, with a link to the place that explains it.
+- `examples/`: small programs that show how to use the protocol, for example
+  an advice command.
 
 ## Rules
 

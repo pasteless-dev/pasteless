@@ -35,6 +35,7 @@ programs.
 | Item | Where | When |
 |---|---|---|
 | Runner hardening: secrets with a value check and gitleaks, the scan for `.env` files, the layer that `read` mode discards, more facts, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries, audit log to syslog | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v0 |
+| A runner that the approval UI starts has no advice command: a way to give it `--advice-command` (a config file or a flag of the UI) | [ADR 0019](decisions/0019-every-runner-has-an-advice-command.md) (Note) | v0 |
 | Every runner runs an advice command (ADR 0019): the default command `pasteless advise` needs ADR 0017. Until then a runner with no `--advice-command` has no advice | [ADR 0019](decisions/0019-every-runner-has-an-advice-command.md) | later |
 | The history for the advice command (design 6.9): which records, how many, what form, other environments. Version 0 gives it none | [ADR 0023](decisions/0023-no-history-for-the-advice-command-in-version-0.md) | later |
 | The diff (design 6.5): the snapshot store, the input of the advice command and the review. Version 0 has none | [ADR 0022](decisions/0022-no-diff-in-version-0.md) | later |

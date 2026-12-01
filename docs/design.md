@@ -673,7 +673,8 @@ package, with test vectors.
   `name` in it (ADR 0016).
 - `auto_acceptable` and `blockers`: whether an approval UI may auto-accept
   this review, and the facts that block it (section 6.8). `blockers` is
-  empty when `auto_acceptable` is true.
+  empty when `auto_acceptable` is true, and it has at least one fact when
+  `auto_acceptable` is false.
 - `after_record`: the `seq` of the last history record of the
   environment when the runner made the review (section 6.2).
 - `expires`: the runner refuses a decision after this time, by its own

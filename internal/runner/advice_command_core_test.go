@@ -40,6 +40,10 @@ func TestReviewHasTheAdviceOfTheAdviceCommand(t *testing.T) {
 			t.Errorf("blockers: %v", rv.Blockers)
 		}
 	}
+	// A read command that the rules classify, with advice: no fact blocks auto-accept.
+	if !rv.AutoAcceptable || len(rv.Blockers) != 0 {
+		t.Errorf("auto_acceptable %v, blockers %v", rv.AutoAcceptable, rv.Blockers)
+	}
 	if runs(t, count) != 1 {
 		t.Errorf("the advice command ran %d times", runs(t, count))
 	}

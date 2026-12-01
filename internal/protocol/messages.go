@@ -363,6 +363,9 @@ func (r *Review) Validate() error {
 	if r.AutoAcceptable && len(r.Blockers) > 0 {
 		return errors.New("review: auto_acceptable, but blockers are given")
 	}
+	if !r.AutoAcceptable && len(r.Blockers) == 0 {
+		return errors.New("review: not auto_acceptable, but no blocker is given")
+	}
 	if d := r.Diff; d != nil {
 		if !d.Blob.valid() || d.Bytes < 0 || d.Snapshot == "" || d.Base == "" {
 			return errors.New("review: bad diff")

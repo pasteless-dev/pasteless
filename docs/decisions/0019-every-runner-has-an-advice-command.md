@@ -55,3 +55,8 @@ then has no advice on any review, unless its own advice command gives it.
 
 Docs updated: `docs/design.md` sections 6.7 and 6.10; ADR 0009 (a note),
 ADR 0016 and ADR 0017.
+
+Note (2026-12-01): A runner that the approval UI starts (design 2.1) gets no flag,
+so it has no advice command. The user starts such a runner by hand, with
+`pasteless serve --advice-command CMD`. A way to give the flag to a runner that
+the UI starts is open.

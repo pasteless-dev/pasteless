@@ -140,6 +140,7 @@ func TestReviewRefusals(t *testing.T) {
 		"id no number":                  func(r *Review) { r.ID = "prod:" },
 		"no recipient":                  func(r *Review) { r.To = nil },
 		"auto_acceptable with blockers": func(r *Review) { r.Blockers = []string{"sudo"} },
+		"blocked with no blocker":       func(r *Review) { r.AutoAcceptable = false },
 		"local time":                    func(r *Review) { r.Expires = r.Expires.In(time.FixedZone("x", 3600)) },
 		"zero time":                     func(r *Review) { r.Expires = time.Time{} },
 		"bad recommendation": func(r *Review) {
