@@ -324,11 +324,13 @@ func TestNoticeFileIsRemoved(t *testing.T) {
 	b := needBwrap(t)
 	d := work(t)
 	os.WriteFile(filepath.Join(d, "token"), []byte("x"), 0o600)
-	before, _ := filepath.Glob(filepath.Join(os.TempDir(), "pasteless-notice-*"))
+	// An own temporary directory: other tests, in other packages, run commands at
+	// the same time, and each one makes a notice file in the shared directory.
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
 	run(t, b, Spec{Dir: d, Hide: []string{filepath.Join(d, "token")}, Command: "true"})
-	after, _ := filepath.Glob(filepath.Join(os.TempDir(), "pasteless-notice-*"))
-	if len(after) > len(before) {
-		t.Errorf("a notice file stays: %v", after)
+	if left, _ := filepath.Glob(filepath.Join(tmp, "pasteless-notice-*")); len(left) > 0 {
+		t.Errorf("a notice file stays: %v", left)
 	}
 }
 
