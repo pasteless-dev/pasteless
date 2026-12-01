@@ -98,20 +98,21 @@ func load() {
 
 // Redact gives the text with each secret replaced by Mark, and the names of the rules that
 // found one. The text is not changed when it has none. A value that a rule found is replaced
-// in every place where it is in the text, the longest first, also where no rule matches it.
+// in every place where it is in the text, the longest first, also where no rule matches it. A
+// secret that is in base64 or in hex is found too, and the whole encoded text is replaced.
 func Redact(text []byte) (out []byte, found []string, err error) {
 	if len(text) > MaxText {
 		return nil, nil, fmt.Errorf("%w: %d bytes is more than %d", ErrCannotTell, len(text), MaxText)
 	}
 	once.Do(load)
-	values, names := findAll(string(text), rules)
+	values, ranges, names := scan(string(text), rules)
 	if len(values) == 0 {
 		return text, nil, nil
 	}
+	out = replaceRanges(text, ranges)
 	slices.Sort(values)
 	values = slices.Compact(values)
 	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
-	out = text
 	for _, v := range values {
 		out = bytes.ReplaceAll(out, []byte(v), []byte(Mark))
 	}
@@ -122,8 +123,14 @@ func Redact(text []byte) (out []byte, found []string, err error) {
 	return out, found, nil
 }
 
-// findAll gives the values that the rules find in the text, and the names of the rules.
-func findAll(text string, rs []rule) (values []string, names map[string]bool) {
+// hit is a secret that a rule found, and where the match is in the text.
+type hit struct {
+	secret     string
+	start, end int
+}
+
+// findAll gives what the rules find in the text, and the names of the rules.
+func findAll(text string, rs []rule) (hits []hit, names map[string]bool) {
 	lower := strings.ToLower(text)
 	names = map[string]bool{}
 	for i := range rs {
@@ -131,12 +138,12 @@ func findAll(text string, rs []rule) (values []string, names map[string]bool) {
 		if !r.hasKeyword(lower) {
 			continue
 		}
-		for _, v := range r.find(text) {
-			values = append(values, v)
+		for _, h := range r.find(text) {
+			hits = append(hits, h)
 			names[r.id] = true
 		}
 	}
-	return values, names
+	return hits, names
 }
 
 // hasKeyword is the quick check of gitleaks: a rule with keywords runs only on a text that has
@@ -155,8 +162,8 @@ func (r *rule) hasKeyword(lower string) bool {
 
 // find gives the secrets that the rule finds in the text. It does what detectRule of gitleaks
 // does: it takes the match, and runs the expression on the match again to take the group.
-func (r *rule) find(text string) []string {
-	var out []string
+func (r *rule) find(text string) []hit {
+	var out []hit
 	for _, ix := range r.re.FindAllStringIndex(text, -1) {
 		match := strings.Trim(text[ix[0]:ix[1]], "\n")
 		secret := match
@@ -179,7 +186,7 @@ func (r *rule) find(text string) []string {
 		if global.allows(secret, match, line) || r.allowed(secret, match, line) {
 			continue
 		}
-		out = append(out, secret)
+		out = append(out, hit{secret, ix[0], ix[1]})
 	}
 	return out
 }

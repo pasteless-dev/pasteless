@@ -1493,7 +1493,9 @@ In every mode:
 5. Then the output scanner looks for other secrets in the output. It is
    a copy of the engine and of the rules of gitleaks, in the runner
    (ADR 0031). The runner replaces each value that it finds with
-   `[REDACTED]`, and the status has the flag `redacted`. When the scanner
+   `[REDACTED]`, and the status has the flag `redacted`. It also finds a
+   secret that is in base64 or in hex, and then it replaces the whole
+   encoded text. When the scanner
    cannot say that the output is clean, the runner withholds it. The
    scan is always on.
 

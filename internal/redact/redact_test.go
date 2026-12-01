@@ -2,6 +2,7 @@ package redact
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -158,7 +159,7 @@ func TestAgainstGitleaks(t *testing.T) {
 	for _, c := range corpus() {
 		report := filepath.Join(dir, c.name+".json")
 		cmd := exec.Command(path, append(read, "--no-banner", "-l", "error", "--exit-code", "0",
-			"--max-decode-depth", "0", "--report-format", "json", "--report-path", report)...)
+			"--report-format", "json", "--report-path", report)...)
 		cmd.Dir, cmd.Stdin = dir, strings.NewReader(c.text)
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir}
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -174,7 +175,7 @@ func TestAgainstGitleaks(t *testing.T) {
 				theirs = append(theirs, x.Secret)
 			}
 		}
-		ours, _ := findAll(c.text, upstream)
+		ours, _, _ := scan(c.text, upstream)
 		slices.Sort(theirs)
 		slices.Sort(ours)
 		theirs, ours = slices.Compact(theirs), slices.Compact(ours)
@@ -187,4 +188,39 @@ func TestAgainstGitleaks(t *testing.T) {
 		t.Errorf("gitleaks found %d secrets in the corpus: the test checks too little", total)
 	}
 	t.Logf("gitleaks and the engine agree on %d secrets", total)
+}
+
+func TestEncodedSecrets(t *testing.T) {
+	enc := b64enc("hunter22-secret-value")
+	for name, tc := range map[string]struct{ in, want string }{
+		"a value after a key":     {"password: " + enc + "\nnext\n", "password: " + Mark + "\nnext\n"},
+		"two parts":               {b64enc("token=aaaa1111bbbb") + " and " + hexenc("password=cccc2222dddd") + "\n", Mark + " and " + Mark + "\n"},
+		"a part inside a part":    {b64enc("x " + hexenc("password=eeee3333ffff") + " y"), Mark},
+		"base64url":               {"v=" + base64.RawURLEncoding.EncodeToString([]byte("password=??>>??>>")), "v=" + Mark},
+		"words that are not data": {"internationalization-configuration and 0123456789abcdef0123456789abcdefg\n", "internationalization-configuration and 0123456789abcdef0123456789abcdefg\n"},
+		"a part that is binary":   {base64.StdEncoding.EncodeToString([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}) + "\n", base64.StdEncoding.EncodeToString([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}) + "\n"},
+	} {
+		out, _, err := Redact([]byte(tc.in))
+		if err != nil || string(out) != tc.want {
+			t.Errorf("%s:\n  in   %q\n  got  %q\n  want %q (%v)", name, tc.in, out, tc.want, err)
+		}
+	}
+}
+
+func TestReplaceRanges(t *testing.T) {
+	for _, tc := range []struct {
+		in     string
+		ranges [][2]int
+		want   string
+	}{
+		{"abcdefghij", nil, "abcdefghij"},
+		{"abcdefghij", [][2]int{{2, 4}}, "ab" + Mark + "efghij"},
+		{"abcdefghij", [][2]int{{6, 8}, {2, 4}}, "ab" + Mark + "ef" + Mark + "ij"},
+		{"abcdefghij", [][2]int{{2, 5}, {4, 7}, {7, 8}}, "ab" + Mark + "ij"},
+		{"abcdefghij", [][2]int{{0, 10}}, Mark},
+	} {
+		if got := string(replaceRanges([]byte(tc.in), tc.ranges)); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.ranges, got, tc.want)
+		}
+	}
 }

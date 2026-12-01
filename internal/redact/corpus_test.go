@@ -1,6 +1,8 @@
 package redact
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -121,5 +123,22 @@ token_file: /etc/app/token
 	sendgrid := "SG." + rs(22, b64url) + "." + rs(43, b64url)
 	add("known_formats", fmt.Sprintf("stripe %s\ngoogle %s\nnpm %s\ngitlab %s\nsendgrid %s\nbuild 12345 ok\n", stripe, google, npm, gitlab, sendgrid),
 		[]string{stripe, google, npm, gitlab, sendgrid}, []string{"build 12345 ok"})
+	// Secrets in base64 and in hex: the secret is not in the text as it is. The whole encoded part
+	// goes. A key name before the value does not hide it.
+	ghe := "ghp_" + rs(36, alnum)
+	kv := "password=" + rs(14, alnum)
+	cs = append(cs, testCase{name: "base64_token", text: "payload: " + b64enc(ghe) + "\nsha: " + sha + "\n",
+		secrets: []string{b64enc(ghe), ghe}, benign: []string{"payload: ", sha}})
+	cs = append(cs, testCase{name: "base64_key_value", text: "config=" + b64enc(kv) + " done\n",
+		secrets: []string{b64enc(kv)}, benign: []string{"config=", " done"}})
+	cs = append(cs, testCase{name: "hex_token", text: "debug: " + hexenc(ghe) + "\nok\n",
+		secrets: []string{hexenc(ghe)}, benign: []string{"debug: ", "ok"}})
+	cs = append(cs, testCase{name: "base64_twice", text: "x " + b64enc(b64enc(ghe)) + " y\n",
+		secrets: []string{b64enc(b64enc(ghe))}, benign: []string{"x ", " y"}})
+	cs = append(cs, testCase{name: "base64_of_nothing", text: "id " + b64enc("just some words, nothing to hide here") + "\nsum " + sum256 + "\n",
+		benign: []string{b64enc("just some words, nothing to hide here"), sum256}})
 	return cs
 }
+
+func b64enc(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+func hexenc(s string) string { return hex.EncodeToString([]byte(s)) }
