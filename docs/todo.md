@@ -78,7 +78,6 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 
 | Item | Where | When |
 |---|---|---|
-| Minimum Go 1.26 for people who build from source | [ADR 0001](decisions/0001-go-and-layout.md) | v0 |
 | `golang.org/x/crypto` or AES-256-GCM; a way to change suites later | [ADR 0002](decisions/0002-encryption-format.md) | later |
 | Use a library for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | later |
 | A closed list of groups and names for `facts`; the schema as a table in the design | [ADR 0005](decisions/0005-message-schema-details.md) | later |
@@ -131,6 +130,7 @@ when the fact is checked.
 | Support for HPKE with ChaCha20-Poly1305 in other languages (Python `cryptography`) | [ADR 0002](decisions/0002-encryption-format.md) | check |
 | Size and API of maintained Go libraries for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | check |
 | Paths on macOS (`~/Library/Application Support`) | [ADR 0010](decisions/0010-key-and-state-storage.md) | check |
+| The programs on macOS: do they run, and should the runner refuse to start with no sandbox? | [ADR 0028](decisions/0028-go-version-and-build.md) (Open questions) | check |
 | The oldest bwrap version with `--overlay-src` and `--tmp-overlay` | [ADR 0012](decisions/0012-couldyou-and-runner.md) | check |
 | Practicality of attested GPU inference for the claims of an advisor operator | [ADR 0017](decisions/0017-advisors.md) | check |
 | Terms of the subscription providers for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |

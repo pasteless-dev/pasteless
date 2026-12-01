@@ -167,10 +167,13 @@ func (id *Identity) AddLocalRunner(env string, key ed25519.PublicKey, x *ecdh.Pu
 	if err := id.Org.Append(v, id.lookup); err != nil {
 		return err
 	}
-	if err := id.Store.SaveOrgChain(id.Org); err != nil {
+	// The policy goes to the disk before the chain. A runner reads the chain to find its
+	// key, and it needs the policy at once: if the chain came first, the runner could
+	// start in the time between the two files, with no policy, and refuse every request.
+	if err := id.ensurePolicy(env); err != nil {
 		return err
 	}
-	return id.ensurePolicy(env)
+	return id.Store.SaveOrgChain(id.Org)
 }
 
 // ensurePolicy signs the default policy for env when the environment has no

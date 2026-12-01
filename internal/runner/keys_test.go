@@ -71,3 +71,32 @@ func TestChainKeysLocalPolicyNarrows(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// A runner that has no policy looks in the store when a request comes: the approval UI
+// can have written the chain and the policy after the last reload.
+func TestRulesLooksForAPolicyThatCameLate(t *testing.T) {
+	st, err := store.Open(privateDir(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.FirstStart(st, "alice", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := NewChainKeys(st, id.Org.Pin(), "dev", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys.Rules() != nil {
+		t.Fatal("rules before the runner is in the keyring")
+	}
+	k := newKey(t)
+	pub, x := k.PublicKeys()
+	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+		t.Fatal(err)
+	}
+	// No Reload: the request path finds the policy by itself.
+	if keys.Rules() == nil || keys.PolicyVersion() == 0 {
+		t.Error("the runner did not find the policy that was written after its last reload")
+	}
+}

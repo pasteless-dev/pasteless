@@ -246,7 +246,10 @@ func (k *ChainKeys) signed() *policy.Policy {
 func (k *ChainKeys) Rules() *policy.Rules {
 	p := k.signed()
 	if p == nil {
-		return nil
+		k.Reload() // the chain and the policy can have come to the store since the last reload
+		if p = k.signed(); p == nil {
+			return nil
+		}
 	}
 	return policy.Narrow(&p.Rules, k.local)
 }

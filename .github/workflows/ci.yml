@@ -32,6 +32,49 @@ jobs:
       - run: go build ./...
       - run: go test -race -count=1 ./...
 
+  # The minimum version of Go that go.mod names (ADR 0028). The job above uses the
+  # newer version of the line `toolchain`.
+  minimum:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.0"
+      - run: go version
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  # Each target compiles with no cgo, and the Linux program is static (ADR 0028).
+  targets:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {goos: linux, goarch: amd64}
+          - {goos: linux, goarch: arm64}
+          - {goos: darwin, goarch: amd64}
+          - {goos: darwin, goarch: arm64}
+    env:
+      CGO_ENABLED: "0"
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go build -trimpath -o /tmp/out/ ./cmd/...
+      - run: go vet ./...
+      - name: the Linux program for this machine is static
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: |
+          for p in /tmp/out/*; do
+            ldd "$p" 2>&1 | grep -q "not a dynamic executable" || { echo "$p is not static"; ldd "$p"; exit 1; }
+          done
+
   # A short run of every fuzz target. Longer runs are for a person to do.
   fuzz:
     runs-on: ubuntu-latest

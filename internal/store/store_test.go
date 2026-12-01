@@ -483,3 +483,36 @@ func TestSavePolicyOnlyNewer(t *testing.T) {
 		t.Errorf("no policy: %v", err)
 	}
 }
+
+// A runner reads the chain to find its key, and it needs the policy at once. So the
+// policy must be on the disk before the chain has the runner. CI found the other order: a
+// runner that started between the two files had no policy, and it refused every request.
+// The test makes the write of the chain fail. The policy is there only if it came first.
+func TestAddLocalRunnerWritesThePolicyBeforeTheChain(t *testing.T) {
+	s := newStore(t)
+	id, err := FirstStart(s, "alice", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := chainPath(s, "org", id.Org.Pin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "not-empty"), 0o700); err != nil { // a file cannot replace this
+		t.Fatal(err)
+	}
+	k, err := NewKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, x := k.PublicKeys()
+	if err := id.AddLocalRunner("web", pub, x, false); err == nil {
+		t.Fatal("the chain was written, but the test made it impossible")
+	}
+	if _, _, err := s.LoadPolicy(id.Org.Pin(), "web"); err != nil {
+		t.Fatalf("the chain write failed, and the policy is not there: %v (the policy must come first)", err)
+	}
+}

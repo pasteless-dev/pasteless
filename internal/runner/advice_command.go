@@ -119,7 +119,16 @@ func serveAsk(ctx context.Context, conn *os.File, asker Asker, in *AdviceInput) 
 
 // socketPair makes the two ends of a connected unix socket.
 func socketPair() (parent, child *os.File, err error) {
-	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	// SOCK_CLOEXEC does not exist on every system, so the close-on-exec flag is set
+	// after the call, under the lock that a new process takes (the way the standard
+	// library does it for a pipe).
+	syscall.ForkLock.RLock()
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(fds[0])
+		syscall.CloseOnExec(fds[1])
+	}
+	syscall.ForkLock.RUnlock()
 	if err != nil {
 		return nil, nil, err
 	}
