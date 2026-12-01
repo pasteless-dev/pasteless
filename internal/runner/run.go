@@ -4,20 +4,37 @@ import (
 	"context"
 	"crypto/ecdh"
 	"log"
+	"os"
 	"sort"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/sandbox"
+	"github.com/pasteless-dev/pasteless/internal/secrets"
 )
 
 // RunConfig says how the commands run (design 2.1, 6.3).
 type RunConfig struct {
 	Dir     string        // the working directory ("": the current directory)
 	Env     []string      // the process environment (nil: the one of the runner)
-	Hide    []string      // paths that no command may see
+	Hide    []string      // the secret files of the list: a request can show them with --secret
+	Always  []string      // the state of Pasteless: no request can show it
+	Home    string        // the home directory: `~` in the names of the secrets
 	Timeout time.Duration // 0: no limit
 }
+
+// secretPlan says what a command of this request sees of the secret files (design 6.4).
+func (c *Core) secretPlan(req *protocol.Request) secrets.Plan {
+	dir := c.Run.Dir
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	return secrets.Make(c.Run.Always, c.Run.Hide, dir, c.Run.Home, os.Getenv("SSH_AUTH_SOCK"), req.Secrets)
+}
+
+// WithheldReason is the reason of a withheld status: the check of the output found a value of a
+// secret file that the request showed to the command.
+const WithheldReason = "the output has a value of a secret file"
 
 // nextReady returns the head of a queue whose approvals are complete. When
 // several are ready, the one that became ready first is not known: the order
@@ -85,10 +102,16 @@ func (c *Core) RunNext(ctx context.Context) (*Effects, bool, error) {
 	}
 	c.running, it.Running = true, true
 	req := &it.V.Request
+	plan := c.secretPlan(req)
 	spec := sandbox.Spec{Command: req.Command, Writable: req.Mode != protocol.ModeRead,
-		Dir: c.Run.Dir, Env: c.Run.Env, Hide: c.Run.Hide, Expose: req.Expose, Timeout: c.Run.Timeout}
+		Dir: c.Run.Dir, Env: c.Run.Env, Hide: plan.Hide, Expose: req.Expose, Timeout: c.Run.Timeout}
 	c.mu.Unlock()
 
+	// The values of the files that the command can see, read before it runs.
+	var values [][]byte
+	if len(plan.Exposed) > 0 {
+		values = secrets.Values(plan.Exposed)
+	}
 	res, runErr := c.Exec.Run(ctx, spec)
 
 	c.mu.Lock()
@@ -104,13 +127,20 @@ func (c *Core) RunNext(ctx context.Context) (*Effects, bool, error) {
 	} else {
 		exit := res.Exit
 		st.Exit, st.Flags = &exit, res.Flags()
-		if st.Stdout, err = c.putOutput(it.Entry, res.Stdout); err != nil {
-			return nil, true, err
-		}
-		if st.Stderr, err = c.putOutput(it.Entry, res.Stderr); err != nil {
-			return nil, true, err
-		}
 		info.outBytes = len(res.Stdout) + len(res.Stderr)
+		if len(values) > 0 && secrets.Leaks(values, res.Stdout, res.Stderr) {
+			// The command ran, and the output has a value of a file that it could see. The
+			// output does not leave the runner (design 6.4). The reason does not say which value.
+			st.Status, st.Reason = protocol.StatusWithheld, WithheldReason
+			log.Printf("runner: the output of %s has a value of a secret file: withheld", it.Entry.ID)
+		} else {
+			if st.Stdout, err = c.putOutput(it.Entry, res.Stdout); err != nil {
+				return nil, true, err
+			}
+			if st.Stderr, err = c.putOutput(it.Entry, res.Stderr); err != nil {
+				return nil, true, err
+			}
+		}
 	}
 	if err := c.drop(it, st, info, eff); err != nil {
 		return nil, true, err

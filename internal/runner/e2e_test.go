@@ -446,3 +446,31 @@ func TestEndToEndExposure(t *testing.T) {
 		t.Errorf("the reviews had these exposures: %q", seen)
 	}
 }
+
+// A secret file of the project is hidden, the request can name it, and the output that has its
+// values does not leave the runner (design 6.4, ADR 0029). This runs the real sandbox.
+func TestEndToEndSecrets(t *testing.T) {
+	dir := tmp(t, "es")
+	t.Chdir(dir)
+	os.WriteFile(filepath.Join(dir, ".env"), []byte("DB_HOST=localhost\nDB_PASSWORD=hunter2-hunter2\n"), 0o600)
+	e := newE2E(t)
+	e.ready()
+
+	// Hidden: the command reads the notice, and not the file.
+	out, errs, code := e.couldyou("cat", ".env")
+	if code != 0 || !strings.Contains(out, "This file is hidden by Pasteless") || strings.Contains(out, "hunter2") {
+		t.Fatalf("hidden: stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+	// Named: the command sees the file, and a command that does not print a value works.
+	out, errs, code = e.couldyou("--secret", ".env", "grep", "-c", "'^DB_PASSWORD='", ".env")
+	if out != "1\n" || code != 0 {
+		t.Fatalf("named: stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+	// Named, and the output has a value: the output is withheld.
+	for _, cmd := range []string{"cat .env", "sh -c 'cat .env | base64 -w0'", "sh -c 'echo $(sed -n 2p .env) >&2'"} {
+		out, errs, code = e.couldyou(append([]string{"--secret", ".env"}, strings.Fields(cmd)...)...)
+		if code != couldyou.NoResult || !strings.Contains(errs, "withheld") || strings.Contains(out+errs, "hunter2") {
+			t.Errorf("%q: stdout %q, stderr %q, exit %d", cmd, out, errs, code)
+		}
+	}
+}

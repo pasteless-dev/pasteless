@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/secrets"
 	"github.com/pasteless-dev/pasteless/internal/verbs"
 )
 
@@ -238,11 +240,44 @@ func (c *Core) facts(req *protocol.Request, an *verbs.Result) []protocol.Fact {
 		{Group: "enforcement", Name: "remote writes", Value: "not enforced"},
 		{Group: "enforcement", Name: "host processes", Value: procs},
 		{Group: "enforcement", Name: "devices", Value: devices},
-		{Group: "enforcement", Name: "secret files", Value: "none exposed; the default list is hidden"},
 		{Group: "policy", Name: "version", Value: strconv.Itoa(c.Keys.PolicyVersion())},
 		{Group: "policy", Name: "approvals needed", Value: need},
 	}
+	facts = append(facts[:7:7], append(c.secretFacts(req), facts[7:]...)...)
 	return append(facts, ruleFacts(req, an)...)
+}
+
+// secretFacts are the facts about the secret files (design 6.4): which ones the command can
+// see, and if the scan of the project is complete.
+func (c *Core) secretFacts(req *protocol.Request) []protocol.Fact {
+	plan := c.secretPlan(req)
+	dir := c.Run.Dir
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	show := func(paths []string) string {
+		var out []string
+		for _, p := range paths {
+			out = append(out, secrets.Display(p, dir, c.Run.Home))
+		}
+		return strings.Join(out, ", ")
+	}
+	value := "none exposed; the files of the list and of the project are hidden"
+	if len(plan.Exposed) > 0 {
+		value = "exposed: " + show(plan.Exposed) + ". The others are hidden"
+	}
+	if len(plan.NotHidden) > 0 {
+		value += ". Named, but not on the list: " + strings.Join(plan.NotHidden, ", ")
+	}
+	if len(plan.Refused) > 0 {
+		value += ". Named, but never shown (the state of Pasteless): " + strings.Join(plan.Refused, ", ")
+	}
+	out := []protocol.Fact{{Group: "enforcement", Name: "secret files", Value: value}}
+	if plan.Truncated {
+		out = append(out, protocol.Fact{Group: "enforcement", Name: "secret scan",
+			Value: fmt.Sprintf("stopped at the limit of %d entries: a secret file that it did not see is not hidden", secrets.MaxEntries)})
+	}
+	return out
 }
 
 // prepared is what the runner computes before the advice command runs. The facts and

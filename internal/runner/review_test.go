@@ -269,7 +269,7 @@ func TestNoApproverRejectsAndTheNextRequestMoves(t *testing.T) {
 func TestReviewAndRecordOfRejection(t *testing.T) {
 	w := newWorld(t)
 	c := w.coreAt(w.now)
-	in, _ := c.HandleRequest(w.request(func(r *protocol.Request) { r.Secrets = []string{".env"} }))
+	in, _ := c.HandleRequest(w.request(func(r *protocol.Request) { r.Expose = []string{"device:/dev/nope"} }))
 	if len(in.Finished) != 1 {
 		t.Fatalf("%+v", in)
 	}

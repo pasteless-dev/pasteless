@@ -1488,9 +1488,11 @@ In every mode:
 3. The review shows: "exposes `.env`".
 4. After the run, the runner looks in the output for the exact values
    of the exposed files. It also looks for these values in base64 and
-   in URL encoding. If it finds a value, it withholds the output.
+   in URL encoding. If it finds a value, it withholds the output
+   (ADR 0029 has the rules: which values, and how base64 is found).
 5. Then the redaction tool (gitleaks, or another tool that a flag of
    `pasteless serve` names) removes other secrets from the output.
+   This step is not built yet.
 
 A request that exposes a secret can be auto-accepted. The advisor
 judges if the command is legitimate. Example: a program misbehaves

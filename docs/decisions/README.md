@@ -33,3 +33,4 @@ The rows with status `proposed` are the open questions.
 | [0026](0026-the-agent-says-why.md) | The agent says why: `--why` | accepted |
 | [0027](0027-follow-strong-advice.md) | Follow strong advice: levels 0 to 3 for each runner | accepted |
 | [0028](0028-go-version-and-build.md) | The Go version, and how the programs are built | accepted |
+| [0029](0029-secrets-exposure-and-output-check.md) | Secret files: what the request shows, and the check of the output | proposed |

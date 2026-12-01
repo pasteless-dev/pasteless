@@ -265,7 +265,7 @@ func TestCheckRejectReasons(t *testing.T) {
 		{"an empty command", func(r *protocol.Request) { r.Command = "" }, nil, "bad request"},
 		{"a mode that does not exist", func(r *protocol.Request) { r.Mode = "delete" }, nil, "bad request"},
 		{"an exposure that does not exist", func(r *protocol.Request) { r.Expose = []string{"network"} }, nil, "unknown exposure"},
-		{"secrets", func(r *protocol.Request) { r.Secrets = []string{".env"} }, nil, "secrets not supported"},
+		{"secrets are allowed", func(r *protocol.Request) { r.Secrets = []string{".env"} }, nil, ""},
 		{"a device that does not exist", func(r *protocol.Request) { r.Expose = []string{"device:/dev/nope"} }, nil, "device not found"},
 		{"a sure write declared read", func(r *protocol.Request) { r.Command = "kubectl delete pod x" }, nil,
 			"declared read, but kubectl delete writes"},

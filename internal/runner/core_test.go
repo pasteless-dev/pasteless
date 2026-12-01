@@ -94,7 +94,7 @@ func TestIntakeRefusesWithAnErrorFrame(t *testing.T) {
 func TestIntakeRejectsWithAnIDAndAFinalStatus(t *testing.T) {
 	w := newWorld(t)
 	c := w.core(privateDir(t))
-	s := w.request(func(r *protocol.Request) { r.Secrets = []string{".env"} })
+	s := w.request(func(r *protocol.Request) { r.Expose = []string{"device:/dev/nope"} })
 	in, err := c.HandleRequest(s)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestIntakeRejectsWithAnIDAndAFinalStatus(t *testing.T) {
 		t.Fatalf("first answer: %+v", q)
 	}
 	f := w.open(in.Answers[1].Sealed)
-	if f.Status != protocol.StatusRejected || f.Reason != "secrets not supported" || f.ID != "dev:1" || f.Exit != nil {
+	if f.Status != protocol.StatusRejected || f.Reason != "device not found" || f.ID != "dev:1" || f.Exit != nil {
 		t.Fatalf("final: %+v", f)
 	}
 	// Asked again, also after a restart: the final status only.

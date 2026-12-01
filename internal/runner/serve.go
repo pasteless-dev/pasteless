@@ -200,8 +200,8 @@ func Serve(ctx context.Context, o ServeOptions) error {
 	home, _ := os.UserHomeDir()
 	core := &Core{Env: o.Name, Key: key, State: state, Keys: keys,
 		Place: Place{Host: host, User: uname, Dir: wd}, Exec: o.Exec,
-		Run: RunConfig{Dir: wd, Env: processEnv(), Timeout: o.RunTimeout,
-			Hide: append(sandbox.StatePaths(dataDir), sandbox.DefaultSecrets(home)...)}}
+		Run: RunConfig{Dir: wd, Env: processEnv(), Timeout: o.RunTimeout, Home: home,
+			Always: sandbox.StatePaths(dataDir), Hide: sandbox.DefaultSecrets(home)}}
 	adv, err := adviceCommandFor(o.AdviceCommand, wd)
 	if err != nil {
 		return err

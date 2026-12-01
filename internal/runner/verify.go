@@ -154,9 +154,6 @@ func (v *Verifier) reject(req *protocol.Request, roles []string) string {
 	if !rules.AllowsRequest(roles, req.Mode, req.Expose) {
 		return "exposure not allowed"
 	}
-	if len(req.Secrets) > 0 {
-		return "secrets not supported"
-	}
 	check := v.Device
 	if check == nil {
 		check = DeviceNode
