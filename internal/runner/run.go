@@ -17,13 +17,13 @@ import (
 
 // RunConfig says how the commands run (design 2.1, 6.3).
 type RunConfig struct {
-	Dir     string          // the working directory ("": the current directory)
-	Env     []string        // the process environment (nil: the one of the runner)
-	Hide    []string        // the secret files of the list: a request can show them with --secret
-	Always  []string        // the state of Pasteless: no request can show it
-	Home    string          // the home directory: `~` in the names of the secrets
-	Timeout time.Duration   // 0: no limit
-	Redact  *redact.Scanner // finds the secrets in the output, and the runner replaces them (ADR 0031). nil: none
+	Dir     string                                 // the working directory ("": the current directory)
+	Env     []string                               // the process environment (nil: the one of the runner)
+	Hide    []string                               // the secret files of the list: a request can show them with --secret
+	Always  []string                               // the state of Pasteless: no request can show it
+	Home    string                                 // the home directory: `~` in the names of the secrets
+	Timeout time.Duration                          // 0: no limit
+	Redact  func([]byte) ([]byte, []string, error) // replaces the secrets in the output (ADR 0031). nil: redact.Redact. A test sets it
 }
 
 // secretPlan says what a command of this request sees of the secret files (design 6.4).
@@ -39,8 +39,8 @@ func (c *Core) secretPlan(req *protocol.Request) secrets.Plan {
 // secret file that the request showed to the command.
 const WithheldReason = "the output has a value of a secret file"
 
-// UncheckedReason is the reason of a withheld status when the scanner of the output cannot say
-// that the output is clean (ADR 0031).
+// UncheckedReason is the reason of a withheld status when the engine cannot say that the output is
+// clean (ADR 0031).
 const UncheckedReason = "the output could not be checked for secrets"
 
 // nextReady returns the head of a queue whose approvals are complete. When
@@ -191,17 +191,18 @@ type redacted struct {
 	changed        bool
 }
 
-// redactOutput runs the scanner on each stream, and replaces the secrets that it finds. It gives an
-// error when the scanner cannot say that a stream is clean: the output is then withheld. The log
+// redactOutput replaces the secrets in each stream. It gives an
+// error when the engine cannot say that a stream is clean: the output is then withheld. The log
 // has the names of the rules, and never a value.
 func (c *Core) redactOutput(id string, res *sandbox.Result) (redacted, error) {
 	out := redacted{stdout: res.Stdout, stderr: res.Stderr}
-	if c.Run.Redact == nil {
-		return out, nil
+	scan := c.Run.Redact
+	if scan == nil {
+		scan = redact.Redact
 	}
 	var found []string
 	for _, s := range []*[]byte{&out.stdout, &out.stderr} {
-		clean, rules, err := c.Run.Redact.Redact(*s)
+		clean, rules, err := scan(*s)
 		if err != nil {
 			return redacted{}, err
 		}

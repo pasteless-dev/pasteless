@@ -1,166 +1,240 @@
-// Package redact removes secrets from the output of a command (design 6.4, ADR 0031). It runs a
-// scanner, gitleaks or betterleaks, on the text. The scanner finds the secrets. This package
-// replaces them: every place where a value that the scanner found is in the text.
+// Package redact finds secrets in the output of a command, and replaces them (design 6.4,
+// ADR 0031). It is a small copy of the engine of gitleaks: a rule has a regular expression, a
+// capture group that holds the secret, keywords, a minimum entropy and allowlists. The rules
+// of gitleaks are in rules_gen.go, and the rules of Pasteless are in rules.go.
+//
+// The engine does less than gitleaks. It has no file names, no commits and no composite rules.
+// It does not decode base64 or hex (ADR 0031, open questions).
 package redact
 
 import (
 	"bytes"
-	"context"
-	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
+	"sync"
 )
 
 // Mark replaces each secret in the text.
 const Mark = "[REDACTED]"
 
-// Timeout is the time limit of one run of the scanner. The output is withheld when it is over.
-const Timeout = 30 * time.Second
+// MaxText is the most bytes that the engine reads. The sandbox keeps 16 KiB for each stream, so
+// this limit is never reached by a command. A text above it is not checked, and the caller
+// must withhold it.
+const MaxText = 1 << 20
 
-// ErrCannotTell is the error when the scanner cannot say that the text is clean: it failed, it
-// timed out, or it found a value that is not in the text as it is (a decoded one).
-var ErrCannotTell = errors.New("the scanner cannot check the text")
+// ErrCannotTell is the error when the engine cannot say that the text is clean.
+var ErrCannotTell = errors.New("the text cannot be checked for secrets")
 
-//go:embed rules.toml
-var rules []byte
-
-// Scanner is a program that finds secrets. A nil Scanner does nothing.
-type Scanner struct {
-	Path string   // the program
-	Name string   // the name that people read: gitleaks, betterleaks
-	read []string // the words that make it read the standard input
+// ruleSpec is a rule, as source code. allowSpec is an allowlist.
+type ruleSpec struct {
+	ID       string
+	Regex    string
+	Group    int     // the capture group that holds the secret. 0: the first group that is not empty
+	Entropy  float64 // the secret must have more entropy than this. 0: no check
+	Keywords []string
+	Allow    []allowSpec
+	Skip     func(secret string) bool // for the rules of Pasteless: a value that is not a secret
 }
 
-// Find chooses the scanner. "off" is no scanner. An empty name is betterleaks, or else gitleaks,
-// from PATH, and none if there is none. Another name is a program that must exist.
-func Find(name string) (*Scanner, error) {
-	switch name {
-	case "off":
-		return nil, nil
-	case "":
-		for _, n := range []string{"betterleaks", "gitleaks"} {
-			if p, err := exec.LookPath(n); err == nil {
-				return open(p), nil
-			}
-		}
-		return nil, nil
-	}
-	p, err := exec.LookPath(name)
-	if err != nil {
-		return nil, fmt.Errorf("output scanner: %w", err)
-	}
-	return open(p), nil
+type allowSpec struct {
+	And       bool   // all the checks must be true. The default is that one is enough
+	Target    string // what the regexes read: "" the secret, "match" the whole match, "line" the line
+	Regexes   []string
+	Stopwords []string // in lower case
 }
 
-func open(path string) *Scanner {
-	s := &Scanner{Path: path, Name: filepath.Base(path), read: []string{"detect", "--pipe"}}
-	// A recent version has the command `stdin`; an older one has `detect --pipe`.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if exec.CommandContext(ctx, path, "stdin", "--help").Run() == nil {
-		s.read = []string{"stdin"}
-	}
-	return s
+type rule struct {
+	id       string
+	re       *regexp.Regexp
+	group    int
+	entropy  float64
+	keywords []string
+	allow    []allow
+	skip     func(string) bool
 }
 
-type finding struct {
-	RuleID string
-	Secret string
+type allow struct {
+	and       bool
+	target    string
+	regexes   []*regexp.Regexp
+	stopwords []string
+}
+
+var (
+	once   sync.Once
+	rules  []rule
+	global allow
+)
+
+func compile(s []allowSpec) []allow {
+	var out []allow
+	for _, a := range s {
+		out = append(out, makeAllow(a))
+	}
+	return out
+}
+
+func makeAllow(a allowSpec) allow {
+	o := allow{and: a.And, target: a.Target, stopwords: a.Stopwords}
+	for _, r := range a.Regexes {
+		o.regexes = append(o.regexes, regexp.MustCompile(r))
+	}
+	return o
+}
+
+// load compiles the rules at the first use. A rule that does not compile is a mistake in the
+// source, and a test finds it.
+func load() {
+	global = makeAllow(upstreamAllow)
+	for _, s := range slices.Concat(upstreamRules, ourRules) {
+		rules = append(rules, rule{id: s.ID, re: regexp.MustCompile(s.Regex), group: s.Group, entropy: s.Entropy,
+			keywords: s.Keywords, allow: compile(s.Allow), skip: s.Skip})
+	}
 }
 
 // Redact gives the text with each secret replaced by Mark, and the names of the rules that
-// matched. It returns ErrCannotTell when it cannot say that the rest is clean.
-func (s *Scanner) Redact(text []byte) (out []byte, rulesFound []string, err error) {
-	if s == nil || len(bytes.TrimSpace(text)) == 0 {
-		return text, nil, nil
+// found one. The text is not changed when it has none. A value that a rule found is replaced
+// in every place where it is in the text, the longest first, also where no rule matches it.
+func Redact(text []byte) (out []byte, found []string, err error) {
+	if len(text) > MaxText {
+		return nil, nil, fmt.Errorf("%w: %d bytes is more than %d", ErrCannotTell, len(text), MaxText)
 	}
-	dir, err := os.MkdirTemp("", "pasteless-scan-")
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrCannotTell, err)
-	}
-	defer os.RemoveAll(dir)
-	cfg := filepath.Join(dir, "rules.toml")
-	if err := os.WriteFile(cfg, rules, 0o600); err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", ErrCannotTell, err)
-	}
-	// Two passes: the rules of the scanner, then ours alone. The first pass runs in an empty
-	// directory, with no .gitleaks.toml of a project, and with no variable that names a config.
-	var all []finding
-	for i, args := range [][]string{nil, {"-c", cfg}} {
-		f, err := s.pass(dir, fmt.Sprintf("report%d.json", i), args, text)
-		if err != nil {
-			return nil, nil, fmt.Errorf("%w: %v", ErrCannotTell, err)
-		}
-		all = append(all, f...)
-	}
-	var values []string
-	names := map[string]bool{}
-	for _, f := range all {
-		if f.Secret == "" || (f.RuleID == "kv-secret" && notASecret(f.Secret)) {
-			continue
-		}
-		if !bytes.Contains(text, []byte(f.Secret)) {
-			// The scanner decoded the text (base64, for example) and found a secret that is not
-			// there as it is. This package cannot find where it is.
-			return nil, nil, fmt.Errorf("%w: a finding of rule %s is not in the text as it is", ErrCannotTell, f.RuleID)
-		}
-		values = append(values, f.Secret)
-		names[f.RuleID] = true
-	}
+	once.Do(load)
+	values, names := findAll(string(text), rules)
 	if len(values) == 0 {
 		return text, nil, nil
 	}
 	slices.Sort(values)
 	values = slices.Compact(values)
-	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) }) // the longest first
+	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
 	out = text
 	for _, v := range values {
 		out = bytes.ReplaceAll(out, []byte(v), []byte(Mark))
 	}
 	for n := range names {
-		rulesFound = append(rulesFound, n)
+		found = append(found, n)
 	}
-	slices.Sort(rulesFound)
-	return out, rulesFound, nil
+	slices.Sort(found)
+	return out, found, nil
 }
 
-var plainValue = regexp.MustCompile(`(?i)^(true|false|null|none|yes|no|~)$|^[0-9.]+$|^[/~.]`)
+// findAll gives the values that the rules find in the text, and the names of the rules.
+func findAll(text string, rs []rule) (values []string, names map[string]bool) {
+	lower := strings.ToLower(text)
+	names = map[string]bool{}
+	for i := range rs {
+		r := &rs[i]
+		if !r.hasKeyword(lower) {
+			continue
+		}
+		for _, v := range r.find(text) {
+			values = append(values, v)
+			names[r.id] = true
+		}
+	}
+	return values, names
+}
 
-// notASecret is what the rule kv-secret matches and that is not a secret: a boolean, a number, a
-// path.
-func notASecret(v string) bool { return plainValue.MatchString(v) }
+// hasKeyword is the quick check of gitleaks: a rule with keywords runs only on a text that has
+// one of them.
+func (r *rule) hasKeyword(lower string) bool {
+	if len(r.keywords) == 0 {
+		return true
+	}
+	for _, k := range r.keywords {
+		if strings.Contains(lower, k) {
+			return true
+		}
+	}
+	return false
+}
 
-func (s *Scanner) pass(dir, report string, extra []string, text []byte) ([]finding, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), Timeout)
-	defer cancel()
-	path := filepath.Join(dir, report)
-	args := append(slices.Clone(s.read), "--no-banner", "-l", "error", "--exit-code", "0",
-		"--report-format", "json", "--report-path", path)
-	cmd := exec.CommandContext(ctx, s.Path, append(args, extra...)...)
-	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir}
-	cmd.Stdin = bytes.NewReader(text)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		return nil, fmt.Errorf("%s failed: %v %.200s", s.Name, err, msg)
+// find gives the secrets that the rule finds in the text. It does what detectRule of gitleaks
+// does: it takes the match, and runs the expression on the match again to take the group.
+func (r *rule) find(text string) []string {
+	var out []string
+	for _, ix := range r.re.FindAllStringIndex(text, -1) {
+		match := strings.Trim(text[ix[0]:ix[1]], "\n")
+		secret := match
+		if g := r.re.FindStringSubmatch(match); len(g) >= 2 {
+			if r.group > 0 {
+				secret = g[r.group]
+			} else {
+				for _, s := range g[1:] {
+					if s != "" {
+						secret = s
+						break
+					}
+				}
+			}
+		}
+		if secret == "" || (r.entropy != 0 && entropy(secret) <= r.entropy) || (r.skip != nil && r.skip(secret)) {
+			continue
+		}
+		line := lineOf(text, ix[0], ix[1])
+		if global.allows(secret, match, line) || r.allowed(secret, match, line) {
+			continue
+		}
+		out = append(out, secret)
 	}
-	b, err := os.ReadFile(path)
-	if err != nil || len(bytes.TrimSpace(b)) == 0 {
-		return nil, nil // the scanner writes no report when it finds nothing
+	return out
+}
+
+func (r *rule) allowed(secret, match, line string) bool {
+	for i := range r.allow {
+		if r.allow[i].allows(secret, match, line) {
+			return true
+		}
 	}
-	var f []finding
-	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, fmt.Errorf("%s gave a report that is not valid: %v", s.Name, err)
+	return false
+}
+
+// allows is checkFindingAllowed of gitleaks, with no file name and no commit.
+func (a *allow) allows(secret, match, line string) bool {
+	target := secret
+	switch a.target {
+	case "match":
+		target = match
+	case "line":
+		target = line
 	}
-	return f, nil
+	re := slices.ContainsFunc(a.regexes, func(r *regexp.Regexp) bool { return r.MatchString(target) })
+	low := strings.ToLower(secret)
+	stop := slices.ContainsFunc(a.stopwords, func(w string) bool { return strings.Contains(low, w) })
+	if !a.and {
+		return re || stop
+	}
+	return (len(a.regexes) == 0 || re) && (len(a.stopwords) == 0 || stop)
+}
+
+// lineOf gives the line of the text that has the match, up to the end of the match.
+func lineOf(text string, start, end int) string {
+	a := strings.LastIndexByte(text[:start], '\n') + 1
+	b := len(text)
+	if i := strings.IndexByte(text[end:], '\n'); i >= 0 {
+		b = end + i
+	}
+	return text[a:b]
+}
+
+// entropy is the Shannon entropy of the text, in bits for each character.
+func entropy(s string) float64 {
+	if s == "" {
+		return 0
+	}
+	count := map[rune]int{}
+	for _, c := range s {
+		count[c]++
+	}
+	var e float64
+	inv := 1.0 / float64(len(s))
+	for _, n := range count {
+		f := float64(n) * inv
+		e -= f * math.Log2(f)
+	}
+	return e
 }

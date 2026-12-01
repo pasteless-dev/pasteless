@@ -1490,12 +1490,12 @@ In every mode:
    of the exposed files. It also looks for these values in base64 and
    in URL encoding. If it finds a value, it withholds the output
    (ADR 0029 has the rules: which values, and how base64 is found).
-5. Then the output scanner (gitleaks or betterleaks, or another program
-   that `--output-scanner` names) looks for other secrets in the output.
-   The runner replaces each value that the scanner finds with
+5. Then the output scanner looks for other secrets in the output. It is
+   a copy of the engine and of the rules of gitleaks, in the runner
+   (ADR 0031). The runner replaces each value that it finds with
    `[REDACTED]`, and the status has the flag `redacted`. When the scanner
-   cannot say that the output is clean, the runner withholds it (ADR
-   0031). The review says which scanner checks the output, or `none`.
+   cannot say that the output is clean, the runner withholds it. The
+   scan is always on.
 
 A request that exposes a secret can be auto-accepted. The advisor
 judges if the command is legitimate. Example: a program misbehaves

@@ -25,6 +25,36 @@ and the `couldyou` client. The protocol and its test vectors live here.
   here**, in an ADR, even when it is about the server. Do not put private
   details in it.
 
+## Be suckless: simple, clear, frugal
+
+This project follows the suckless philosophy. When you make a choice, pick
+the simpler option. Less code is better code.
+
+- **Simplicity.** Solve the problem that exists now. Do not add a feature,
+  an option, a config key or a layer for a future need that nobody has
+  stated. Do not add an abstraction before the third use of the same code.
+- **Clarity.** Write code that a reader understands in one pass. Use plain
+  control flow and short functions. Do not use clever tricks. A reader must
+  be able to read the whole program.
+- **Frugality.** Add a dependency only when the code it replaces is larger
+  and harder to check than the dependency. Prefer the standard library and
+  the tools that are already on a Unix system. Each dependency is a risk
+  for a tool that runs commands and holds secrets.
+- **Small interfaces.** Do one thing well. Use plain text, files, pipes and
+  exit codes. Let other tools do the other jobs.
+- **Delete before you add.** If a change can remove code, remove it. Do not
+  keep dead code, unused options or compatibility layers for no user.
+- **Fail loud and early.** Reject bad input with a clear error. Do not add
+  silent fallbacks or retries that hide a fault.
+- **State the cost.** When you add code or a dependency, say in the ADR or
+  in the answer what it costs and what simpler option you rejected.
+- **Ask when the simple way is not enough.** If you think the requirement
+  needs a complex design, say so and show the simple option first. The
+  user decides.
+
+This rule does not override a security rule. A simple design that is not
+safe is not allowed.
+
 ## Record decisions in the same piece of work
 
 Decisions about infrastructure, architecture, providers, security, costs or

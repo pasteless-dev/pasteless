@@ -70,8 +70,7 @@ of the output.
 - A command that reads a secret but prints nothing of it works, as `grep -c '^DB_PASSWORD='
   .env` does.
 - The scan costs a walk of at most 20,000 entries at each review and each run.
-- Gitleaks, as a second tool that removes other secrets from the output (design 6.4, step 5),
-  is not part of this ADR.
+- The scanner that removes other secrets from the output (design 6.4, step 5) is ADR 0031.
 
 ## Open questions
 - **Which secrets are not in a file.** Variables of the process environment are not hidden

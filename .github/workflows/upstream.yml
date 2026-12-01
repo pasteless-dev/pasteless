@@ -1,0 +1,36 @@
+name: Upstream rules
+
+# The rules of the output scanner are a copy of the rules of gitleaks (ADR 0031). Once a week, and
+# on request, this makes the copy again from the newest release of gitleaks. It fails when the
+# copy is old, or when the engine does not agree with that gitleaks.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: the newest release of gitleaks
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh api repos/gitleaks/gitleaks/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
+      - name: make the copy again
+        run: internal/redact/update.sh "${{ steps.latest.outputs.tag }}"
+      - name: the engine agrees with that gitleaks
+        run: |
+          GOBIN=$RUNNER_TEMP/bin go install "github.com/zricethezav/gitleaks/v8@${{ steps.latest.outputs.tag }}"
+          PATH=$RUNNER_TEMP/bin:$PATH REDACT_ORACLE=1 go test -count=1 -v ./internal/redact
+      - name: the copy in the repository is the newest
+        run: |
+          git diff --stat -- internal/redact
+          git diff --exit-code -- internal/redact || { echo "::error::the rules of gitleaks changed: run internal/redact/update.sh ${{ steps.latest.outputs.tag }}"; exit 1; }

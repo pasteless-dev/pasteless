@@ -35,4 +35,4 @@ The rows with status `proposed` are the open questions.
 | [0028](0028-go-version-and-build.md) | The Go version, and how the programs are built | accepted |
 | [0029](0029-secrets-exposure-and-output-check.md) | Secret files: what the request shows, and the check of the output | proposed |
 | [0030](0030-audit-log.md) | The audit log | accepted |
-| [0031](0031-output-scanner.md) | The output scanner: gitleaks | proposed |
+| [0031](0031-output-scanner.md) | The output scanner: a copy of the engine of gitleaks | proposed |

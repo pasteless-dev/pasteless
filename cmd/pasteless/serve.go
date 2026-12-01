@@ -21,7 +21,6 @@ func runServe(args []string) {
 	policyFile := fs.String("policy", "", "a local policy file that can only narrow the signed policy")
 	timeout := fs.Int("run-timeout", 600, "the time limit of a command, in seconds")
 	command := fs.String("advice-command", "", "the advice command: a program and its arguments, started with no shell (ADR 0016)")
-	scanner := fs.String("output-scanner", "", "program that finds secrets in the output: gitleaks or betterleaks, or off (default: the one in PATH)")
 	auditLog := fs.String("audit-log", "", "where the audit log goes: syslog, stderr, file:PATH, or off (default: syslog, or stderr when there is no syslog)")
 	advTimeout := fs.Int("advice-timeout", 30, "the time limit of the advice command, in seconds")
 	fs.Usage = func() {
@@ -55,7 +54,7 @@ func runServe(args []string) {
 		*relayDir = d
 	}
 	opts := runner.ServeOptions{Name: fs.Arg(0), DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true,
-		LocalPolicy: *policyFile, RunTimeout: time.Duration(*timeout) * time.Second, AdviceCommand: adv, AuditLog: *auditLog, OutputScanner: *scanner, Logf: log.Printf}
+		LocalPolicy: *policyFile, RunTimeout: time.Duration(*timeout) * time.Second, AdviceCommand: adv, AuditLog: *auditLog, Logf: log.Printf}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := runner.Serve(ctx, opts); err != nil {

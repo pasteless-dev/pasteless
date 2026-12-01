@@ -2,128 +2,189 @@ package redact
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// fake makes a scanner that is a script. The script writes the report that it is told to write.
-func fake(t *testing.T, report, extra string) *Scanner {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "fakeleaks")
-	body := "#!/bin/bash\n" + `while [[ $# -gt 0 ]]; do [[ $1 == --report-path ]] && p=$2; shift; done` + "\ncat >/dev/null\n" + extra +
-		"\nprintf '%s' '" + report + "' > \"$p\"\n"
-	if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
+func TestTheRulesCompile(t *testing.T) {
+	once.Do(load) // a rule that does not compile panics here
+	if len(upstreamRules) < 200 || upstreamVersion == "" {
+		t.Errorf("%d rules of gitleaks %q", len(upstreamRules), upstreamVersion)
 	}
-	return &Scanner{Path: p, Name: "fakeleaks", read: []string{"stdin"}}
+	if len(rules) != len(upstreamRules)+len(ourRules) {
+		t.Errorf("%d rules", len(rules))
+	}
+	ids := map[string]bool{}
+	for _, r := range rules {
+		if ids[r.id] {
+			t.Errorf("the rule %s is twice", r.id)
+		}
+		ids[r.id] = true
+		if r.re.NumSubexp() < r.group {
+			t.Errorf("%s: the group %d is not in the expression", r.id, r.group)
+		}
+	}
 }
 
-func TestRedactReplacesEveryPlaceOfAFoundValue(t *testing.T) {
-	s := fake(t, `[{"RuleID":"x","Secret":"abc123SECRET"},{"RuleID":"y","Secret":"abc123SECRET-longer"}]`, "")
-	out, found, err := s.Redact([]byte("a=abc123SECRET b=abc123SECRET-longer c=abc123SECRET\nbye\n"))
+func TestTheCorpus(t *testing.T) {
+	for _, c := range corpus() {
+		out, found, err := Redact([]byte(c.text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var leaked []string
+		for _, s := range c.secrets {
+			if bytes.Contains(out, []byte(s)) {
+				leaked = append(leaked, s[:min(len(s), 12)])
+			}
+		}
+		if c.miss {
+			if len(leaked) == 0 {
+				t.Errorf("%s: a known miss is now found: remove the mark", c.name)
+			}
+		} else if len(leaked) > 0 {
+			t.Errorf("%s: %v is still in %q (rules %v)", c.name, leaked, out, found)
+		}
+		for _, b := range c.benign {
+			if !bytes.Contains(out, []byte(b)) {
+				t.Errorf("%s: %q was lost: %q", c.name, b, out)
+			}
+		}
+		// "PASS: test_login" has the name of a key and a value: a known false positive of kv-secret.
+		if len(c.secrets) == 0 && c.name != "looks_like_secrets" && (len(found) != 0 || !bytes.Equal(out, []byte(c.text))) {
+			t.Errorf("%s: a text with no secret changed: %v", c.name, found)
+		}
+	}
+}
+
+func TestRedactReplacesEveryPlaceOfAValue(t *testing.T) {
+	// The longest value goes first, and a value is replaced where no rule matches it.
+	in := "password=correcthorse12\nwe saw correcthorse12 again\nbearer correcthorse12-and-more\n"
+	out, found, err := Redact([]byte(in))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(out); got != "a="+Mark+" b="+Mark+" c="+Mark+"\nbye\n" {
-		t.Errorf("the longest value goes first: %q", got)
+	if want := "password=" + Mark + "\nwe saw " + Mark + " again\nbearer " + Mark + "\n"; string(out) != want {
+		t.Errorf("%q", out)
 	}
-	if strings.Join(found, ",") != "x,y" {
-		t.Errorf("rules: %v", found)
+	if !slices.Equal(found, []string{"bearer", "kv-secret"}) {
+		t.Errorf("rules %v", found)
 	}
 }
 
-func TestRedactLeavesCleanTextAndIgnoresWhatIsNotASecret(t *testing.T) {
-	s := fake(t, `[{"RuleID":"kv-secret","Secret":"true"},{"RuleID":"kv-secret","Secret":"1234"},{"RuleID":"kv-secret","Secret":"/etc/x"},{"RuleID":"kv-secret","Secret":"~/y"},{"RuleID":"z","Secret":""}]`, "")
-	in := []byte("password=true pass=1234 token=/etc/x key=~/y\n")
-	out, found, err := s.Redact(in)
-	if err != nil || !bytes.Equal(out, in) || len(found) != 0 {
+func TestAllowlists(t *testing.T) {
+	for name, in := range map[string]string{
+		"a variable":       "password=${DB_PASSWORD}\npassword=$DB_PASSWORD\npassword={{ db_pass }}\n",
+		"a placeholder":    "api_key=xxxxxxxx\nsecret=aaaaaaaa\n",
+		"a number or path": "password=12345678\ntoken=/etc/app/token\nkey=~/key\n",
+		"a boolean":        "secret_key=true\npassword=false\n",
+		"the AWS example":  "aws_access_key_id = AKIAIOSFODNN7EXAMPLE\n",
+	} {
+		if out, found, _ := Redact([]byte(in)); !bytes.Equal(out, []byte(in)) {
+			t.Errorf("%s: %q was changed (rules %v)", name, in, found)
+		}
+	}
+}
+
+func TestACleanTextAndALongOne(t *testing.T) {
+	in := []byte("total 4\ndrwxr-xr-x 2 u u 4096 Dec 1 .\nverbose=true\nworkers=8\n")
+	if out, found, err := Redact(in); err != nil || !bytes.Equal(out, in) || found != nil {
 		t.Errorf("%q %v %v", out, found, err)
 	}
-	// A nil scanner, and an empty text, change nothing.
-	var none *Scanner
-	if out, _, err := none.Redact(in); err != nil || !bytes.Equal(out, in) {
-		t.Error("nil scanner")
+	if out, _, err := Redact(nil); err != nil || len(out) != 0 {
+		t.Errorf("an empty text: %q %v", out, err)
+	}
+	if out, _, err := Redact(make([]byte, MaxText+1)); !errors.Is(err, ErrCannotTell) || out != nil {
+		t.Errorf("a text that is too long: %v", err)
 	}
 }
 
-func TestRedactCannotTellWhenTheScannerFailsOrDecodes(t *testing.T) {
-	cases := map[string]*Scanner{
-		"fails":        fake(t, `[]`, "exit 1"),
-		"bad report":   fake(t, `not json`, ""),
-		"not in text":  fake(t, `[{"RuleID":"base64","Secret":"decodedvalue"}]`, ""),
-		"no such file": {Path: "/nonexistent/scanner", Name: "x", read: []string{"stdin"}},
-	}
-	for name, s := range cases {
-		out, _, err := s.Redact([]byte("a\nb=ZGVjb2RlZHZhbHVl\n"))
-		if !errors.Is(err, ErrCannotTell) || out != nil {
-			t.Errorf("%s: %q %v", name, out, err)
+func TestEntropy(t *testing.T) {
+	for s, want := range map[string]float64{"": 0, "aaaa": 0, "abcd": 2, "aabb": 1} {
+		if got := entropy(s); got != want {
+			t.Errorf("entropy(%q) = %v, want %v", s, got, want)
 		}
 	}
 }
 
-func TestScannerRunsInAnEmptyDirectoryWithAMinimalEnvironment(t *testing.T) {
-	t.Setenv("GITLEAKS_CONFIG", "/etc/passwd")
-	probe := filepath.Join(t.TempDir(), "probe")
-	s := fake(t, `[]`, `{ pwd; env | grep -c GITLEAKS_CONFIG; ls -A; } > `+probe)
-	if _, _, err := s.Redact([]byte("x\n")); err != nil {
-		t.Fatal(err)
+// The line is what the allowlists with the target "line" read.
+func TestLineOf(t *testing.T) {
+	text := "one\ntwo password=x three\nfour\n"
+	start := strings.Index(text, "password")
+	if got := lineOf(text, start, start+10); got != "two password=x three" {
+		t.Errorf("%q", got)
 	}
-	b, _ := os.ReadFile(probe)
-	lines := strings.Fields(string(b))
-	if !strings.Contains(lines[0], "pasteless-scan-") || lines[1] != "0" {
-		t.Errorf("directory or environment: %q", b)
+	if got := lineOf("a\nb", 2, 3); got != "b" {
+		t.Errorf("the last line: %q", got)
 	}
 }
 
-func TestFind(t *testing.T) {
-	if s, err := Find("off"); s != nil || err != nil {
-		t.Error("off")
-	}
-	if _, err := Find("/nonexistent/scanner"); err == nil {
-		t.Error("a scanner that does not exist is an error")
-	}
-	t.Setenv("PATH", t.TempDir())
-	if s, err := Find(""); s != nil || err != nil {
-		t.Error("none in PATH is no scanner, and no error")
+func BenchmarkRedact16KiB(b *testing.B) {
+	text := []byte(strings.Repeat("drwxr-xr-x 2 user user 4096 Dec  1 12:00 some-file-name.txt token=abc\n", 16<<10/70))
+	b.SetBytes(int64(len(text)))
+	for range b.N {
+		Redact(text)
 	}
 }
 
-// The real scanner, where there is one: a token is found, the text around it stays, and a text
-// with no secret is not changed. The test also checks that a rule of ours works.
-func TestRealScanner(t *testing.T) {
-	s, err := Find("")
-	if err != nil || s == nil {
-		t.Skip("no gitleaks or betterleaks in PATH")
-	}
-	tok := "ghp_" + strings.Repeat("aB3dE5gH7j", 3) + "Kl9mNo"
-	text := "line one\ntoken=" + tok + "\nDB_PASSWORD=correct-horse-battery\nAuthorization: Bearer abcdef1234567890xyz\n" +
-		"postgres://app:s3cretpw@db/x\nlast line\n"
-	out, found, err := s.Redact([]byte(text))
+// The oracle: where gitleaks is installed at the version of the rules, our engine, with the rules
+// of gitleaks alone, must find the secrets that gitleaks finds, and no others. The CI installs it
+// (REDACT_ORACLE=1). Where it is not the same version, the test skips.
+func TestAgainstGitleaks(t *testing.T) {
+	path, err := exec.LookPath("gitleaks")
 	if err != nil {
-		t.Fatal(err)
+		if os.Getenv("REDACT_ORACLE") != "" {
+			t.Fatal("REDACT_ORACLE is set, and there is no gitleaks")
+		}
+		t.Skip("no gitleaks in PATH")
 	}
-	for _, leaked := range []string{tok, "correct-horse-battery", "abcdef1234567890xyz", "s3cretpw"} {
-		if strings.Contains(string(out), leaked) {
-			t.Errorf("%s: %q is still in %q (found %v)", s.Name, leaked, out, found)
+	if os.Getenv("REDACT_ORACLE") == "" {
+		t.Skip("REDACT_ORACLE is not set: the version of gitleaks in PATH may not be " + upstreamVersion)
+	}
+	read := []string{"detect", "--pipe"}
+	if exec.Command(path, "stdin", "--help").Run() == nil {
+		read = []string{"stdin"}
+	}
+	once.Do(load)
+	upstream := rules[:len(upstreamRules)]
+	dir := t.TempDir()
+	total := 0
+	for _, c := range corpus() {
+		report := filepath.Join(dir, c.name+".json")
+		cmd := exec.Command(path, append(read, "--no-banner", "-l", "error", "--exit-code", "0",
+			"--max-decode-depth", "0", "--report-format", "json", "--report-path", report)...)
+		cmd.Dir, cmd.Stdin = dir, strings.NewReader(c.text)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", c.name, err, out)
+		}
+		var theirs []string
+		if b, err := os.ReadFile(report); err == nil && len(bytes.TrimSpace(b)) > 0 {
+			var f []struct{ Secret, RuleID string }
+			if err := json.Unmarshal(b, &f); err != nil {
+				t.Fatal(err)
+			}
+			for _, x := range f {
+				theirs = append(theirs, x.Secret)
+			}
+		}
+		ours, _ := findAll(c.text, upstream)
+		slices.Sort(theirs)
+		slices.Sort(ours)
+		theirs, ours = slices.Compact(theirs), slices.Compact(ours)
+		total += len(theirs)
+		if !slices.Equal(theirs, ours) {
+			t.Errorf("%s:\n  gitleaks: %q\n  ours:     %q", c.name, theirs, ours)
 		}
 	}
-	for _, kept := range []string{"line one", "DB_PASSWORD=", "Authorization: Bearer ", "postgres://app:", "last line"} {
-		if !strings.Contains(string(out), kept) {
-			t.Errorf("lost %q: %q", kept, out)
-		}
+	if total < 8 {
+		t.Errorf("gitleaks found %d secrets in the corpus: the test checks too little", total)
 	}
-	clean := []byte("total 4\ndrwxr-xr-x 2 u u 4096 Dec 1 .\nverbose=true\nworkers=8\n")
-	if out, found, err := s.Redact(clean); err != nil || !bytes.Equal(out, clean) {
-		t.Errorf("a clean text changed: %q %v %v", out, found, err)
-	}
-	// A .gitleaks.toml in the working directory of the runner must not turn the check off.
-	proj := t.TempDir()
-	os.WriteFile(filepath.Join(proj, ".gitleaks.toml"), []byte("[allowlist]\nregexes = [\".*\"]\n"), 0o600)
-	t.Chdir(proj)
-	if out, _, err := s.Redact([]byte("token=" + tok + "\n")); err != nil || strings.Contains(string(out), tok) {
-		t.Errorf("a config of the project hid a secret: %q %v", out, err)
-	}
+	t.Logf("gitleaks and the engine agree on %d secrets", total)
 }

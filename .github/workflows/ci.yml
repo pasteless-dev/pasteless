@@ -31,6 +31,22 @@ jobs:
       - run: go vet ./...
       - run: go build ./...
       - run: go test -race -count=1 ./...
+      # The rules of the output scanner are a copy of the rules of gitleaks (ADR 0031). Gitleaks, at
+      # the version of the copy, is the oracle of the engine, and it makes the copy again to check it.
+      - name: gitleaks, at the version of the rules
+        run: |
+          v=$(sed -n 's/^const upstreamVersion = "\(.*\)"$/\1/p' internal/redact/rules_gen.go)
+          echo "version of the rules: $v"
+          GOBIN=$RUNNER_TEMP/bin go install "github.com/zricethezav/gitleaks/v8@$v"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: the engine agrees with gitleaks
+        run: REDACT_ORACLE=1 go test -count=1 -v -run AgainstGitleaks ./internal/redact
+      - name: rules_gen.go is the copy of that version
+        run: |
+          v=$(sed -n 's/^const upstreamVersion = "\(.*\)"$/\1/p' internal/redact/rules_gen.go)
+          internal/redact/update.sh "$v"
+          git diff --exit-code -- internal/redact
+          (cd internal/redact/gen && go vet ./... && go mod tidy && git diff --exit-code -- go.mod go.sum)
 
   # The minimum version of Go that go.mod names (ADR 0028). The job above uses the
   # newer version of the line `toolchain`.
