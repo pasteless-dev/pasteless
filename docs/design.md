@@ -1722,8 +1722,9 @@ The runner applies a decision like this:
   key stops it, and the user decides the review. A decline has no pause: it
   cannot make a command run.
 - A decision by the UI looks the same as a decision of a user. The runner
-  cannot tell the difference, and does not try. The UI keeps a log of its
-  decisions in memory (`l`).
+  cannot tell the difference, and does not try. Nothing records how a
+  decision was taken: the user controls the keys of the UI, and a program can
+  press them (ADR 0027). The UI keeps a log of its decisions in memory (`l`).
 - An approval UI that follows advice must run. For a server, the user can
   run an approval UI on a machine that they control, with their device
   key. Only the TUI follows advice.

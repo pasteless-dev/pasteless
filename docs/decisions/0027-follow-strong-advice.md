@@ -1,5 +1,5 @@
 # 0027. Follow strong advice
-Status: proposed
+Status: accepted
 Date: 2026-12-01
 
 ## Context
@@ -79,16 +79,27 @@ The line under the header is in reverse video at this level, so the setting is e
   `Last: demo:2 approved by advice, 4 s ago`.
 
 ### Where it works
-Only the TUI follows advice. The plain text UI does not. The UI must run: nothing is
-automatic when it is closed.
+Only the TUI follows advice. The plain text UI does not, and it need not: it is for
+debugging, for tests and for pipes. The UI must run: nothing is automatic when it is closed.
+
+### The record does not say how a decision was taken
+A decision of the UI looks the same as a decision of a person, and the record does not
+claim anything about how a decision was taken. This is on purpose. The keys of the UI are
+in the direct control of the user, so the user can lie about the settings. A program of a
+third party can read the screen of a genuine UI and press the keys of the user, and it can
+decide without the hints of the runner (`auto_acceptable`, design 7.20). A mark in the
+decision would be a claim that nobody can verify, and a reader could trust it by mistake.
 
 ## Consequences
 - Design 6.11 changes. The two settings of the old text, auto-accept and auto-decline,
   are one scale. The decline of a strong wrong mode is now part of level 1, and it is off
   at level 0. The old text declined it always.
 - The runner cannot tell a decision by the UI from a decision of a person (design 6.11).
-  The history record shows the advice and the status, but not who decided. The log of the
-  UI is the only trace of an automatic decision, and it is in memory.
+  The history record shows the advice and the status, but not how the decision was taken.
+  The log of the UI is the only trace of an automatic decision, and it is in memory.
+- A study of the advice (ADR 0020) must not count an approval that follows a strong
+  `accept` as proof that the advice is good: the advice can have caused the approval.
+  The record cannot separate the two, and it will not.
 - A person who is away while the UI runs at level 2 or 3 lets the advice approve
   commands. The reverse-video line is the protection. The UI cannot know if a person is
   there.
@@ -96,14 +107,10 @@ automatic when it is closed.
   `demo` does.
 
 ## Open questions
-- **A mark in the record.** The record cannot say that the UI decided. Evaluating the
-  advice (ADR 0020) then counts an automatic approval as proof that the advice is good,
-  when the advice caused it. A flag in the decision would fix it. Design section 8
-  rejected the flag.
 - **A kept level.** The levels are not kept between two runs of the UI. A user may want
-  level 2 for `demo` always.
-- **The plain text UI** has no automation. A server with no terminal cannot follow advice.
-- **The length of the pause.** 3 seconds is a first guess.
+  level 2 for `demo` always. This waits until users ask for it.
+- **The length of the pause.** 3 seconds is a first guess. It should probably be a setting
+  of the user.
 - **The place of the line "Auto:".** It is at the end of the review, and a long review
   scrolls it out of view. The line under the header has the countdown, so the
   approval itself is visible.

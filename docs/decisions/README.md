@@ -31,5 +31,5 @@ The rows with status `proposed` are the open questions.
 | [0024](0024-advice-command-and-advisor.md) | Names: the advice command and the advisor | accepted |
 | [0025](0025-the-tui.md) | The approval TUI | accepted |
 | [0026](0026-the-agent-says-why.md) | The agent says why: `--why` | accepted |
-| [0027](0027-follow-strong-advice.md) | Follow strong advice: levels 0 to 3 for each runner | proposed |
+| [0027](0027-follow-strong-advice.md) | Follow strong advice: levels 0 to 3 for each runner | accepted |
 | [0028](0028-go-version-and-build.md) | The Go version, and how the programs are built | accepted |
