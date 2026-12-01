@@ -157,7 +157,7 @@ func TestZeroStopsEverythingAtOnce(t *testing.T) {
 	}
 }
 
-func TestAutoWriteNeedsLevel3AndASecondPress(t *testing.T) {
+func TestAutoWriteIsOneKeyAndWarns(t *testing.T) {
 	h := newTUIHarness(t)
 	h.level("dev", autoAcceptRead)
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
@@ -168,34 +168,36 @@ func TestAutoWriteNeedsLevel3AndASecondPress(t *testing.T) {
 		rv.Mode = protocol.ModeWrite
 	})
 	h.mustContain("Auto: waits for you — accepting writes is off for dev (press 3)")
+	// One press turns it on, with a warning, and the pause starts.
 	h.key("3")
-	h.mustContain("Press 3 again to accept write requests by advice for dev", "no diff in this version")
-	h.mustContain("Follow strong advice: deny always, accept read-only") // not changed yet
-	// Another key cancels the first press.
-	h.key("x")
-	h.key("3")
-	h.mustContain("Press 3 again")
-	h.mustContain("Follow strong advice: deny always, accept read-only")
-	// The second press, in time, turns it on. The pause starts.
-	h.key("3")
-	h.mustContain("Follow strong advice on dev: deny always, accept read and write", "Approving dev:1 in 3 s")
+	h.mustContain("Follow strong advice on dev: deny always, accept read and write",
+		"There is no diff in this version", "Approving dev:1 in 3 s")
+	if h.m.levelOf("dev") != autoAcceptWrite {
+		t.Fatal("one press of 3 did not set level 3")
+	}
+	if ds := h.decisions(); len(ds) != 0 {
+		t.Fatalf("approved before the pause: %+v", ds)
+	}
+	// The pause is the second chance: a key stops it.
+	h.key(" ")
+	h.mustContain("Stopped. Decide this review yourself.")
+	h.advance(10 * time.Second)
+	if ds := h.decisions(); len(ds) != 0 {
+		t.Fatalf("approved after the user took over: %+v", ds)
+	}
+	// Without a key, the write is approved after the pause.
+	h.review(func(rv *protocol.Review) {
+		advice("accept", "strong", true, "strong")(rv)
+		allowed(rv)
+		rv.ID, rv.Mode = "dev:2", protocol.ModeWrite
+	})
 	h.advance(4 * time.Second)
 	if ds := h.decisions(); len(ds) != 1 || ds[0].Approve == nil {
 		t.Fatalf("the write was not approved: %+v", ds)
 	}
-	// A second press that comes too late is a first press.
-	h = newTUIHarness(t)
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
-	h.frames()
-	h.key("3")
-	h.now = h.now.Add(autoConfirm + time.Second)
-	h.update(tickMsg(h.now))
-	h.key("3")
-	h.mustContain("Press 3 again")
-	// Going down never needs a confirmation.
-	h.level("dev", autoAcceptWrite)
+	// Going down is one key too.
 	h.key("2")
-	h.mustContain("Follow strong advice: deny always, accept read-only")
+	h.mustContain("Follow strong advice on dev: deny always, accept read-only")
 }
 
 func TestAutoNeverApprovesIrreversibleOrWhatTheFactsBlock(t *testing.T) {

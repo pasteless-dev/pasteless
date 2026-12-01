@@ -92,13 +92,9 @@ type tuiModel struct {
 	watched map[string]bool // runners for which the UI sent `watch`
 
 	// Follow strong advice (tui_auto.go, ADR 0027)
-	levels  map[string]autoLevel // by runner. A runner that is not here has the default level
-	pending map[string]time.Time // review ID -> when the UI approves it
-	manual  map[string]bool      // reviews that the user took over
-	confirm struct {
-		env   string
-		until time.Time
-	}
+	levels      map[string]autoLevel // by runner. A runner that is not here has the default level
+	pending     map[string]time.Time // review ID -> when the UI approves it
+	manual      map[string]bool      // reviews that the user took over
 	autolog     []autoEntry
 	autoTicking bool
 
@@ -482,9 +478,6 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 	case overlayInvite:
 		return false, m.inviteKey(k)
 	}
-	if key != "3" {
-		m.confirm.env = "" // any other key cancels the first press of 3
-	}
 	switch key {
 	case "q":
 		return true, nil
@@ -841,7 +834,7 @@ func helpLines() []string {
 		"  n            the next review that waits, of any runner (p: the previous one)",
 		"  up, down     scroll the review (also j, k, pgup, pgdn, home, end)",
 		"  0 1 2 3      follow strong advice on this runner: 0 off, 1 deny always,",
-		"               2 also accept read-only, 3 also accept writes (press 3 twice)",
+		"               2 also accept read-only, 3 also accept writes",
 		"  space        stops an approval that the UI is about to make (any key does)",
 		"  l            the decisions that the UI made by advice",
 		"  w            who is in your keyrings, and which runners are online",

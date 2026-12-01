@@ -30,10 +30,8 @@ const (
 	defaultAutoLevel = autoDeny
 	// autoPause is how long the UI waits before it approves a review by itself. Any key
 	// stops it.
-	autoPause = 3 * time.Second
-	// autoConfirm is how long the second press of 3 can come after the first.
-	autoConfirm = 5 * time.Second
-	autoLogMax  = 200
+	autoPause  = 3 * time.Second
+	autoLogMax = 200
 )
 
 func (l autoLevel) words() string {
@@ -125,22 +123,13 @@ func (m *tuiModel) levelOf(env string) autoLevel {
 // focusEnv is the runner that the keys 0 to 3 change: the runner on the screen.
 func (m *tuiModel) focusEnv() string { return m.activeEnv() }
 
-// setLevel changes the level of the runner on the screen. 3 needs a second press.
+// setLevel changes the level of the runner on the screen. Each level is one key press.
 func (m *tuiModel) setLevel(l autoLevel) {
 	env := m.focusEnv()
 	if env == "" {
 		m.setNotice("No runner is online: there is nothing to set.")
 		return
 	}
-	if l == autoAcceptWrite && m.levelOf(env) != autoAcceptWrite {
-		if m.confirm.env != env || !m.now().Before(m.confirm.until) {
-			m.confirm.env, m.confirm.until = env, m.now().Add(autoConfirm)
-			m.setNotice("Press 3 again to accept write requests by advice for " + safe(env) +
-				". There is no diff in this version: the advice cannot see what a write changes.")
-			return
-		}
-	}
-	m.confirm.env = ""
 	if m.levels == nil {
 		m.levels = map[string]autoLevel{}
 	}
@@ -150,6 +139,12 @@ func (m *tuiModel) setLevel(l autoLevel) {
 	}
 	m.levels[env] = l
 	m.setNotice("Follow strong advice on " + safe(env) + ": " + l.words())
+	if l == autoAcceptWrite {
+		// A warning, not a gate: this version has no diff, and the pause before each approval
+		// is the second chance.
+		m.setNotice("Follow strong advice on " + safe(env) + ": " + l.words() +
+			". There is no diff in this version: the advice cannot see what a write changes.")
+	}
 	m.autoEvaluate()
 }
 

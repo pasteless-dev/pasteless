@@ -49,10 +49,11 @@ that has its own work (`a`, `d`) also does it. `0` also turns the level off.
 
 A decline has no pause: it cannot make a command run.
 
-### The key 3 needs two presses
+### Each level is one key press
 Level 3 approves writes, and this version has no diff (ADR 0022): the advice cannot see
-what a write changes. The first press shows a warning, and the second one, within 5
-seconds, turns it on. Any other key cancels the first press.
+what a write changes. The key `3` still turns it on with one press. It shows a warning on
+the notice line, and the pause before each approval is the second chance: a key stops it.
+The line under the header is in reverse video at this level, so the setting is easy to see.
 
 ### What the screen shows
 - The header says which runner is on the screen, and where it is among the others:

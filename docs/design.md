@@ -1715,7 +1715,7 @@ The runner applies a decision like this:
 - The start level of each runner is 1. A level stays for the whole run of
   the UI, and it is not kept between two runs.
 - The keys `0`, `1`, `2` and `3` set the level of the runner on the screen. A
-  lower level is one key from any level. `3` needs a second press, because a
+  lower level is one key from any level. `3` shows a warning, because a
   version with no diff cannot show what a write changes.
 - Before an approval, the UI waits 3 seconds. The line under the header says
   `Approving ID in N s — press space to decide yourself (any key works)`. Any
