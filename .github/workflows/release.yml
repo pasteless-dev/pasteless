@@ -56,3 +56,9 @@ jobs:
           } > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "$GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" pasteless_*.deb SHA256SUMS
+      # The apt repository takes the new files from this release. The token can start
+      # the workflow there and do nothing else (ADR 0035).
+      - name: publish to the apt repository
+        env:
+          GH_TOKEN: ${{ secrets.APT_TRIGGER_TOKEN }}
+        run: gh workflow run publish.yml -R pasteless-dev/apt
