@@ -38,3 +38,4 @@ The rows with status `proposed` are the open questions.
 | [0031](0031-output-scanner.md) | The output scanner: a copy of the engine of gitleaks | accepted |
 | [0032](0032-read-mode-overlay.md) | The layer that `read` mode discards, and the probe | accepted |
 | [0033](0033-distribution-deb.md) | Distribution: a .deb file on the release | accepted |
+| [0034](0034-apt-repository.md) | An apt repository on GitHub Pages | accepted |

@@ -122,7 +122,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Advisors, open questions: the numbers and the jitter for retries when the pool is busy, a deadline in the job, the size of a job, per-task trust, several advisors for one job, rotation of the key of an advisor, the brief and the index of the organization, subscriptions, latency of a model | [ADR 0017](decisions/0017-advisors.md) (Open questions) | later |
 | Distribution: the license of the code, after the feedback of the testers. Until then the package has the terms of a pre-release | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | v1 |
 | Distribution: the packages for PyPI and npm (the names are reserved with placeholders), and the layout of the platform packages on npm | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | later |
-| Distribution: a signed apt repository, when the number of testers grows | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | later |
+| Build the apt repository (the repository, the workflow, the signing key, the `apt.pasteless.dev` record), and decide the validity of the key and the releases that the index lists | [ADR 0034](decisions/0034-apt-repository.md) | v0 |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | Sub-reaper or cgroup to end a command with no pid namespace: today a process that was cut from its parent escapes the kill | [ADR 0013](decisions/0013-exposures.md) | next |
 | More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |
