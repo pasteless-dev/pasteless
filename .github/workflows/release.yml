@@ -1,0 +1,58 @@
+name: Release
+
+# A tag like v0.1.0 makes a GitHub release with the .deb files (ADR 0033).
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      actions: read # read the runs of CI
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MAINTAINER: "Nifty Commands SAS <admin@pasteless.dev>"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: CI passed on this commit
+        run: |
+          n=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          [ "$n" -ge 1 ] || { echo "CI did not pass on $GITHUB_SHA"; exit 1; }
+      - name: build the .deb files
+        run: |
+          set -eu
+          version=${GITHUB_REF_NAME#v}
+          for arch in amd64 arm64; do
+            packaging/build-deb.sh "$version" "$arch"
+          done
+          sha256sum pasteless_*.deb > SHA256SUMS
+      - name: the programs in the package are static
+        run: |
+          set -eu
+          dpkg-deb -x pasteless_*_amd64.deb "$RUNNER_TEMP/pkg"
+          for p in "$RUNNER_TEMP"/pkg/usr/bin/*; do
+            ldd "$p" 2>&1 | grep -q "not a dynamic executable" || { echo "$p is not static"; exit 1; }
+          done
+      - name: create the release
+        run: |
+          {
+            echo "Pre-release for testers. The terms are in the package, in /usr/share/doc/pasteless/copyright."
+            echo
+            echo "Install: \`sudo apt install ./pasteless_VERSION_ARCH.deb\`"
+            echo
+            echo "SHA-256 of the files:"
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" pasteless_*.deb SHA256SUMS
