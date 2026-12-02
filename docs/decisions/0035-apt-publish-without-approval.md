@@ -1,5 +1,5 @@
 # 0035. The apt repository publishes on each release, with no approval
-Status: proposed
+Status: accepted
 Date: 2026-12-02
 
 ## Context

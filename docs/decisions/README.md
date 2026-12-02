@@ -39,4 +39,4 @@ The rows with status `proposed` are the open questions.
 | [0032](0032-read-mode-overlay.md) | The layer that `read` mode discards, and the probe | accepted |
 | [0033](0033-distribution-deb.md) | Distribution: a .deb file on the release | accepted |
 | [0034](0034-apt-repository.md) | An apt repository on GitHub Pages | accepted |
-| [0035](0035-apt-publish-without-approval.md) | The apt repository publishes on each release, with no approval | proposed |
+| [0035](0035-apt-publish-without-approval.md) | The apt repository publishes on each release, with no approval | accepted |
