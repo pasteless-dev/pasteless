@@ -414,7 +414,11 @@ func (u *UI) runners(ctx context.Context) error {
 	switch {
 	case len(online) > 0:
 		for _, name := range online {
-			u.printf("Connected to the runner %s\n", name)
+			label := ""
+			if r, ok := u.id.Org.Latest().RunnerFor(name); ok {
+				label = r.Label
+			}
+			u.printf("Connected to the runner %s\n", title(name, label))
 		}
 	case u.o.NoServe:
 		u.printf("No local runner.\n")

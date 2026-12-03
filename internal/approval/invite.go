@@ -232,6 +232,24 @@ func (u *UI) joinRunner(acc *invite.Accepted) bool {
 	return true
 }
 
+// RunLabel is `pasteless label`: it sets the label of a runner of your keyring
+// and sends the new version to the relay (ADR 0038). It does not show reviews.
+func RunLabel(ctx context.Context, o Options, env, label string) error {
+	u, ctx, done, err := open(ctx, o)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if err := u.connect(false); err != nil {
+		return err
+	}
+	have := u.id.Org.Version()
+	if err := u.id.SetLabel(env, label); err != nil {
+		return err
+	}
+	return u.publishOrg(have)
+}
+
 // RunInvite is `pasteless invite`: it makes an invite, prints it, and waits
 // for the join of the new key. It does not show reviews and does not start a
 // runner. The invite lives in this process, so it must keep running.

@@ -176,6 +176,23 @@ func (id *Identity) AddLocalRunner(env string, key ed25519.PublicKey, x *ecdh.Pu
 	return id.Store.SaveOrgChain(id.Org)
 }
 
+// SetLabel sets the label of the runner of this environment ID in the
+// personal organization (ADR 0038). An empty label removes it.
+func (id *Identity) SetLabel(env, label string) error {
+	r, ok := id.Org.Latest().RunnerFor(env)
+	if !ok {
+		return fmt.Errorf("no runner has the ID %q in your keyring", env)
+	}
+	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(), keyring.OrgChange{Set: "label", Key: r.Key, Label: label})
+	if err != nil {
+		return err
+	}
+	if err := id.Org.Append(v, id.lookup); err != nil {
+		return err
+	}
+	return id.Store.SaveOrgChain(id.Org)
+}
+
 // ensurePolicy signs the default policy for env when the environment has no
 // policy. It never replaces a policy: an admin changes a policy on purpose.
 func (id *Identity) ensurePolicy(env string) error {

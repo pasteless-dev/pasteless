@@ -27,6 +27,7 @@ type Runner struct {
 	Key    protocol.KeyID    `json:"key"`
 	X25519 protocol.X25519ID `json:"x25519"`
 	Env    string            `json:"env"`
+	Label  string            `json:"label,omitempty"` // text for people, no authority (ADR 0038)
 }
 
 // OrgState is the state of an organization keyring after some version.
@@ -60,6 +61,7 @@ func (s *OrgState) Hash() protocol.Hash {
 		e.str(string(r.Key))
 		e.str(string(r.X25519))
 		e.str(r.Env)
+		e.str(r.Label)
 	}
 	return e.hash()
 }
@@ -109,7 +111,8 @@ func (s *OrgState) RunnerKey(k protocol.KeyID) (Runner, bool) {
 //	add member       user, roles, and optionally name
 //	remove member    user
 //	set roles        user, roles          (Set is "roles")
-//	add runner       key, x25519, env
+//	add runner       key, x25519, env, and optionally label
+//	set label        key, and optionally label (none removes it)
 //	remove runner    key
 //	add exclusion    user, key            (the organization refuses this key)
 //	set name         name
@@ -123,6 +126,7 @@ type OrgChange struct {
 	Key    protocol.KeyID    `json:"key,omitempty"`
 	X25519 protocol.X25519ID `json:"x25519,omitempty"`
 	Env    string            `json:"env,omitempty"`
+	Label  string            `json:"label,omitempty"`
 }
 
 // OrgVersion is one version of an organization keyring. Signer names the
@@ -146,6 +150,7 @@ const (
 	oKey
 	oX25519
 	oEnv
+	oLabel
 )
 
 func (c *OrgChange) fields() int {
@@ -154,7 +159,7 @@ func (c *OrgChange) fields() int {
 		set bool
 		bit int
 	}{{c.User != "", oUser}, {c.Name != "", oName}, {len(c.Roles) > 0, oRoles},
-		{c.Key != "", oKey}, {c.X25519 != "", oX25519}, {c.Env != "", oEnv}} {
+		{c.Key != "", oKey}, {c.X25519 != "", oX25519}, {c.Env != "", oEnv}, {c.Label != "", oLabel}} {
 		if f.set {
 			n |= f.bit
 		}
@@ -182,9 +187,11 @@ func (c *OrgChange) kind() (verb, what string, want, opt int, err error) {
 	case c.Set == "roles":
 		return "set", "roles", oUser | oRoles, 0, nil
 	case c.Add == "runner":
-		return "add", "runner", oKey | oX25519 | oEnv, 0, nil
+		return "add", "runner", oKey | oX25519 | oEnv, oLabel, nil
 	case c.Remove == "runner":
 		return "remove", "runner", oKey, 0, nil
+	case c.Set == "label":
+		return "set", "label", oKey, oLabel, nil
 	case c.Add == "exclusion":
 		return "add", "exclusion", oUser | oKey, 0, nil
 	case c.Set == "name":
@@ -223,6 +230,9 @@ func (c *OrgChange) validate() error {
 		if err := checkName("env", c.Env, true); err != nil {
 			return err
 		}
+	}
+	if err := checkName("label", c.Label, false); err != nil {
+		return err
 	}
 	return checkName("name", c.Name, false)
 }
@@ -310,13 +320,20 @@ func (w *orgWork) apply(c *OrgChange) error {
 		if _, ok := w.runners[c.Key]; ok {
 			return errors.New("keyring: runner already in the keyring")
 		}
-		w.runners[c.Key] = Runner{c.Key, c.X25519, c.Env}
+		w.runners[c.Key] = Runner{c.Key, c.X25519, c.Env, c.Label}
 	case "remove runner":
 		if _, ok := w.runners[c.Key]; !ok {
 			return errors.New("keyring: no such runner")
 		}
 		delete(w.runners, c.Key)
 		w.removed[c.Key] = true
+	case "set label":
+		r, ok := w.runners[c.Key]
+		if !ok {
+			return errors.New("keyring: no such runner")
+		}
+		r.Label = c.Label
+		w.runners[c.Key] = r
 	case "add exclusion":
 		m, ok := w.members[c.User]
 		if !ok {
@@ -348,12 +365,21 @@ func (w *orgWork) state() (*OrgState, error) {
 		return nil, errors.New("keyring: an organization needs at least one admin")
 	}
 	envs := map[string]bool{}
-	for _, k := range sortedKeys(w.runners) {
-		r := w.runners[k]
+	for _, r := range w.runners {
 		if envs[r.Env] {
 			return nil, fmt.Errorf("keyring: two runners for environment %q", r.Env)
 		}
 		envs[r.Env] = true
+	}
+	labels := map[string]bool{}
+	for _, k := range sortedKeys(w.runners) {
+		r := w.runners[k]
+		if r.Label != "" {
+			if envs[r.Label] || labels[r.Label] {
+				return nil, fmt.Errorf("keyring: the label %q is the ID or the label of another runner", r.Label)
+			}
+			labels[r.Label] = true
+		}
 		s.Runners = append(s.Runners, r)
 	}
 	return s, nil

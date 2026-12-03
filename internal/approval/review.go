@@ -18,8 +18,9 @@ import (
 
 // Review is a review that this device checked.
 type Review struct {
-	Msg  protocol.Review
-	Hash protocol.Hash // the hash of the review message: the approval names it
+	Msg   protocol.Review
+	Hash  protocol.Hash // the hash of the review message: the approval names it
+	Label string        // the label of the runner in the keyring (ADR 0038). "": none
 }
 
 // VerifyReview opens a sealed review with the device key and checks it
@@ -66,7 +67,16 @@ func VerifyReview(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain)
 	if err != nil {
 		return nil, err
 	}
-	return &Review{Msg: rv, Hash: h}, nil
+	return &Review{Msg: rv, Hash: h, Label: runner.Label}, nil
+}
+
+// title is how the UI shows a runner: the label and the ID, or the ID alone
+// (ADR 0038). It never hides the ID.
+func title(env, label string) string {
+	if label == "" {
+		return safe(env)
+	}
+	return safe(label) + " (" + safe(env) + ")"
 }
 
 // safe makes text from an agent or from a host safe to show in a terminal. It
@@ -108,7 +118,7 @@ func Format(r *Review, now time.Time) string {
 			place[f.Name] = f.Value
 		}
 	}
-	fmt.Fprintf(&b, "%s\nON %s — %s\n", line, strings.ToUpper(safe(rv.Env)), strings.ToUpper(string(rv.Mode)))
+	fmt.Fprintf(&b, "%s\nON %s — %s\n", line, strings.ToUpper(title(rv.Env, r.Label)), strings.ToUpper(string(rv.Mode)))
 	fmt.Fprintf(&b, "runs on host %s, as user %s, in %s\n", safe(place["host"]), safe(place["user"]), safe(place["directory"]))
 	if rv.Mode == protocol.ModeIrreversible {
 		fmt.Fprintf(&b, "!! The agent says that this command cannot be undone.\n")

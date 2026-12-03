@@ -1049,7 +1049,10 @@ The state that the changes give:
   label of another runner, in the same keyring. A program that shows a
   runner shows the label and the ID, for example
   `production, Europe (prod)`. Requests, policies, the history and the
-  audit log use the ID only.
+  audit log use the ID only. `pasteless label ID [LABEL]` sets the label
+  of a runner of the personal organization. With no `LABEL`, it removes
+  the label. `couldyou --environments` writes the label after the ID and
+  the state.
 
 ### 5.6 How a runner verifies a key
 

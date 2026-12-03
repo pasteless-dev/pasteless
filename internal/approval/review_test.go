@@ -166,3 +166,15 @@ func TestFormat(t *testing.T) {
 		t.Error("an expired review is not marked")
 	}
 }
+
+func TestTitleShowsTheLabelAndTheID(t *testing.T) {
+	if got := title("prod", ""); got != "prod" {
+		t.Errorf("%q", got)
+	}
+	if got := title("chmd@laptop-3f9a1c", "laptop, project b"); got != "laptop, project b (chmd@laptop-3f9a1c)" {
+		t.Errorf("%q", got)
+	}
+	if got := title("prod", "a\x1b[31mb"); strings.Contains(got, "\x1b") {
+		t.Errorf("an escape sequence in %q", got)
+	}
+}

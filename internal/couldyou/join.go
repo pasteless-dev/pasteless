@@ -109,6 +109,7 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 // EnvStatus is one line of --environments.
 type EnvStatus struct {
 	Env    string
+	Label  string // the label in the keyring (ADR 0038). "": none
 	Org    string
 	Online bool
 }
@@ -148,7 +149,7 @@ func (c *Client) Environments() ([]EnvStatus, error) {
 	for _, o := range orgs {
 		st := o.Latest()
 		for _, r := range st.Runners {
-			out = append(out, EnvStatus{Env: r.Env, Org: st.Name, Online: online[r.Env]})
+			out = append(out, EnvStatus{Env: r.Env, Label: r.Label, Org: st.Name, Online: online[r.Env]})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

@@ -30,6 +30,8 @@ func main() {
 		runInvite(os.Args[2:])
 	case "join":
 		runJoin(os.Args[2:])
+	case "label":
+		runLabel(os.Args[2:])
 	case "advise":
 		runAdvise()
 	default:
@@ -40,6 +42,7 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: pasteless [--no-serve] [--data-dir DIR] [--dir DIR]")
 	fmt.Fprintln(os.Stderr, "       pasteless invite [--device | --runner --env ID [--replace]] [--lifetime DURATION]")
+	fmt.Fprintln(os.Stderr, "       pasteless label [--data-dir DIR] [--dir DIR] ID [LABEL]   (no LABEL removes the label)")
 	fmt.Fprintln(os.Stderr, "       pasteless join [--data-dir DIR] [--dir DIR] [--name TEXT] STRING")
 	fmt.Fprintln(os.Stderr, "       pasteless relay [--dir DIRECTORY]")
 	fmt.Fprintln(os.Stderr, "       pasteless serve [--data-dir DIR] [--dir DIR] [--policy FILE] [--run-timeout SECONDS]")

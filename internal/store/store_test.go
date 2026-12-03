@@ -540,3 +540,31 @@ func TestListRunnersHasTheWorkingDirectory(t *testing.T) {
 		t.Errorf("dirs: %q, %q", got[0].Dir, got[1].Dir)
 	}
 }
+
+func TestSetLabel(t *testing.T) {
+	s := newStore(t)
+	id, _ := FirstStart(s, "alice", "laptop")
+	r, _ := s.Runner("dev")
+	rk, _, _ := r.Key()
+	pub, x := rk.PublicKeys()
+	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := id.SetLabel("dev", "laptop, project b"); err != nil {
+		t.Fatal(err)
+	}
+	if run, _ := id.Org.Latest().RunnerFor("dev"); run.Label != "laptop, project b" {
+		t.Errorf("label %q", run.Label)
+	}
+	if err := id.SetLabel("unknown", "x"); err == nil {
+		t.Error("a label for a runner that is not in the keyring")
+	}
+	// The label is kept on the disk.
+	id2, err := LoadIdentity(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run, _ := id2.Org.Latest().RunnerFor("dev"); run.Label != "laptop, project b" {
+		t.Errorf("label after a load: %q", run.Label)
+	}
+}

@@ -139,6 +139,41 @@ func TestOrgChainRefusals(t *testing.T) {
 			t.Error("a removed runner key came back")
 		}
 	})
+	t.Run("labels", func(t *testing.T) {
+		set := func(key, label string) error {
+			v, err := org.Propose(ed("alice-laptop"), ref(alice), OrgChange{Set: "label", Key: kid(key), Label: label})
+			if err == nil {
+				err = org.Append(v, w.lookup)
+			}
+			return err
+		}
+		must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
+			OrgChange{Add: "runner", Key: kid("r3"), X25519: xid("r3"), Env: "dev", Label: "laptop"})), w.lookup))
+		if r, _ := org.Latest().RunnerFor("dev"); r.Label != "laptop" {
+			t.Errorf("label %q", r.Label)
+		}
+		if err := set("r3", "laptop, project b"); err != nil {
+			t.Error(err)
+		}
+		if err := set("r3", ""); err != nil { // none removes it
+			t.Error(err)
+		}
+		if r, _ := org.Latest().RunnerFor("dev"); r.Label != "" {
+			t.Errorf("label %q after removal", r.Label)
+		}
+		must0(set("r3", "x"))
+		for name, ch := range map[string]OrgChange{
+			"the ID of another runner":    {Add: "runner", Key: kid("r4"), X25519: xid("r4"), Env: "stage", Label: "dev"},
+			"the label of another runner": {Add: "runner", Key: kid("r4"), X25519: xid("r4"), Env: "stage", Label: "x"},
+			"a control character":         {Set: "label", Key: kid("r3"), Label: "a\x1b[31mb"},
+			"too long":                    {Set: "label", Key: kid("r3"), Label: strings.Repeat("a", MaxName+1)},
+			"an unknown runner":           {Set: "label", Key: kid("nobody"), Label: "y"},
+		} {
+			if _, err := org.Propose(ed("alice-laptop"), ref(alice), ch); err == nil {
+				t.Errorf("%s: accepted", name)
+			}
+		}
+	})
 	t.Run("members and roles", func(t *testing.T) {
 		for name, ch := range map[string]OrgChange{
 			"member twice":    {Add: "member", User: bob.Pin(), Roles: []string{"sre"}},

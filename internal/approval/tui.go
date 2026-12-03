@@ -651,7 +651,7 @@ func reviewLines(r *Review, now time.Time, width int, auto string) []string {
 		}
 	}
 	var l []string
-	banner := fmt.Sprintf(" ON %s — %s ", strings.ToUpper(safe(rv.Env)), strings.ToUpper(string(rv.Mode)))
+	banner := fmt.Sprintf(" ON %s — %s ", strings.ToUpper(title(rv.Env, r.Label)), strings.ToUpper(string(rv.Mode)))
 	l = append(l, modeStyle(rv.Mode).Render(banner))
 	l = append(l, wrap(fmt.Sprintf("runs on host %s, as user %s, in %s", safe(place["host"]), safe(place["user"]), safe(place["directory"])), width, "")...)
 	if rv.Mode == protocol.ModeIrreversible {
@@ -787,7 +787,7 @@ func (m *tuiModel) whoLines() []string {
 		if isOnline(r.Env) {
 			state = styleGood.Render("online")
 		}
-		l = append(l, fmt.Sprintf("  %-24s %s  %s", safe(r.Env), shortKey(r.Key), state))
+		l = append(l, fmt.Sprintf("  %-24s %s  %s", title(r.Env, r.Label), shortKey(r.Key), state))
 	}
 	if len(os.Runners) == 0 {
 		l = append(l, styleDim.Render("  none"))

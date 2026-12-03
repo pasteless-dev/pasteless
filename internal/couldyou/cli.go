@@ -229,7 +229,11 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 			if e.Online {
 				state = "online"
 			}
-			fmt.Fprintf(stdout, "%s %s\n", e.Env, state)
+			label := ""
+			if e.Label != "" {
+				label = " " + e.Label // after the ID and the state, which stay the first two words
+			}
+			fmt.Fprintf(stdout, "%s %s%s\n", e.Env, state, label)
 		}
 		return 0, nil
 	}

@@ -268,9 +268,14 @@ func TestStateHashIsStable(t *testing.T) {
 	}
 	o := &OrgState{Name: "acme", Members: []Member{{User: protocol.Hash("sha256:" + strings.Repeat("b", 64)), Name: "alice",
 		Roles: []string{"admin", "sre"}, Excluded: []protocol.KeyID{}}},
-		Runners: []Runner{{kid("run"), xid("run"), "prod"}}}
+		Runners: []Runner{{kid("run"), xid("run"), "prod", ""}}}
 	o2 := *o
 	o2.Members = []Member{{User: o.Members[0].User, Name: "alice", Roles: []string{"admin"}, Excluded: []protocol.KeyID{}}}
+	o3 := *o
+	o3.Runners = []Runner{{kid("run"), xid("run"), "prod", "production"}}
+	if o.Hash() == o3.Hash() {
+		t.Error("the label is not in the hash")
+	}
 	if o.Hash() == o2.Hash() {
 		t.Error("roles are not in the hash")
 	}
