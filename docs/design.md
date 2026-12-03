@@ -121,9 +121,9 @@ When `pasteless` starts, it starts the relay if no relay runs. Then:
    started before, with their last directory, and the user can pick
    one. Then it starts the runner as a child process. If the user picks
    none, it starts no runner.
-3. **With `--no-serve`,** or `no-serve: true` in
-   `~/.config/pasteless/config`, it starts no runner. If no local
-   runner runs, it shows `no local runner`.
+3. **With `--no-serve`,** it starts no runner. If no local runner
+   runs, it shows `no local runner`. Pasteless has no config file. A
+   user who wants this each time sets a shell alias.
 
 The runner that `pasteless` starts:
 
@@ -1963,12 +1963,13 @@ that variable itself.
 
 ### 7.14 Aliases for environments (later)
 
-The config file could give a directory to an environment ID, for
+A config file could give a directory to an environment ID, for
 example `bar: ~/code/bar`. Then `pasteless serve bar` would run in
 `~/code/bar` from any directory.
 
 - **Recommendation:** later, as a usability improvement. First define
-  what happens when the command line contradicts the config.
+  what happens when the command line contradicts the config, and
+  whether a config file is worth its parser.
 
 ### 7.15 `couldyou mcp` (later)
 

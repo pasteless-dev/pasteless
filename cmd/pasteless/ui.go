@@ -1,51 +1,23 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 
 	"github.com/pasteless-dev/pasteless/internal/approval"
 )
 
-// configNoServe reads `no-serve: true` from ~/.config/pasteless/config
-// (design 2.1). A missing file is the same as `no-serve: false`.
-func configNoServe() bool {
-	dir := os.Getenv("XDG_CONFIG_HOME")
-	if dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return false
-		}
-		dir = filepath.Join(home, ".config")
-	}
-	f, err := os.Open(filepath.Join(dir, "pasteless", "config"))
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		k, v, ok := strings.Cut(sc.Text(), ":")
-		if ok && strings.TrimSpace(k) == "no-serve" {
-			return strings.EqualFold(strings.TrimSpace(v), "true")
-		}
-	}
-	return false
-}
-
 // runUI is `pasteless` with no subcommand: the approval UI (design 2.1).
 func runUI(args []string) {
 	fs := flag.NewFlagSet("pasteless", flag.ExitOnError)
 	plain := fs.Bool("plain", false, "plain text, also when the input and the output are a terminal")
-	noServe := fs.Bool("no-serve", configNoServe(), "do not start a runner when none runs")
+	noServe := fs.Bool("no-serve", false, "do not start a runner when none runs")
 	dataDir := fs.String("data-dir", "", "the data directory (default $PASTELESS_DATA_DIR, or ~/.local/share/pasteless)")
 	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
 	fs.Usage = func() {

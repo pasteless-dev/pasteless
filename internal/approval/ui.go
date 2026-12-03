@@ -513,7 +513,7 @@ func (u *UI) chooseRunner(ctx context.Context, infos []store.RunnerInfo) (name, 
 			return r.Name, dir, nil
 		}
 	}
-	u.printf("No runner started. Use pasteless --no-serve (or no-serve: true in the config) to not be asked.\n")
+	u.printf("No runner started. Use pasteless --no-serve to not be asked.\n")
 	return "", "", nil
 }
 
