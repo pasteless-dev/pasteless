@@ -35,7 +35,4 @@ now" of ADR 0033.
   a reverse proxy (a server to run, with the bandwidth of every download); the
   `github.io` URL (a move would break the configuration of each tester).
 
-## Open questions
-- The validity of the key, and who keeps a copy for recovery.
-
 Docs updated: none. `docs/design.md` has no section about installation yet.
