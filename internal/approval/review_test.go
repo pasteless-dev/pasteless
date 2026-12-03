@@ -178,3 +178,24 @@ func TestTitleShowsTheLabelAndTheID(t *testing.T) {
 		t.Errorf("an escape sequence in %q", got)
 	}
 }
+
+func TestFormatAndTheBannerShowTheLabelAndTheID(t *testing.T) {
+	w := newReviewWorld(t)
+	me := []protocol.KeyID{w.id.Device.KeyID()}
+	if err := w.id.SetLabel("dev", "laptop, project b"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := VerifyReview(w.review(w.runner, "dev", me, nil), w.id.Device, w.id.Org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Label != "laptop, project b" {
+		t.Fatalf("label %q", r.Label)
+	}
+	if text := Format(r, time.Now()); !strings.Contains(text, "ON LAPTOP, PROJECT B (DEV)") {
+		t.Errorf("Format:\n%s", text)
+	}
+	if text := strings.Join(reviewLines(r, time.Now(), 80, ""), "\n"); !strings.Contains(text, "ON LAPTOP, PROJECT B (DEV)") {
+		t.Errorf("TUI:\n%s", text)
+	}
+}

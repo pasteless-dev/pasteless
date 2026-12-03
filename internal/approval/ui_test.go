@@ -565,3 +565,32 @@ func TestDeclineStartsNoRunnerAndOffersTheOthers(t *testing.T) {
 	l.type_("")
 	waitFor(t, "the end", func() bool { return strings.Contains(l.out.String(), "No runner started.") })
 }
+
+func TestRunLabelSetsTheLabelOfARunner(t *testing.T) {
+	l := newLab(t)
+	l.startAndAccept(l.options())
+	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
+	o := l.options()
+	o.In, o.Out = strings.NewReader(""), io.Discard
+	if err := RunLabel(context.Background(), o, "dev", "laptop, project b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunLabel(context.Background(), o, "nobody", "x"); err == nil {
+		t.Error("a label for a runner that is not in the keyring")
+	}
+	st, _ := store.Open(l.dataDir, true)
+	id, err := store.LoadIdentity(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := id.Org.Latest().RunnerFor("dev"); r.Label != "laptop, project b" {
+		t.Errorf("label %q", r.Label)
+	}
+	if err := RunLabel(context.Background(), o, "dev", ""); err != nil { // none removes it
+		t.Fatal(err)
+	}
+	id, _ = store.LoadIdentity(st)
+	if r, _ := id.Org.Latest().RunnerFor("dev"); r.Label != "" {
+		t.Errorf("label %q after the removal", r.Label)
+	}
+}
