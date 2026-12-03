@@ -31,7 +31,7 @@ synonyms for these terms.
 | **Organization** | A group of users that owns environments. Each user also has a personal organization, where the user is the only member and the only admin. |
 | **Member** | A user in an organization, with roles. |
 | **Admin** | A member who may change the organization keyring and the policies of the organization. |
-| **Environment** | A named runner as it is launched: its unix user, its working directory, its process environment (for example the credentials in its variables), and its options (secret files, advisor). The launcher (systemd, or `pasteless` itself) is the configuration. An environment belongs to one organization. Examples of names: `chmd@laptop-3f9a1c`, `prod`. |
+| **Environment** | A runner as it is launched: its unix user, its working directory, its process environment (for example the credentials in its variables), and its options (secret files, advisor). The launcher (systemd, or `pasteless` itself) is the configuration. An environment belongs to one organization. Its identity is its environment ID (ADR 0039). Examples of IDs: `chmd@laptop-3f9a1c`, `prod`. |
 | **Runner** | The pasteless process that runs commands in one environment. One environment has exactly one runner. A runner belongs to the organization of its environment. |
 | **Queue** | The list of requests of one user in one environment, in arrival order. A runner has one queue for each user who sends it requests. |
 | **Approval UI** | The pasteless process that shows queues to a user and sends decisions. It is always a different process from the runner. |
@@ -40,6 +40,7 @@ synonyms for these terms.
 | **Requester** | The agent side that sends requests: `couldyou` in a sandbox. A requester belongs to one user and acts for that user. It has a requester key. |
 | **User keyring** | The signed list of the devices and requesters of one user. |
 | **Organization keyring** | The signed list of the members of one organization, with their roles, and of its runners. |
+| **Label** | An optional text for people in the runner entry of an organization keyring (ADR 0038). It gives no authority. The environment ID stays the identity. |
 | **Policy** | The signed rules of one environment: roles, modes, approvals. |
 | **Request** | A message from a requester: "run this command, in this environment, with this mode". |
 | **Mode** | What a request declares that the command does: `read` (the default), `write` or `irreversible`. A declaration can only make the outcome stricter: a clearly wrong declaration gets the request denied. |
@@ -115,7 +116,7 @@ When `pasteless` starts, it starts the relay if no relay runs. Then:
 2. **If no local runner runs,** it asks:
    `No pasteless runner is currently receiving commands. Start one in
    ~/code/b? [y/N]`. If a runner started last in this directory, the
-   question names it: `Start the runner NAME in ~/code/b?`. The default
+   question names it: `Start the runner ID in ~/code/b?`. The default
    is no. If the user answers no, it lists the other runners that
    started before, with their last directory, and the user can pick
    one. Then it starts the runner as a child process. If the user picks
@@ -127,11 +128,10 @@ When `pasteless` starts, it starts the relay if no relay runs. Then:
 The runner that `pasteless` starts:
 
 - is the environment that started last in the current directory. When
-  there is none, it is a new environment with a generated name, made
+  there is none, it is a new environment with a generated ID, made
   from the user, the host and 6 random hexadecimal digits, for example
-  `chmd@laptop-3f9a1c` (ADR 0037). The first start with a name makes
-  the environment and its runner key. Later starts with the same name
-  use the same environment and the same key;
+  `chmd@laptop-3f9a1c` (ADR 0037). The first start with an ID makes
+  the environment and its runner key. Later starts with the same ID use the same environment and the same key;
 - is `pasteless serve`, in its own process. It gets the process
   environment of the user who started `pasteless`, without the
   variables of pasteless itself, and no open files from the approval
@@ -144,19 +144,17 @@ If a runner of another directory runs, `pasteless` starts no runner
 (rule 1). The agent of the current directory then gets
 `pasteless is not running`.
 
-`pasteless serve [NAME]` starts a runner that does not depend on an
+`pasteless serve [ID]` starts a runner that does not depend on an
 approval UI. When `$XDG_RUNTIME_DIR` exists, it connects to the relay,
 and starts the relay if no relay runs. When it does not exist, for
 example for a systemd system service, the runner connects only to
 pasteless.dev. A sandbox on that machine then reaches it through
 pasteless.dev too.
 
-- **The name.** Without `NAME`, the name is the name of the runner that
-  started last in the current directory, or else a generated name
+- **The ID.** Without `ID`, the ID is the ID of the runner that started last in the current directory, or else a generated ID
   (ADR 0037). The runner keeps its state (runner key, queues,
-  diff bases) for each name.
-- **One runner for each name on a machine.** The runner locks the state
-  of its name. A second `pasteless serve bar` for the same unix user on
+  diff bases) for each ID.
+- **One runner for each ID on a machine.** The runner locks the state of its ID. A second `pasteless serve bar` for the same unix user on
   the same machine does not start, and says: "`bar` is already running
   (pid 1234)". The relay also refuses a second runner with the same
   name. In an organization, the keyring keeps names unique (section
@@ -177,13 +175,12 @@ pasteless.dev too.
 
 - **The working directory** is the current directory of the launcher.
   On a server, `WorkingDirectory=` sets it.
-- **An environment can move.** The admin of the runner can start a name
-  in another directory, or as another user. The runner writes the new
+- **An environment can move.** The admin of the runner can start an ID in another directory, or as another user. The runner writes the new
   location in its log. The diff bases are kept for each directory, so
   the first review in a new directory has no diff.
 - **The runner records its working directory.** At each start, the runner
   writes the file `working-directory` in its state directory (ADR 0036). The file shows the
-  last directory of the name.
+  last directory of the ID.
 - **Each review shows where the command runs:** the host, the unix user
   and the working directory, as facts (section 6.6).
 
@@ -1010,6 +1007,7 @@ A version:
     "name": "alice", "roles": ["sre"]},
    {"set": "roles", "user": "sha256:<pin of bob>", "roles": ["admin", "sre"]},
    {"add": "runner", "key": "ed25519:…", "x25519": "…", "env": "prod"},
+   {"set": "label", "key": "ed25519:…", "label": "production, Europe"},
    {"add": "advisor", "key": "ed25519:…", "x25519": "…", "name": "gpu-box"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
@@ -1020,7 +1018,8 @@ The state that the changes give:
 {"name": "acme",
  "members": [{"user": "sha256:<pin of a user keyring>", "name": "alice",
               "roles": ["sre"], "excluded": []}],
- "runners": [{"key": "ed25519:…", "x25519": "…", "env": "prod"}],
+ "runners": [{"key": "ed25519:…", "x25519": "…", "env": "prod",
+              "label": "production, Europe"}],
  "advisors": [{"key": "ed25519:…", "x25519": "…", "name": "gpu-box"}]}
 ```
 
@@ -1043,6 +1042,14 @@ The state that the changes give:
   refuses (section 5.12). It is empty in version 1.
 - `name` fields are optional. A runner needs only the pins and the
   roles.
+- `label` of a runner is optional (ADR 0038). The admins set it, with one
+  signed version. It is text for people and gives no authority. A label
+  must not be longer than an environment ID, and must not have a
+  control character. It must not equal an environment ID, or the
+  label of another runner, in the same keyring. A program that shows a
+  runner shows the label and the ID, for example
+  `production, Europe (prod)`. Requests, policies, the history and the
+  audit log use the ID only.
 
 ### 5.6 How a runner verifies a key
 
@@ -1086,7 +1093,7 @@ socket that the joiner uses (`requesters.sock`).
 |---|---|---|
 | A requester | `pasteless invite` (by the user) | `couldyou --join STRING`, in the sandbox |
 | A device | `pasteless invite --device` (by the user) | `pasteless join STRING`, on the new machine |
-| A runner | `pasteless invite --runner --env NAME [--replace]` (by an admin) | `pasteless join STRING`, on the server |
+| A runner | `pasteless invite --runner --env ID [--replace]` (by an admin) | `pasteless join STRING`, on the server |
 | A member | `pasteless invite --member --org ORG --roles ROLES` (by an admin) | `pasteless join STRING`, on an approval UI of the new member |
 | An advisor | `pasteless invite --advisor` (by an admin) | `pasteless join STRING`, on the machine of the advisor |
 
@@ -1126,9 +1133,7 @@ keyring that adds the organization to `orgs`.
 - A local runner of the personal organization does not need an invite
   (section 5.9).
 
-**Names of runners in an organization.** An organization keyring has at
-most one runner for each environment name. The name of a runner in an
-organization comes from the join, not from its local name:
+**IDs of runners in an organization.** An organization keyring has at most one runner for each environment ID. The ID of a runner in an organization comes from the join, not from its local ID:
 
 - The invite of an admin names the environment:
   `pasteless invite --runner --env prod`. If `prod` already has a
@@ -1138,10 +1143,9 @@ organization comes from the join, not from its local name:
   organization and the approval UIs refuse the messages of the old
   runner key.
 - A local runner that joins the personal organization (section 5.9)
-  follows the same rule. If its name is taken, the approval UI asks the
-  user for another name, or to replace the old runner.
+  follows the same rule. If its ID is taken, the approval UI asks the user for another ID, or to replace the old runner.
 
-Thus two runners can have the same name only before they join, where
+Thus two runners can have the same ID only before they join, where
 this has no effect.
 
 ### 5.9 The first start
@@ -1956,7 +1960,7 @@ that variable itself.
 
 ### 7.14 Aliases for environments (later)
 
-The config file could give a directory to an environment name, for
+The config file could give a directory to an environment ID, for
 example `bar: ~/code/bar`. Then `pasteless serve bar` would run in
 `~/code/bar` from any directory.
 

@@ -13,7 +13,7 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/runner"
 )
 
-// runServe is `pasteless serve [NAME]` (design 2.1, ADR 0012).
+// runServe is `pasteless serve [ID]` (design 2.1, ADR 0012).
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	dataDir := fs.String("data-dir", "", "the data directory (default $PASTELESS_DATA_DIR, $STATE_DIRECTORY, or ~/.local/share/pasteless)")
@@ -24,7 +24,7 @@ func runServe(args []string) {
 	auditLog := fs.String("audit-log", "", "where the audit log goes: syslog, stderr, file:PATH, or off (default: syslog, or stderr when there is no syslog)")
 	advTimeout := fs.Int("advice-timeout", 30, "the time limit of the advice command, in seconds")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: pasteless serve [flags] [NAME]")
+		fmt.Fprintln(os.Stderr, "usage: pasteless serve [flags] [ID]")
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)

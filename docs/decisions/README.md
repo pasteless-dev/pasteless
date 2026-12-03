@@ -42,3 +42,5 @@ The rows with status `proposed` are the open questions.
 | [0035](0035-apt-publish-without-approval.md) | The apt repository publishes on each release, with no approval | accepted |
 | [0036](0036-runner-working-directory-file.md) | The runner records its working directory in its state directory | accepted |
 | [0037](0037-generated-environment-names.md) | A new environment gets a generated name, not the directory | accepted |
+| [0038](0038-runner-label.md) | A runner has an optional label in the organization keyring | accepted |
+| [0039](0039-environment-id.md) | The identity of an environment is its environment ID | accepted |

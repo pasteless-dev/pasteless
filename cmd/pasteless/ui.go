@@ -78,17 +78,17 @@ func runUI(args []string) {
 func runInvite(args []string) {
 	fs := flag.NewFlagSet("invite", flag.ExitOnError)
 	device := fs.Bool("device", false, "invite a new device of yours")
-	runnerKind := fs.Bool("runner", false, "invite a runner (with --env NAME)")
+	runnerKind := fs.Bool("runner", false, "invite a runner (with --env ID)")
 	env := fs.String("env", "", "requester: the environment that it uses (default: the only runner of your keyring). runner: its name")
-	replace := fs.Bool("replace", false, "runner: it replaces the runner that has this name")
+	replace := fs.Bool("replace", false, "runner: it replaces the runner that has this ID")
 	life := fs.Duration("lifetime", 0, "how long the invite lasts (default 10m, at most 24h)")
 	dataDir := fs.String("data-dir", "", "the data directory")
 	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
 	fs.Parse(args)
 	if fs.NArg() > 0 || *device && *runnerKind || *replace && !*runnerKind {
-		fmt.Fprintln(os.Stderr, "usage: pasteless invite [--env NAME] [--lifetime D]")
+		fmt.Fprintln(os.Stderr, "usage: pasteless invite [--env ID] [--lifetime D]")
 		fmt.Fprintln(os.Stderr, "       pasteless invite --device [--lifetime D]")
-		fmt.Fprintln(os.Stderr, "       pasteless invite --runner --env NAME [--replace] [--lifetime D]")
+		fmt.Fprintln(os.Stderr, "       pasteless invite --runner --env ID [--replace] [--lifetime D]")
 		os.Exit(2)
 	}
 	if *relayDir == "" {

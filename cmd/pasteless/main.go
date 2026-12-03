@@ -39,11 +39,11 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: pasteless [--no-serve] [--data-dir DIR] [--dir DIR]")
-	fmt.Fprintln(os.Stderr, "       pasteless invite [--device | --runner --env NAME [--replace]] [--lifetime DURATION]")
+	fmt.Fprintln(os.Stderr, "       pasteless invite [--device | --runner --env ID [--replace]] [--lifetime DURATION]")
 	fmt.Fprintln(os.Stderr, "       pasteless join [--data-dir DIR] [--dir DIR] [--name TEXT] STRING")
 	fmt.Fprintln(os.Stderr, "       pasteless relay [--dir DIRECTORY]")
 	fmt.Fprintln(os.Stderr, "       pasteless serve [--data-dir DIR] [--dir DIR] [--policy FILE] [--run-timeout SECONDS]")
-	fmt.Fprintln(os.Stderr, "                       [--advice-command CMD] [--advice-timeout SECONDS] [NAME]")
+	fmt.Fprintln(os.Stderr, "                       [--advice-command CMD] [--advice-timeout SECONDS] [ID]")
 	fmt.Fprintln(os.Stderr, "       pasteless advise   (the default advice command: the runner starts it)")
 	os.Exit(2)
 }
