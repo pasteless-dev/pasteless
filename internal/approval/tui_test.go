@@ -3,8 +3,11 @@ package approval
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"net"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -601,5 +604,54 @@ func TestTUISaysWhenTheAgentGaveNoReason(t *testing.T) {
 	h.review(func(rv *protocol.Review) { rv.ID, rv.Why = "dev:2", "restart nginx" })
 	if text := Format(h.m.reviews[1], h.now); !strings.Contains(text, `Agent says: "restart nginx"`) {
 		t.Errorf("plain text:\n%s", text)
+	}
+}
+
+func TestKeySStartsARunner(t *testing.T) {
+	h := newTUIHarness(t)
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{}}}}) // dev is gone
+	h.m.u.o.Wd = "/tmp"
+	h.m.u.o.Settle = 5 * time.Second
+	if text := strings.Join(h.m.bodyLines(), "\n"); !strings.Contains(text, "No runner is online.") || !strings.Contains(text, "Press s to start one in /tmp.") {
+		t.Errorf("the hint:\n%s", text)
+	}
+	if k := h.m.keysLine(); !strings.Contains(k, "s start a runner") {
+		t.Errorf("keys: %s", k)
+	}
+	var gotName, gotDir string
+	h.m.u.o.Spawn = func(_ context.Context, name, dir string) (func(), error) {
+		gotName, gotDir = name, dir
+		rd, err := h.w.st.Runner(name)
+		if err != nil {
+			return nil, err
+		}
+		k, _, err := rd.Key()
+		if err != nil {
+			return nil, err
+		}
+		pub, _ := json.Marshal(publicFile{Name: name, Signing: k.KeyID(), Encryption: k.X25519ID()})
+		return func() {}, store.WriteAtomic(filepath.Join(rd.Path, "public.json"), pub)
+	}
+	cmd := h.key("s")
+	if cmd == nil || !h.m.starting {
+		t.Fatal("the key s did not start a runner")
+	}
+	if again := h.key("s"); again != nil {
+		t.Error("a second start while one runs")
+	}
+	h.update(cmd()) // the command ends: the model finishes the start
+	if h.m.starting || gotDir != "/tmp" || !strings.Contains(gotName, "@") {
+		t.Fatalf("starting %v, name %q, dir %q", h.m.starting, gotName, gotDir)
+	}
+	if _, ok := h.m.u.id.Org.Latest().RunnerFor(gotName); !ok {
+		t.Error("the key of the runner is not in the keyring")
+	}
+	if len(h.m.u.stops) != 1 {
+		t.Errorf("stops: %d", len(h.m.u.stops))
+	}
+	// With a runner online, the key does nothing.
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{gotName}}}})
+	if c := h.key("s"); c != nil || h.m.starting {
+		t.Error("a start while a runner is online")
 	}
 }

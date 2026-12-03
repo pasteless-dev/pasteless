@@ -113,17 +113,17 @@ When `pasteless` starts, it starts the relay if no relay runs. Then:
 1. **If one or more local runners run,** it connects to them through
    the relay, and starts no runner. It shows which runners, for example
    `Connected to the runner chmd@laptop-3f9a1c`.
-2. **If no local runner runs,** it asks:
-   `No pasteless runner is currently receiving commands. Start one in
-   ~/code/b? [y/N]`. If a runner started last in this directory, the
-   question names it: `Start the runner ID in ~/code/b?`. The default
-   is no. If the user answers no, it lists the other runners that
-   started before, with their last directory, and the user can pick
-   one. Then it starts the runner as a child process. If the user picks
-   none, it starts no runner.
-3. **With `--no-serve`,** it starts no runner. If no local runner
-   runs, it shows `no local runner`. Pasteless has no config file. A
-   user who wants this each time sets a shell alias.
+2. **If no local runner runs,** the full-screen UI shows
+   `No runner is online. Press s to start one in ~/code/b.` If a
+   runner started last in this directory, the text names it: `Press s
+   to start the runner ID in ~/code/b.` The UI starts no runner until
+   the user presses `s`. The key does nothing when a runner is online.
+   Then the UI starts the runner as a child process. The plain text UI
+   (`--plain`, or no terminal) starts no runner. It shows `No runner is
+   online. Start one with pasteless serve.`
+
+Pasteless has no config file and no option to start no runner: the UI
+starts a runner only on a key press.
 
 The runner that `pasteless` starts:
 
@@ -131,7 +131,8 @@ The runner that `pasteless` starts:
   there is none, it is a new environment with a generated ID, made
   from the user, the host and 6 random hexadecimal digits, for example
   `chmd@laptop-3f9a1c` (ADR 0037). The first start with an ID makes
-  the environment and its runner key. Later starts with the same ID use the same environment and the same key;
+  the environment and its runner key. Later starts with the same ID use the same
+  environment and the same key;
 - is `pasteless serve`, in its own process. It gets the process
   environment of the user who started `pasteless`, without the
   variables of pasteless itself, and no open files from the approval
@@ -141,7 +142,7 @@ The runner that `pasteless` starts:
   connects to it does not stop it.
 
 If a runner of another directory runs, `pasteless` starts no runner
-(rule 1). The agent of the current directory then gets
+(rule 1, and the key `s` does nothing). The agent of the current directory then gets
 `pasteless is not running`.
 
 `pasteless serve [ID]` starts a runner that does not depend on an

@@ -17,7 +17,6 @@ import (
 func runUI(args []string) {
 	fs := flag.NewFlagSet("pasteless", flag.ExitOnError)
 	plain := fs.Bool("plain", false, "plain text, also when the input and the output are a terminal")
-	noServe := fs.Bool("no-serve", false, "do not start a runner when none runs")
 	dataDir := fs.String("data-dir", "", "the data directory (default $PASTELESS_DATA_DIR, or ~/.local/share/pasteless)")
 	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
 	fs.Usage = func() {
@@ -39,7 +38,7 @@ func runUI(args []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := approval.Run(ctx, approval.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true,
-		NoServe: *noServe, Plain: *plain, In: os.Stdin, Out: os.Stdout})
+		Plain: *plain, In: os.Stdin, Out: os.Stdout})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}

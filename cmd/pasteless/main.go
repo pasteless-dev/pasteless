@@ -40,7 +40,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: pasteless [--no-serve] [--data-dir DIR] [--dir DIR]")
+	fmt.Fprintln(os.Stderr, "usage: pasteless [--plain] [--data-dir DIR] [--dir DIR]")
 	fmt.Fprintln(os.Stderr, "       pasteless invite [--device | --runner --env ID [--replace]] [--lifetime DURATION]")
 	fmt.Fprintln(os.Stderr, "       pasteless label [--data-dir DIR] [--dir DIR] ID [LABEL]   (no LABEL removes the label)")
 	fmt.Fprintln(os.Stderr, "       pasteless join [--data-dir DIR] [--dir DIR] [--name TEXT] STRING")

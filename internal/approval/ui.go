@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,12 +28,10 @@ type Options struct {
 	DataDir    string
 	RelayDir   string
 	StartRelay bool // start a relay when none runs
-	NoServe    bool // do not start a runner (design 2.1, rule 3)
 	In         io.Reader
 	Out        io.Writer
 	Plain      bool   // plain text, also when In and Out are a terminal
 	Wd         string // the working directory. "": the current directory
-	RunnerName string // the name of the runner that the UI starts. "": the runner of Wd, or a new name (ADR 0037)
 	// Spawn starts a runner with this name in this directory, and returns the
 	// function that stops it. nil: a child process of `pasteless serve`
 	// (SpawnProcess).
@@ -309,25 +306,20 @@ func (u *UI) online(ctx context.Context) ([]string, error) {
 // readAnswer reads one line that the user types, for a question at the start,
 // in lower case.
 func (u *UI) readAnswer(ctx context.Context, question string) string {
-	return strings.ToLower(u.readLine(ctx, question))
-}
-
-// readLine reads one line that the user types, for a question at the start.
-func (u *UI) readLine(ctx context.Context, question string) string {
 	u.printf("%s", question)
 	if u.in != nil { // the TUI has not started: read a line of the terminal
 		line, err := u.in.ReadString('\n')
 		if err != nil && line == "" {
 			return ""
 		}
-		return strings.TrimSpace(line)
+		return strings.ToLower(strings.TrimSpace(line))
 	}
 	select {
 	case line, ok := <-u.lines:
 		if !ok {
 			return ""
 		}
-		return strings.TrimSpace(line)
+		return strings.ToLower(strings.TrimSpace(line))
 	case <-ctx.Done():
 		return ""
 	}
@@ -420,10 +412,8 @@ func (u *UI) runners(ctx context.Context) error {
 			}
 			u.printf("Connected to the runner %s\n", title(name, label))
 		}
-	case u.o.NoServe:
-		u.printf("No local runner.\n")
-	default:
-		return u.startRunner(ctx, infos)
+	case !u.tui: // the TUI shows how to start a runner
+		u.printf("No runner is online. Start one with pasteless serve.\n")
 	}
 	return nil
 }
@@ -465,99 +455,50 @@ func tilde(p string) string {
 	return p
 }
 
-// chooseRunner asks which runner to start, and where (design 2.1, rule 2). It
-// first offers the runner of the current directory. When the user declines, it
-// offers the other runners that started in a directory before. It returns an
-// empty name when the user starts none.
-func (u *UI) chooseRunner(ctx context.Context, infos []store.RunnerInfo) (name, dir string, err error) {
-	name = u.o.RunnerName
-	what := "one"
-	if r, ok := runner.LastIn(infos, u.o.Wd); ok && name == "" {
-		name = r.Name
+// runnerToStart gives the name of the runner that the TUI offers to start: the
+// runner that started last in the current directory, or else a new name (ADR
+// 0037). `existing` says which one.
+func (u *UI) runnerToStart() (name string, existing bool, err error) {
+	infos, err := u.st.ListRunners()
+	if err != nil {
+		return "", false, err
 	}
-	if name == "" {
-		if name, err = runner.NewName(); err != nil {
-			return "", "", err
-		}
-	} else {
-		what = "the runner " + name
+	if r, ok := runner.LastIn(infos, u.o.Wd); ok {
+		return r.Name, true, nil
 	}
-	if u.readAnswer(ctx, fmt.Sprintf("No pasteless runner is currently receiving commands. Start %s in %s? [y/N] ", what, tilde(u.o.Wd))) == "y" {
-		return name, u.o.Wd, nil
-	}
-	var others []store.RunnerInfo
-	for _, r := range infos {
-		if r.Dir != "" && r.Dir != u.o.Wd {
-			others = append(others, r)
-		}
-	}
-	if len(others) > 0 {
-		u.printf("Other runners that you started before:\n")
-		for i, r := range others {
-			missing := ""
-			if _, err := os.Stat(r.Dir); err != nil {
-				missing = " (this directory does not exist)"
-			}
-			u.printf("  %d. %s, in %s%s\n", i+1, r.Name, tilde(r.Dir), missing)
-		}
-		n, err := strconv.Atoi(u.readAnswer(ctx, "Start one of them? Type its number, or press Enter for none: "))
-		if err == nil && n >= 1 && n <= len(others) {
-			r := others[n-1]
-			if _, err := os.Stat(r.Dir); err == nil {
-				return r.Name, r.Dir, nil
-			}
-			dir := u.readLine(ctx, "Directory to start it in: ")
-			if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-				return "", "", fmt.Errorf("%q is not a directory", dir)
-			}
-			return r.Name, dir, nil
-		}
-	}
-	u.printf("No runner started. Use pasteless --no-serve to not be asked.\n")
-	return "", "", nil
+	name, err = runner.NewName()
+	return name, false, err
 }
 
-// startRunner starts the runner that the user chooses. The runner is a child
-// process, and stops when the UI stops. The UI adds its key to the keyring with
-// no question, because the UI started it.
-func (u *UI) startRunner(ctx context.Context, infos []store.RunnerInfo) error {
-	name, dir, err := u.chooseRunner(ctx, infos)
-	if err != nil || name == "" {
-		return err
-	}
+// spawnRunner starts the runner with this name in this directory, and waits
+// until it writes its public keys. It returns the function that stops it, and
+// the keys. The runner is a child process, and stops when the UI stops. The
+// caller adds the keys to the keyring with no question, because the UI started
+// the runner.
+func (u *UI) spawnRunner(ctx context.Context, name, dir string) (func(), *publicFile, error) {
 	stop, err := u.o.Spawn(ctx, name, dir)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	u.stops = append(u.stops, stop)
 	rd, err := u.st.Runner(name)
 	if err != nil {
-		return err
+		stop()
+		return nil, nil, err
 	}
-	var p *publicFile
 	deadline := time.Now().Add(u.o.Settle)
 	for time.Now().Before(deadline) {
-		if p, err = readPublic(rd.Path); err == nil && p.Name == name {
-			break
+		if p, err := readPublic(rd.Path); err == nil && p.Name == name {
+			return stop, p, nil
 		}
-		p = nil
 		select {
 		case <-time.After(50 * time.Millisecond):
 		case <-ctx.Done():
-			return ctx.Err()
+			stop()
+			return nil, nil, ctx.Err()
 		}
 	}
-	if p == nil {
-		return fmt.Errorf("the runner %q did not start: look at %s", name, filepath.Join(rd.Path, "serve.log"))
-	}
-	if r, ok := u.id.Org.Latest().RunnerFor(name); !ok || r.Key != p.Signing {
-		if err := u.addRunner(ctx, p, true); err != nil {
-			return err
-		}
-	}
-	u.settle(ctx, []string{name})
-	u.printf("Started the runner %s\n", name)
-	return nil
+	stop()
+	return nil, nil, fmt.Errorf("the runner %q did not start: look at %s", name, filepath.Join(rd.Path, "serve.log"))
 }
 
 // ---- the reviews ----

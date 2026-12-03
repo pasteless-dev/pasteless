@@ -98,6 +98,11 @@ type tuiModel struct {
 	autolog     []autoEntry
 	autoTicking bool
 
+	// Start a runner (the key s)
+	ctx      context.Context
+	offer    string // the runner that started last in the current directory. "": none
+	starting bool
+
 	notice   string
 	noticeAt time.Time
 	err      error // the reason why the UI stops, if it is not the user
@@ -108,6 +113,13 @@ type (
 	closedMsg struct{}
 	tickMsg   time.Time
 	copiedMsg struct{ err error }
+	// startedMsg is the end of the start of a runner (the key s).
+	startedMsg struct {
+		name string
+		stop func()
+		p    *publicFile
+		err  error
+	}
 )
 
 func newTUIModel(u *UI, nb *noticeBuffer, out io.Writer) *tuiModel {
@@ -431,6 +443,8 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.setNotice("Copied the invite string. If your terminal ignores this, select it with the mouse.")
 		}
+	case startedMsg:
+		m.onStarted(msg)
 	case tea.KeyMsg:
 		var quit bool
 		quit, cmd = m.onKey(msg)
@@ -499,6 +513,8 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 		m.decide(false)
 	case "enter":
 		m.enter()
+	case "s":
+		return false, m.startKey()
 	case "i":
 		m.u.reload()
 		m.overlay, m.scroll = overlayInvite, 0
@@ -530,6 +546,58 @@ func (m *tuiModel) scrollKey(key string) {
 	case "end", "G":
 		m.scroll = 1 << 30
 	}
+}
+
+// ---- the start of a runner ----
+
+// startKey starts a runner in the current directory, when no runner is online.
+// The slow part runs in a command, and onStarted finishes it (design 2.1,
+// rule 2).
+func (m *tuiModel) startKey() tea.Cmd {
+	switch {
+	case m.starting:
+		return nil
+	case len(m.runners()) > 0:
+		m.setNotice("A runner is online already.")
+		return nil
+	}
+	name, _, err := m.u.runnerToStart()
+	if err != nil {
+		m.setNotice(err.Error())
+		return nil
+	}
+	m.starting = true
+	m.setNotice("Starting the runner " + safe(name) + "…")
+	ctx, u := m.ctx, m.u
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return func() tea.Msg {
+		stop, p, err := u.spawnRunner(ctx, name, u.o.Wd)
+		return startedMsg{name: name, stop: stop, p: p, err: err}
+	}
+}
+
+// onStarted adds the key of the runner to the keyring, with no question,
+// because the UI started the runner.
+func (m *tuiModel) onStarted(msg startedMsg) {
+	m.starting = false
+	if msg.err != nil {
+		m.setNotice(msg.err.Error())
+		return
+	}
+	m.u.stops = append(m.u.stops, msg.stop)
+	if r, ok := m.u.id.Org.Latest().RunnerFor(msg.name); !ok || r.Key != msg.p.Signing {
+		ctx := m.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if err := m.u.addRunner(ctx, msg.p, false); err != nil {
+			m.setNotice(err.Error())
+			return
+		}
+	}
+	m.setNotice("Started the runner " + safe(msg.name))
 }
 
 // ---- the invite ----
@@ -836,6 +904,7 @@ func helpLines() []string {
 		"  0 1 2 3      follow strong advice on this runner: 0 off, 1 deny always,",
 		"               2 also accept read-only, 3 also accept writes",
 		"  space        stops an approval that the UI is about to make (any key does)",
+		"  s            start a runner in the current directory, when no runner is online",
 		"  l            the decisions that the UI made by advice",
 		"  w            who is in your keyrings, and which runners are online",
 		"  i            invite a sandbox, a device or a runner",
@@ -913,6 +982,14 @@ func (m *tuiModel) bodyLines() []string {
 		env := m.activeEnv()
 		if env == "" {
 			l = append(l, "", "  No runner is online.")
+			switch {
+			case m.starting:
+				l = append(l, "  Starting a runner…")
+			case m.offer != "":
+				l = append(l, "  Press s to start the runner "+safe(m.offer)+" in "+safe(tilde(m.u.o.Wd))+".")
+			default:
+				l = append(l, "  Press s to start one in "+safe(tilde(m.u.o.Wd))+".")
+			}
 		} else {
 			l = append(l, "", "  Nothing is waiting on "+safe(env)+".")
 			if d, ok := m.last[env]; ok {
@@ -1038,6 +1115,9 @@ func (m *tuiModel) keysLine() string {
 			k = append(k, "n next review")
 		}
 	}
+	if m.overlay == overlayNone && !m.starting && len(m.runners()) == 0 {
+		k = append(k, "s start a runner")
+	}
 	switch m.overlay {
 	case overlayNone:
 		k = append(k, "? help", "q quit", "0-3 follow advice", "l log", "w who", "i invite")
@@ -1092,6 +1172,10 @@ func (u *UI) runTUI(ctx context.Context) error {
 	u.o.Out = nb // what the UI prints from now on goes to the status line
 	defer func() { u.o.Out = realOut }()
 	m := newTUIModel(u, nb, realOut)
+	m.ctx = ctx
+	if name, existing, err := u.runnerToStart(); err == nil && existing {
+		m.offer = name
+	}
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithInput(u.o.In), tea.WithOutput(realOut), tea.WithContext(ctx))
 	if _, err := p.Run(); err != nil && ctx.Err() == nil {
 		return err

@@ -92,7 +92,7 @@ func (l *lab) startRaw(data string) *ui {
 	u := &ui{out: out, typed: typed, cancel: cancel, done: make(chan error, 1)}
 	go func() {
 		u.done <- approval.Run(ctx, approval.Options{DataDir: data, RelayDir: l.relayDir, In: in, Out: out,
-			NoServe: true, Wd: "/tmp", Settle: 15 * time.Second})
+			Wd: "/tmp", Settle: 15 * time.Second})
 	}()
 	l.t.Cleanup(func() { cancel(); typed.Close() })
 	return u
@@ -104,7 +104,7 @@ func (l *lab) start(data string) *ui {
 	u := l.startRaw(data)
 	waitFor(l.t, "the UI to start", func() bool {
 		s := u.out.String()
-		return strings.Contains(s, "No local runner.") || strings.Contains(s, "Connected to the runner")
+		return strings.Contains(s, "No runner is online") || strings.Contains(s, "Connected to the runner")
 	})
 	return u
 }
