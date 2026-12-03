@@ -28,6 +28,9 @@ func EnsureRunning(dir string) error {
 	if canDial(p.Runners) {
 		return nil
 	}
+	if err := p.Check(); err != nil {
+		return err
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err

@@ -113,13 +113,23 @@ func listenUnix(path string) (net.Listener, error) {
 // the final zero byte).
 const maxSocketPath = 107
 
+// Check says whether the paths of the sockets are short enough. The relay
+// starts in its own process, so a caller that starts it must check first:
+// the caller cannot see the error of that process.
+func (p Paths) Check() error {
+	for _, s := range []string{p.Requesters, p.Runners, p.UI} {
+		if len(s) > maxSocketPath {
+			return fmt.Errorf("relay: the socket path is too long (%d bytes, the most is %d): use a shorter directory: %s",
+				len(s), maxSocketPath, s)
+		}
+	}
+	return nil
+}
+
 // Listen creates the directories and the three sockets.
 func (r *Relay) Listen() error {
-	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI} {
-		if len(p) > maxSocketPath {
-			return fmt.Errorf("relay: the socket path is too long (%d bytes, the most is %d): use a shorter directory: %s",
-				len(p), maxSocketPath, p)
-		}
+	if err := r.paths.Check(); err != nil {
+		return err
 	}
 	for _, d := range []string{r.paths.Dir, filepath.Dir(r.paths.Requesters)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
