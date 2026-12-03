@@ -516,3 +516,27 @@ func TestAddLocalRunnerWritesThePolicyBeforeTheChain(t *testing.T) {
 		t.Fatalf("the chain write failed, and the policy is not there: %v (the policy must come first)", err)
 	}
 }
+
+func TestListRunnersHasTheWorkingDirectory(t *testing.T) {
+	st, err := Open(privateDir(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := st.Runner("a")
+	if _, err := st.Runner("b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetWorkingDirectory("/srv/one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetWorkingDirectory("/srv/two"); err != nil { // the last start wins
+		t.Fatal(err)
+	}
+	got, err := st.ListRunners()
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v %v", got, err)
+	}
+	if got[0].Dir != "/srv/two" || got[1].Dir != "" {
+		t.Errorf("dirs: %q, %q", got[0].Dir, got[1].Dir)
+	}
+}

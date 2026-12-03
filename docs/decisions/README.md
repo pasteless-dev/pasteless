@@ -40,3 +40,5 @@ The rows with status `proposed` are the open questions.
 | [0033](0033-distribution-deb.md) | Distribution: a .deb file on the release | accepted |
 | [0034](0034-apt-repository.md) | An apt repository on GitHub Pages | accepted |
 | [0035](0035-apt-publish-without-approval.md) | The apt repository publishes on each release, with no approval | accepted |
+| [0036](0036-runner-working-directory-file.md) | The runner records its working directory in its state directory | proposed |
+| [0037](0037-generated-environment-names.md) | A new environment gets a generated name, not the directory | proposed |

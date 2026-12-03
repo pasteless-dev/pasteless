@@ -504,6 +504,13 @@ func (s *Store) Runner(name string) (*RunnerDir, error) {
 	return &RunnerDir{Path: dir, Name: name}, nil
 }
 
+const workingDirectoryFile = "working-directory"
+
+// SetWorkingDirectory records the working directory of this start (ADR 0036).
+func (r *RunnerDir) SetWorkingDirectory(dir string) error {
+	return replaceFile(filepath.Join(r.Path, workingDirectoryFile), []byte(dir), 0o600)
+}
+
 // Key loads the key of the runner, or makes it at the first start.
 func (r *RunnerDir) Key() (k *KeyPair, created bool, err error) {
 	return LoadOrCreateKey(filepath.Join(r.Path, "key.json"))
@@ -529,6 +536,7 @@ func ReadSmall(path string, max int64) ([]byte, error) { return readFile(path, m
 type RunnerInfo struct {
 	Name string // the exact name, from the file `name`
 	Path string
+	Dir  string // the working directory of the last start, from the file `working-directory` (ADR 0036). "": no file
 }
 
 // ListRunners returns the runners that have a directory, in the order of their
@@ -551,7 +559,11 @@ func (s *Store) ListRunners() ([]RunnerInfo, error) {
 		if err != nil || len(b) == 0 || EncodeName(string(b)) != e.Name() {
 			continue
 		}
-		out = append(out, RunnerInfo{Name: string(b), Path: dir})
+		wd, err := readFile(filepath.Join(dir, workingDirectoryFile), 4096)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		out = append(out, RunnerInfo{Name: string(b), Path: dir, Dir: string(wd)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil

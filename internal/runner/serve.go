@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +23,7 @@ import (
 
 // ServeOptions are the settings of `pasteless serve` (design 2.1, ADR 0012).
 type ServeOptions struct {
-	Name          string         // the environment. "": the default name of the directory
+	Name          string         // the environment. "": the runner of this directory, or a new name (ADR 0037)
 	DataDir       string         // "": the default (ADR 0010)
 	RelayDir      string         // the directory of the sockets of the relay
 	StartRelay    bool           // start a relay when none runs
@@ -43,10 +44,10 @@ func (o *ServeOptions) logf(format string, args ...any) {
 	}
 }
 
-// DefaultName is the default name of the environment of a directory: the user,
-// the host and the directory, for example `chmd@laptop:code/b` (design 2.1).
-// A directory in the home directory is written relative to it.
-func DefaultName(dir string) string {
+// NewName makes the name of a new environment: the user, the host and 6
+// random hexadecimal digits, for example `chmd@laptop-3f9a1c` (ADR 0037). The
+// name says nothing about the directory: the directory is a fact of each start.
+func NewName() (string, error) {
 	name := "user"
 	if u, err := user.Current(); err == nil {
 		name = u.Username
@@ -55,12 +56,22 @@ func DefaultName(dir string) string {
 	if err != nil || host == "" {
 		host = "host"
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		if rel, err := filepath.Rel(home, dir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-			dir = rel
+	var r [3]byte
+	if _, err := rand.Read(r[:]); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s@%s-%x", name, host, r), nil
+}
+
+// LastIn returns the first runner, in the order of the names, that started last
+// in this directory. It returns false when there is none (ADR 0037).
+func LastIn(runners []store.RunnerInfo, dir string) (store.RunnerInfo, bool) {
+	for _, r := range runners {
+		if r.Dir == dir {
+			return r, true
 		}
 	}
-	return fmt.Sprintf("%s@%s:%s", name, host, dir)
+	return store.RunnerInfo{}, false
 }
 
 type orgFile struct {
@@ -119,14 +130,24 @@ type publicFile struct {
 	Encryption protocol.X25519ID `json:"encryption"`
 }
 
+// nameFor gives the name of the runner that starts in this directory with no
+// name: the runner that started last in it, or else a new name (ADR 0037).
+func nameFor(st *store.Store, wd string) (string, error) {
+	runners, err := st.ListRunners()
+	if err != nil {
+		return "", err
+	}
+	if r, ok := LastIn(runners, wd); ok {
+		return r.Name, nil
+	}
+	return NewName()
+}
+
 // Serve runs a runner until the context ends. It follows the steps of ADR 0012.
 func Serve(ctx context.Context, o ServeOptions) error {
 	wd, err := os.Getwd()
 	if err != nil {
 		return err
-	}
-	if o.Name == "" {
-		o.Name = DefaultName(wd)
 	}
 	if o.Exec == nil {
 		b := sandbox.Bwrap{}
@@ -149,6 +170,11 @@ func Serve(ctx context.Context, o ServeOptions) error {
 	if err != nil {
 		return err
 	}
+	if o.Name == "" {
+		if o.Name, err = nameFor(st, wd); err != nil {
+			return err
+		}
+	}
 	rd, err := st.Runner(o.Name)
 	if err != nil {
 		return err
@@ -162,6 +188,9 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		return err
 	}
 	defer lock.Close()
+	if err := rd.SetWorkingDirectory(wd); err != nil {
+		return err
+	}
 	key, created, err := rd.Key()
 	if err != nil {
 		return err

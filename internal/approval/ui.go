@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -33,10 +34,11 @@ type Options struct {
 	Out        io.Writer
 	Plain      bool   // plain text, also when In and Out are a terminal
 	Wd         string // the working directory. "": the current directory
-	RunnerName string // the name of the runner that the UI starts. "": the default name of Wd
-	// Spawn starts a runner with this name, and returns the function that stops
-	// it. nil: a child process of `pasteless serve` (SpawnProcess).
-	Spawn func(ctx context.Context, name string) (stop func(), err error)
+	RunnerName string // the name of the runner that the UI starts. "": the runner of Wd, or a new name (ADR 0037)
+	// Spawn starts a runner with this name in this directory, and returns the
+	// function that stops it. nil: a child process of `pasteless serve`
+	// (SpawnProcess).
+	Spawn func(ctx context.Context, name, dir string) (stop func(), err error)
 	Now   func() time.Time
 	// Settle is how long the UI waits for a runner that it added to connect.
 	// 0: 10 seconds.
@@ -304,22 +306,28 @@ func (u *UI) online(ctx context.Context) ([]string, error) {
 	return f.Online.Envs, nil
 }
 
-// readAnswer reads one line that the user types, for a question at the start.
+// readAnswer reads one line that the user types, for a question at the start,
+// in lower case.
 func (u *UI) readAnswer(ctx context.Context, question string) string {
+	return strings.ToLower(u.readLine(ctx, question))
+}
+
+// readLine reads one line that the user types, for a question at the start.
+func (u *UI) readLine(ctx context.Context, question string) string {
 	u.printf("%s", question)
 	if u.in != nil { // the TUI has not started: read a line of the terminal
 		line, err := u.in.ReadString('\n')
 		if err != nil && line == "" {
 			return ""
 		}
-		return strings.ToLower(strings.TrimSpace(line))
+		return strings.TrimSpace(line)
 	}
 	select {
 	case line, ok := <-u.lines:
 		if !ok {
 			return ""
 		}
-		return strings.ToLower(strings.TrimSpace(line))
+		return strings.TrimSpace(line)
 	case <-ctx.Done():
 		return ""
 	}
@@ -411,7 +419,7 @@ func (u *UI) runners(ctx context.Context) error {
 	case u.o.NoServe:
 		u.printf("No local runner.\n")
 	default:
-		return u.startRunner(ctx)
+		return u.startRunner(ctx, infos)
 	}
 	return nil
 }
@@ -453,16 +461,67 @@ func tilde(p string) string {
 	return p
 }
 
-// startRunner starts a runner for the current directory (design 2.1, rule 2).
-// The runner is a child process, and stops when the UI stops. The UI adds its
-// key to the keyring with no question, because the UI started it.
-func (u *UI) startRunner(ctx context.Context) error {
-	name := u.o.RunnerName
-	if name == "" {
-		name = runner.DefaultName(u.o.Wd)
+// chooseRunner asks which runner to start, and where (design 2.1, rule 2). It
+// first offers the runner of the current directory. When the user declines, it
+// offers the other runners that started in a directory before. It returns an
+// empty name when the user starts none.
+func (u *UI) chooseRunner(ctx context.Context, infos []store.RunnerInfo) (name, dir string, err error) {
+	name = u.o.RunnerName
+	what := "one"
+	if r, ok := runner.LastIn(infos, u.o.Wd); ok && name == "" {
+		name = r.Name
 	}
-	u.printf("No runner detected, starting one in %s. Use pasteless --no-serve (or no-serve: true in the config) to prevent that behavior.\n", tilde(u.o.Wd))
-	stop, err := u.o.Spawn(ctx, name)
+	if name == "" {
+		if name, err = runner.NewName(); err != nil {
+			return "", "", err
+		}
+	} else {
+		what = "the runner " + name
+	}
+	if u.readAnswer(ctx, fmt.Sprintf("No pasteless runner is currently receiving commands. Start %s in %s? [y/N] ", what, tilde(u.o.Wd))) == "y" {
+		return name, u.o.Wd, nil
+	}
+	var others []store.RunnerInfo
+	for _, r := range infos {
+		if r.Dir != "" && r.Dir != u.o.Wd {
+			others = append(others, r)
+		}
+	}
+	if len(others) > 0 {
+		u.printf("Other runners that you started before:\n")
+		for i, r := range others {
+			missing := ""
+			if _, err := os.Stat(r.Dir); err != nil {
+				missing = " (this directory does not exist)"
+			}
+			u.printf("  %d. %s, in %s%s\n", i+1, r.Name, tilde(r.Dir), missing)
+		}
+		n, err := strconv.Atoi(u.readAnswer(ctx, "Start one of them? Type its number, or press Enter for none: "))
+		if err == nil && n >= 1 && n <= len(others) {
+			r := others[n-1]
+			if _, err := os.Stat(r.Dir); err == nil {
+				return r.Name, r.Dir, nil
+			}
+			dir := u.readLine(ctx, "Directory to start it in: ")
+			if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+				return "", "", fmt.Errorf("%q is not a directory", dir)
+			}
+			return r.Name, dir, nil
+		}
+	}
+	u.printf("No runner started. Use pasteless --no-serve (or no-serve: true in the config) to not be asked.\n")
+	return "", "", nil
+}
+
+// startRunner starts the runner that the user chooses. The runner is a child
+// process, and stops when the UI stops. The UI adds its key to the keyring with
+// no question, because the UI started it.
+func (u *UI) startRunner(ctx context.Context, infos []store.RunnerInfo) error {
+	name, dir, err := u.chooseRunner(ctx, infos)
+	if err != nil || name == "" {
+		return err
+	}
+	stop, err := u.o.Spawn(ctx, name, dir)
 	if err != nil {
 		return err
 	}

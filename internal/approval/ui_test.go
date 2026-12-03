@@ -86,9 +86,17 @@ func newLab(t *testing.T) *lab {
 func (l *lab) options() Options {
 	return Options{DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI), In: l.in, Out: l.out,
 		Wd: "/tmp", RunnerName: "dev", Settle: 15 * time.Second,
-		Spawn: func(ctx context.Context, name string) (func(), error) {
+		Spawn: func(ctx context.Context, name, dir string) (func(), error) {
 			return l.serve(name), nil
 		}}
+}
+
+// startAndAccept starts the UI, and answers yes to the question that offers to
+// start a runner.
+func (l *lab) startAndAccept(o Options) {
+	l.start(o)
+	waitFor(l.t, "the question", func() bool { return strings.Contains(l.out.String(), "Start the runner dev in /tmp? [y/N]") })
+	l.type_("y")
 }
 
 // serve runs a runner in this process, as `pasteless serve` does.
@@ -210,10 +218,10 @@ func get(t *testing.T, ch chan result) result {
 
 func TestFirstStartStartsARunnerAndApproves(t *testing.T) {
 	l := newLab(t)
-	l.start(l.options())
+	l.startAndAccept(l.options())
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
 	text := l.out.String()
-	for _, want := range []string{"First start:", "No runner detected, starting one in /tmp. Use pasteless --no-serve"} {
+	for _, want := range []string{"First start:", "No pasteless runner is currently receiving commands. Start the runner dev in /tmp? [y/N]"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
@@ -238,7 +246,7 @@ func TestFirstStartStartsARunnerAndApproves(t *testing.T) {
 
 func TestDeclineAndSkip(t *testing.T) {
 	l := newLab(t)
-	l.start(l.options())
+	l.startAndAccept(l.options())
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
 	l.join()
 
@@ -271,7 +279,7 @@ func TestDeclineAndSkip(t *testing.T) {
 
 func TestWrongAnswerAsksAgain(t *testing.T) {
 	l := newLab(t)
-	l.start(l.options())
+	l.startAndAccept(l.options())
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
 	l.join()
 	res := l.asyncCouldyou("echo", "x")
@@ -302,7 +310,7 @@ func TestOffersToAddARunnerThatWaits(t *testing.T) {
 	waitFor(t, "public.json", func() bool { _, err := os.Stat(filepath.Join(rd.Path, "public.json")); return err == nil })
 
 	o := l.options()
-	o.Spawn = func(context.Context, string) (func(), error) {
+	o.Spawn = func(context.Context, string, string) (func(), error) {
 		t.Error("the UI started a runner, but one runs")
 		return func() {}, nil
 	}
@@ -312,7 +320,7 @@ func TestOffersToAddARunnerThatWaits(t *testing.T) {
 	})
 	l.type_("y")
 	waitFor(t, "the connection", func() bool { return strings.Contains(l.out.String(), "Connected to the runner other") })
-	if strings.Contains(l.out.String(), "No runner detected") {
+	if strings.Contains(l.out.String(), "No pasteless runner is currently") {
 		t.Error("the UI says that no runner runs")
 	}
 }
@@ -321,7 +329,7 @@ func TestNoServe(t *testing.T) {
 	l := newLab(t)
 	o := l.options()
 	o.NoServe = true
-	o.Spawn = func(context.Context, string) (func(), error) {
+	o.Spawn = func(context.Context, string, string) (func(), error) {
 		t.Error("a runner was started with --no-serve")
 		return func() {}, nil
 	}
@@ -340,7 +348,7 @@ func TestNoServe(t *testing.T) {
 
 func TestIgnoresAReviewThatIsNotValid(t *testing.T) {
 	l := newLab(t)
-	l.start(l.options())
+	l.startAndAccept(l.options())
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
 
 	st, _ := store.Open(l.dataDir, false)
@@ -371,7 +379,7 @@ func TestIgnoresAReviewThatIsNotValid(t *testing.T) {
 
 func TestStopsWhenTheContextEnds(t *testing.T) {
 	l := newLab(t)
-	l.start(l.options())
+	l.startAndAccept(l.options())
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
 	l.cancel()
 	select {
@@ -410,7 +418,7 @@ func ptr(n uint64) *uint64 { return &n }
 
 func TestInviteCommand(t *testing.T) {
 	l := newLab(t)
-	l.start(l.options())
+	l.startAndAccept(l.options())
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
 
 	l.type_("invite nowhere")
@@ -435,7 +443,7 @@ func TestInviteCommand(t *testing.T) {
 
 func TestAnInviteWorksOnce(t *testing.T) {
 	l := newLab(t)
-	l.start(l.options())
+	l.startAndAccept(l.options())
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
 	l.join()
 	text := l.out.String()
@@ -534,4 +542,26 @@ func TestRunInviteExpires(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the invite is gone") {
 		t.Fatalf("%v", err)
 	}
+}
+
+func TestDeclineStartsNoRunnerAndOffersTheOthers(t *testing.T) {
+	l := newLab(t)
+	st, _ := store.Open(l.dataDir, true)
+	rd, _ := st.Runner("old")
+	if err := rd.SetWorkingDirectory("/nowhere/at/all"); err != nil {
+		t.Fatal(err)
+	}
+	o := l.options()
+	o.Spawn = func(context.Context, string, string) (func(), error) {
+		t.Error("a runner was started, but the user declined")
+		return func() {}, nil
+	}
+	l.start(o)
+	waitFor(t, "the question", func() bool { return strings.Contains(l.out.String(), "Start the runner dev in /tmp? [y/N]") })
+	l.type_("n")
+	waitFor(t, "the list", func() bool {
+		return strings.Contains(l.out.String(), "1. old, in /nowhere/at/all (this directory does not exist)")
+	})
+	l.type_("")
+	waitFor(t, "the end", func() bool { return strings.Contains(l.out.String(), "No runner started.") })
 }

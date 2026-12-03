@@ -29,7 +29,7 @@ func TestChildProcess(t *testing.T) {
 	o := l.options()
 	o.Spawn = nil // the real one
 	o.Settle = 30 * time.Second
-	l.start(o)
+	l.startAndAccept(o)
 	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Started the runner dev") })
 	l.join()
 

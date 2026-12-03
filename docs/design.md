@@ -31,7 +31,7 @@ synonyms for these terms.
 | **Organization** | A group of users that owns environments. Each user also has a personal organization, where the user is the only member and the only admin. |
 | **Member** | A user in an organization, with roles. |
 | **Admin** | A member who may change the organization keyring and the policies of the organization. |
-| **Environment** | A named runner as it is launched: its unix user, its working directory, its process environment (for example the credentials in its variables), and its options (secret files, advisor). The launcher (systemd, or `pasteless` itself) is the configuration. An environment belongs to one organization. Examples of names: `chmd@laptop:code/b`, `prod`. |
+| **Environment** | A named runner as it is launched: its unix user, its working directory, its process environment (for example the credentials in its variables), and its options (secret files, advisor). The launcher (systemd, or `pasteless` itself) is the configuration. An environment belongs to one organization. Examples of names: `chmd@laptop-3f9a1c`, `prod`. |
 | **Runner** | The pasteless process that runs commands in one environment. One environment has exactly one runner. A runner belongs to the organization of its environment. |
 | **Queue** | The list of requests of one user in one environment, in arrival order. A runner has one queue for each user who sends it requests. |
 | **Approval UI** | The pasteless process that shows queues to a user and sends decisions. It is always a different process from the runner. |
@@ -111,22 +111,27 @@ When `pasteless` starts, it starts the relay if no relay runs. Then:
 
 1. **If one or more local runners run,** it connects to them through
    the relay, and starts no runner. It shows which runners, for example
-   `connected to the runner in ~/code/a`.
-2. **If no local runner runs,** it shows:
-   `No runner detected, starting one in ~/code/b. Use pasteless
-   --no-serve (or no-serve: true in the config) to prevent that
-   behavior.` Then it starts a runner as a child process.
+   `Connected to the runner chmd@laptop-3f9a1c`.
+2. **If no local runner runs,** it asks:
+   `No pasteless runner is currently receiving commands. Start one in
+   ~/code/b? [y/N]`. If a runner started last in this directory, the
+   question names it: `Start the runner NAME in ~/code/b?`. The default
+   is no. If the user answers no, it lists the other runners that
+   started before, with their last directory, and the user can pick
+   one. Then it starts the runner as a child process. If the user picks
+   none, it starts no runner.
 3. **With `--no-serve`,** or `no-serve: true` in
    `~/.config/pasteless/config`, it starts no runner. If no local
    runner runs, it shows `no local runner`.
 
 The runner that `pasteless` starts:
 
-- is the environment with the default name of the current directory,
-  made from the user, the host and the directory, for example
-  `chmd@laptop:code/b`. The first start with a name makes the
-  environment and its runner key. Later starts with the same name use
-  the same environment and the same key;
+- is the environment that started last in the current directory. When
+  there is none, it is a new environment with a generated name, made
+  from the user, the host and 6 random hexadecimal digits, for example
+  `chmd@laptop-3f9a1c` (ADR 0037). The first start with a name makes
+  the environment and its runner key. Later starts with the same name
+  use the same environment and the same key;
 - is `pasteless serve`, in its own process. It gets the process
   environment of the user who started `pasteless`, without the
   variables of pasteless itself, and no open files from the approval
@@ -137,8 +142,7 @@ The runner that `pasteless` starts:
 
 If a runner of another directory runs, `pasteless` starts no runner
 (rule 1). The agent of the current directory then gets
-`pasteless is not running`. The message of rule 1 shows the directory
-of each runner, so that the user sees this case.
+`pasteless is not running`.
 
 `pasteless serve [NAME]` starts a runner that does not depend on an
 approval UI. When `$XDG_RUNTIME_DIR` exists, it connects to the relay,
@@ -147,8 +151,9 @@ example for a systemd system service, the runner connects only to
 pasteless.dev. A sandbox on that machine then reaches it through
 pasteless.dev too.
 
-- **The name.** Without `NAME`, the name is the default name of the
-  current directory. The runner keeps its state (runner key, queues,
+- **The name.** Without `NAME`, the name is the name of the runner that
+  started last in the current directory, or else a generated name
+  (ADR 0037). The runner keeps its state (runner key, queues,
   diff bases) for each name.
 - **One runner for each name on a machine.** The runner locks the state
   of its name. A second `pasteless serve bar` for the same unix user on
@@ -176,6 +181,9 @@ pasteless.dev too.
   in another directory, or as another user. The runner writes the new
   location in its log. The diff bases are kept for each directory, so
   the first review in a new directory has no diff.
+- **The runner records its working directory.** At each start, the runner
+  writes the file `working-directory` in its state directory (ADR 0036). The file shows the
+  last directory of the name.
 - **Each review shows where the command runs:** the host, the unix user
   and the working directory, as facts (section 6.6).
 
@@ -225,8 +233,8 @@ machines: it forwards messages that it cannot read, make or change.
 
 ```
                           ┌────────────────────────────────┐
- sandbox A ── couldyou ──▶│ requesters.sock   runners.sock │◀── runner chmd@laptop:code/a
- sandbox B ── couldyou ──▶│                                │◀── runner chmd@laptop:code/b
+ sandbox A ── couldyou ──▶│ requesters.sock   runners.sock │◀── runner chmd@laptop-3f9a1c
+ sandbox B ── couldyou ──▶│                                │◀── runner chmd@laptop-8b2e07
                           │     relay           ui.sock    │◀── approval UI
                           │                 advisors.sock  │◀── advisor
                           └────────────────────────────────┘
@@ -1164,7 +1172,7 @@ A local runner joins the personal organization with no invite:
 - **A runner that `pasteless serve` started** says that its key is in
   no keyring, and waits. When the approval UI finds, through the
   relay, a runner that is not in a keyring, it asks the user: "add
-  runner `chmd@laptop:code/b` to your environments?". If the user
+  runner `chmd@laptop-3f9a1c` to your environments?". If the user
   agrees, the approval UI gets the runner key through the relay and
   signs a new version of the personal organization keyring. No invite
   is necessary: the runner came on `runners.sock`, which only
