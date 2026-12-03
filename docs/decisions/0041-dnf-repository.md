@@ -26,7 +26,4 @@ GitHub Pages. A Pages site has one custom domain, and `apt.pasteless.dev` is tak
 - Rejected: a subpath of the apt site (the name `apt` is wrong for Fedora, and one bad
   run breaks both repositories); the key of apt (one leak breaks both).
 
-## Open questions
-- The releases that the index lists: all, or the newest few.
-
 Docs updated: none.

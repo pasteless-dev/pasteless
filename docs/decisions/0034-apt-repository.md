@@ -37,6 +37,5 @@ now" of ADR 0033.
 
 ## Open questions
 - The validity of the key, and who keeps a copy for recovery.
-- The releases that the index lists: all, or the newest few.
 
 Docs updated: none. `docs/design.md` has no section about installation yet.
