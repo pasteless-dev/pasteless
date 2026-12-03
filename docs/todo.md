@@ -34,7 +34,7 @@ programs.
 
 | Item | Where | When |
 |---|---|---|
-| Generated environment names: is a name with 6 hexadecimal digits easy to recognize in a review, or does it need a word list? | [ADR 0037](decisions/0037-generated-environment-names.md) (Open questions) | later |
+| Generated environment names: is a name with 6 hexadecimal digits easy to recognize in a review, or does it need a word list? | [ADR 0037](decisions/0037-generated-environment-names.md) (Consequences) | later |
 | Audit log, open questions: other steps, secrets in the command, the length of a line with rsyslog (not tested) | [ADR 0030](decisions/0030-audit-log.md) (Open questions) | later |
 | The layer that `read` mode discards, what is left: a limit on the size of the layer, the paths that get a layer (`~/.cache`), the verb rules for a write under `read` | [ADR 0032](decisions/0032-read-mode-overlay.md) (Open questions) | later |
 | Output scanner, open questions: the rules that need a file name, false positives and a file of allowed values | [ADR 0031](decisions/0031-output-scanner.md) (Open questions) | later |

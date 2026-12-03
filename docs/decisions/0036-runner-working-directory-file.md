@@ -1,5 +1,5 @@
 # 0036. The runner records its working directory in its state directory
-Status: proposed
+Status: accepted
 Date: 2026-12-03
 
 ## Context
@@ -17,8 +17,8 @@ host.
   (ADR 0010).
 - The runner writes the file at each start. When an admin starts a name in another
   directory (design 2.1), the file shows the last directory.
-- `Store.ListRunners` returns the content of `working-directory` for each runner. A runner with no
-  `working-directory` file has an empty path.
+- `Store.ListRunners` returns the content of `working-directory` for each runner. A state directory
+  with no `working-directory` file gives an empty path.
 - No program reads a path from the name of an environment.
 - The path is a local fact. It does not go into `public.json`, into a keyring or into
   any message.
@@ -27,9 +27,9 @@ host.
 - A runner with a custom name has a known working directory.
 - The data directory is local, so each runner in it runs on this host. The UI does not
   compare the host in the name.
-- A runner that started before this change has no `working-directory` file. It gets the file at its
-  next start. Until then the UI does not offer its directory. We add no compatibility
-  code.
+- A state directory can exist before the runner starts. `pasteless join` and the
+  approval UI make it, and `pasteless serve` writes the file later. A program that
+  lists runners must accept a state directory with no `working-directory` file.
 - The file can be wrong. A directory can be deleted, or be on a disk that is not
   mounted. A program that uses the path must check that it exists.
 - The cost is one small file and about 10 lines of code. We reject two other options:

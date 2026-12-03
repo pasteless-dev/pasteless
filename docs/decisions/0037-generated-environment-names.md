@@ -1,5 +1,5 @@
 # 0037. A new environment gets a generated name, not the directory
-Status: proposed
+Status: accepted
 Date: 2026-12-03
 
 ## Context
@@ -28,8 +28,6 @@ for a directory that is new at each start, for example `/tmp/tmp.dfljhu2u`.
 ## Consequences
 - A name no longer says where the runner runs. The approver sees the directory in the
   review, as a fact.
-- A runner that started before this change keeps its name, for example
-  `chmd@laptop:code/b`. The name is only a label now. No code reads a path from it.
 - The first rule can reuse a name that the user gave. If `prod` started last in the
   current directory, `pasteless` offers `prod`. The question shows the name, so the
   user sees it.
@@ -40,9 +38,7 @@ for a directory that is new at each start, for example `/tmp/tmp.dfljhu2u`.
   - Keep the directory in the name. This is the problem that this ADR removes.
   - Ask the user for a name at each first start. This adds a question that most users
     cannot answer well.
-
-## Open questions
-- Is a name with 6 hexadecimal digits easy enough to recognize in a review, or does it
-  need a short word list?
+- Later: a name with 6 hexadecimal digits may be hard to recognize in a review. A short
+  word list could replace the digits.
 
 Docs updated: `docs/design.md` (section 1 and sections 2.1, 5.9).
