@@ -108,3 +108,5 @@ before the UI started shows at once.
 Docs updated: `docs/design.md` section 6.1; ADR 0001 and ADR 0012 have a note.
 
 Note (2026-12-01): ADR 0027 adds the keys `0` to `3` (follow strong advice), `l` (the log of the decisions by advice) and `space` (stops an approval). The screen has one more line under the header, with the level of the runner on the screen. The header says which runner is on the screen. `tab` goes through the runners (it went through the reviews before), and `n` and `p` go through the reviews. The auto-accept of design 6.11 is built in the TUI by this ADR.
+
+Note (2026-12-03): the plain text UI is gone, so the sentences above that keep it (`pasteless --plain`, a pipe, a test) no longer hold. The TUI is the only approval UI, and `pasteless` needs a terminal. The questions at the start (add a runner to the keyring, replace a runner) are screens of the TUI with the keys `y` and `n`. Other UIs can come later. The tests drive the model of the TUI.

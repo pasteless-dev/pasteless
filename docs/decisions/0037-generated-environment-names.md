@@ -42,3 +42,5 @@ for a directory that is new at each start, for example `/tmp/tmp.dfljhu2u`.
   word list could replace the digits.
 
 Docs updated: `docs/design.md` (section 1 and sections 2.1, 5.9).
+
+Note (2026-12-03): the UI no longer asks a question before it starts a runner. It shows `No runner is online. Press s to start one in DIR.` and starts the runner on the key `s`. The name is generated as this ADR says. Design 2.1 has the text.

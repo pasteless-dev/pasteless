@@ -475,3 +475,5 @@ Note (2026-11-29): ADR 0015 renames `couldyou.sock` to `requesters.sock`, and th
 directory `couldyou/` to `requesters/`.
 
 Note (2026-12-01): ADR 0025 adds the TUI. `pasteless` runs it when the input and the output are a terminal. The plain text UI of this ADR runs in each other case, and with `--plain`.
+
+Note (2026-12-03): the plain text approval UI is gone, and so is the option `--plain`. `pasteless` needs a terminal, and it stops with the error `pasteless needs a terminal` in each other case. The commands `pasteless invite`, `join` and `label` need no terminal. `--no-serve` and the config file are gone too. Design 2.1 and 6.1 say how the UI works now.

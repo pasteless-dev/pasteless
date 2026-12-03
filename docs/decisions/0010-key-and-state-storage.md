@@ -28,7 +28,6 @@ commands can then hide it with one rule.
 | Data directory | `$XDG_DATA_HOME/pasteless`, or `~/.local/share/pasteless` | Device key, keyrings, policies, state of the runners |
 | Runtime directory | `$XDG_RUNTIME_DIR/pasteless` | The sockets of the relay (ADR 0008) |
 | Requester directory | `$XDG_CONFIG_HOME/couldyou`, or `~/.config/couldyou` | The key of a requester. It is in the sandbox of the agent |
-| Config file | `~/.config/pasteless/config` | Settings with no secret, such as `no-serve` |
 
 - A flag `--data-dir` and the variable `PASTELESS_DATA_DIR` set another data
   directory. The flag wins.
@@ -158,3 +157,5 @@ device key in one of them for stronger setups).
   keyring on a host. It needs a command. This ADR does not define it.
 
 Docs updated: `docs/design.md` sections 5.2 and 5.14 point to this ADR.
+
+Note (2026-12-03): the table had a config file. It is gone: the file had one key, and the key is gone too.
