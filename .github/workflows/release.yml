@@ -77,3 +77,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.APT_TRIGGER_TOKEN }}
         run: gh workflow run publish.yml -R pasteless-dev/apt
+      # The same for the dnf repository, with its own token (ADR 0041).
+      - name: publish to the dnf repository
+        env:
+          GH_TOKEN: ${{ secrets.RPM_TRIGGER_TOKEN }}
+        run: gh workflow run publish.yml -R pasteless-dev/rpm

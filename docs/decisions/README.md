@@ -50,3 +50,4 @@ wins.
 | [0038](0038-runner-label.md) | A runner has an optional label in the organization keyring | accepted |
 | [0039](0039-environment-id.md) | The identity of an environment is its environment ID | accepted |
 | [0040](0040-distribution-rpm.md) | Distribution: an .rpm file on the release | accepted |
+| [0041](0041-dnf-repository.md) | A dnf repository on GitHub Pages | proposed |

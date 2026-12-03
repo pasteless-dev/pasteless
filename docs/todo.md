@@ -126,7 +126,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Distribution: the license of the code, after the feedback of the testers. Until then the package has the terms of a pre-release | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | v1 |
 | Distribution: the packages for PyPI and npm (the names are reserved with placeholders), and the layout of the platform packages on npm | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | later |
 | Build the apt repository (the repository, the workflow, the signing key, the `apt.pasteless.dev` record), and decide the validity of the key and the releases that the index lists | [ADR 0034](decisions/0034-apt-repository.md) | v0 |
-| A signed dnf repository on GitHub Pages, with the `.rpm` files of the releases | [ADR 0040](decisions/0040-distribution-rpm.md) (Decision) | later |
+| Build the dnf repository (the repository `rpm`, the workflow, the second signing key, the `rpm.pasteless.dev` record, the trigger step in `release.yml`), and decide the releases that the index lists | [ADR 0041](decisions/0041-dnf-repository.md) | v0 |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | Sub-reaper or cgroup to end a command with no pid namespace: today a process that was cut from its parent escapes the kill | [ADR 0013](decisions/0013-exposures.md) | next |
 | More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |
