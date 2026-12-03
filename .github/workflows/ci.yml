@@ -119,6 +119,35 @@ jobs:
       - run: go build -o "$RUNNER_TEMP/bin/" ./cmd/...
       - run: test/smoke.sh "$RUNNER_TEMP/bin"
 
+  # The scripts of the packages (ADR 0033, 0040) build both files for each architecture.
+  # A broken script or spec file fails here, and not at a tag.
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
+      - name: build the packages
+        env:
+          MAINTAINER: "CI <ci@example.invalid>"
+        run: |
+          set -eu
+          for arch in amd64 arm64; do packaging/build-deb.sh 0.0.0 "$arch"; done
+          for arch in x86_64 aarch64; do packaging/build-rpm.sh 0.0.0 "$arch"; done
+          ls -l pasteless*
+      - name: the .rpm has the right content
+        run: |
+          set -eu
+          rpm -qpl pasteless-0.0.0-1.x86_64.rpm | sort > files
+          printf '%s\n' /usr/bin/couldyou /usr/bin/pasteless /usr/share/doc/pasteless/copyright | cmp - files
+          rpm -qp --requires pasteless-0.0.0-1.x86_64.rpm | grep -qx bubblewrap
+          mkdir rpm && (cd rpm && rpm2cpio ../pasteless-0.0.0-1.x86_64.rpm | cpio -idm)
+          for p in rpm/usr/bin/*; do
+            ldd "$p" 2>&1 | grep -q "not a dynamic executable" || { echo "$p is not static"; exit 1; }
+          done
+
   # Each target compiles with no cgo, and the Linux program is static (ADR 0028).
   targets:
     runs-on: ubuntu-latest

@@ -1,6 +1,7 @@
 name: Release
 
-# A tag like v0.1.0 makes a GitHub release with the .deb files (ADR 0033).
+# A tag like v0.1.0 makes a GitHub release with the .deb files (ADR 0033) and the .rpm files
+# (ADR 0040).
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -26,14 +27,18 @@ jobs:
         run: |
           n=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
           [ "$n" -ge 1 ] || { echo "CI did not pass on $GITHUB_SHA"; exit 1; }
-      - name: build the .deb files
+      - name: build the .deb and .rpm files
         run: |
           set -eu
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
           version=${GITHUB_REF_NAME#v}
           for arch in amd64 arm64; do
             packaging/build-deb.sh "$version" "$arch"
           done
-          sha256sum pasteless_*.deb > SHA256SUMS
+          for arch in x86_64 aarch64; do
+            packaging/build-rpm.sh "$version" "$arch"
+          done
+          sha256sum pasteless_*.deb pasteless-*.rpm > SHA256SUMS
       - name: the programs in the package are static
         run: |
           set -eu
@@ -41,12 +46,22 @@ jobs:
           for p in "$RUNNER_TEMP"/pkg/usr/bin/*; do
             ldd "$p" 2>&1 | grep -q "not a dynamic executable" || { echo "$p is not static"; exit 1; }
           done
+      - name: the programs in the .rpm are static
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/rpm"
+          (cd "$RUNNER_TEMP/rpm" && rpm2cpio "$GITHUB_WORKSPACE"/pasteless-*.x86_64.rpm | cpio -idm)
+          for p in "$RUNNER_TEMP"/rpm/usr/bin/*; do
+            ldd "$p" 2>&1 | grep -q "not a dynamic executable" || { echo "$p is not static"; exit 1; }
+          done
       - name: create the release
         run: |
           {
             echo "Pre-release for testers. The terms are in the package, in /usr/share/doc/pasteless/copyright."
             echo
-            echo "Install: \`sudo apt install ./pasteless_VERSION_ARCH.deb\`"
+            echo "Install on Debian: \`sudo apt install ./pasteless_VERSION_ARCH.deb\`"
+            echo
+            echo "Install on Fedora: \`sudo dnf install ./pasteless-VERSION-1.ARCH.rpm\`"
             echo
             echo "SHA-256 of the files:"
             echo
@@ -55,7 +70,7 @@ jobs:
             echo '```'
           } > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "$GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/notes.md" pasteless_*.deb SHA256SUMS
+            --notes-file "$RUNNER_TEMP/notes.md" pasteless_*.deb pasteless-*.rpm SHA256SUMS
       # The apt repository takes the new files from this release. The token can start
       # the workflow there and do nothing else (ADR 0035).
       - name: publish to the apt repository

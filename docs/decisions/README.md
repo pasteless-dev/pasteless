@@ -49,3 +49,4 @@ wins.
 | [0037](0037-generated-environment-names.md) | A new environment gets a generated name, not the directory | accepted |
 | [0038](0038-runner-label.md) | A runner has an optional label in the organization keyring | accepted |
 | [0039](0039-environment-id.md) | The identity of an environment is its environment ID | accepted |
+| [0040](0040-distribution-rpm.md) | Distribution: an .rpm file on the release | accepted |
