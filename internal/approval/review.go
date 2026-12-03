@@ -1,6 +1,6 @@
 // Package approval is the approval UI (design 2.1, 6.1, ADR 0012): it shows
 // each review to the user, and signs the decision of the user with the device
-// key. It has a full-screen UI (tui.go, ADR 0025) and a plain text UI.
+// key. It has a full-screen UI (tui.go, ADR 0025) and needs a terminal.
 package approval
 
 import (
@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/pasteless-dev/pasteless/internal/keyring"
@@ -104,59 +103,4 @@ func exposureText(e string) string {
 		return "the device " + safe(p)
 	}
 	return safe(e)
-}
-
-// Format writes a review for the user, in the order of design 6.1. now is the
-// clock of this device: it only helps the user to see an old review.
-func Format(r *Review, now time.Time) string {
-	rv := &r.Msg
-	var b strings.Builder
-	line := strings.Repeat("=", 72)
-	place := map[string]string{}
-	for _, f := range rv.Facts {
-		if f.Group == "location" {
-			place[f.Name] = f.Value
-		}
-	}
-	fmt.Fprintf(&b, "%s\nON %s — %s\n", line, strings.ToUpper(title(rv.Env, r.Label)), strings.ToUpper(string(rv.Mode)))
-	fmt.Fprintf(&b, "runs on host %s, as user %s, in %s\n", safe(place["host"]), safe(place["user"]), safe(place["directory"]))
-	if rv.Mode == protocol.ModeIrreversible {
-		fmt.Fprintf(&b, "!! The agent says that this command cannot be undone.\n")
-	}
-	fmt.Fprintf(&b, "\nCommand (request %s):\n    %s\n", safe(rv.ID), safe(rv.Command))
-	if len(rv.Expose) > 0 {
-		fmt.Fprintf(&b, "\nExposes:\n")
-		for _, e := range rv.Expose {
-			fmt.Fprintf(&b, "    %s\n", exposureText(e))
-		}
-	}
-	fmt.Fprintf(&b, "\nRequested by: %s (owner: %s, roles: %s)\n", safe(rv.Requester.Name), safe(rv.Requester.UserName),
-		safe(strings.Join(rv.Requester.Roles, ", ")))
-	for _, l := range agentSays(rv.Why, 72, func(s string) string { return s }) {
-		fmt.Fprintf(&b, "%s\n", l)
-	}
-	fmt.Fprintf(&b, "\nFacts:\n")
-	for _, f := range rv.Facts {
-		if f.Group == "location" {
-			continue
-		}
-		fmt.Fprintf(&b, "    %s: %s: %s\n", safe(f.Group), safe(f.Name), safe(f.Value))
-	}
-	if rv.Advice != nil {
-		fmt.Fprintf(&b, "\nAdvice (an opinion, not a fact; from the command of the runner; the name is not verified) %s: %s %s; %s\n",
-			safe(rv.Advice.Name), rv.Advice.Recommendation, rv.Advice.Strength, safe(rv.Advice.Explanation))
-	} else {
-		fmt.Fprintf(&b, "\nAdvice: none\n")
-	}
-	if rv.AutoAcceptable {
-		fmt.Fprintf(&b, "Auto-accept: possible\n")
-	} else {
-		fmt.Fprintf(&b, "Auto-accept: blocked (%s)\n", safe(strings.Join(rv.Blockers, "; ")))
-	}
-	if !now.Before(rv.Expires) {
-		fmt.Fprintf(&b, "!! This review has expired by the clock of the runner. The runner will refuse an approval.\n")
-	} else {
-		fmt.Fprintf(&b, "Valid until %s (by the clock of the runner)\n", rv.Expires.Format(time.RFC3339))
-	}
-	return b.String()
 }

@@ -16,7 +16,6 @@ import (
 // runUI is `pasteless` with no subcommand: the approval UI (design 2.1).
 func runUI(args []string) {
 	fs := flag.NewFlagSet("pasteless", flag.ExitOnError)
-	plain := fs.Bool("plain", false, "plain text, also when the input and the output are a terminal")
 	dataDir := fs.String("data-dir", "", "the data directory (default $PASTELESS_DATA_DIR, or ~/.local/share/pasteless)")
 	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
 	fs.Usage = func() {
@@ -38,7 +37,7 @@ func runUI(args []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := approval.Run(ctx, approval.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true,
-		Plain: *plain, In: os.Stdin, Out: os.Stdout})
+		In: os.Stdin, Out: os.Stdout})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}

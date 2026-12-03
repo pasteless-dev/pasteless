@@ -85,33 +85,35 @@ func (h *tuiHarness) update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-// key presses a key. Names: tab, shift+tab, enter, esc, backspace, up, down, pgup, pgdown, or a text.
-func (h *tuiHarness) key(k string) tea.Cmd {
-	h.t.Helper()
-	var msg tea.KeyMsg
+// keyMsg makes the message of a key. Names: tab, shift+tab, enter, esc, backspace, up, down, pgup, pgdown, or a text.
+func keyMsg(k string) tea.KeyMsg {
 	switch k {
 	case "tab":
-		msg = tea.KeyMsg{Type: tea.KeyTab}
+		return tea.KeyMsg{Type: tea.KeyTab}
 	case "shift+tab":
-		msg = tea.KeyMsg{Type: tea.KeyShiftTab}
+		return tea.KeyMsg{Type: tea.KeyShiftTab}
 	case "enter":
-		msg = tea.KeyMsg{Type: tea.KeyEnter}
+		return tea.KeyMsg{Type: tea.KeyEnter}
 	case "esc":
-		msg = tea.KeyMsg{Type: tea.KeyEsc}
+		return tea.KeyMsg{Type: tea.KeyEsc}
 	case "backspace":
-		msg = tea.KeyMsg{Type: tea.KeyBackspace}
+		return tea.KeyMsg{Type: tea.KeyBackspace}
 	case "up":
-		msg = tea.KeyMsg{Type: tea.KeyUp}
+		return tea.KeyMsg{Type: tea.KeyUp}
 	case "down":
-		msg = tea.KeyMsg{Type: tea.KeyDown}
+		return tea.KeyMsg{Type: tea.KeyDown}
 	case "pgup":
-		msg = tea.KeyMsg{Type: tea.KeyPgUp}
+		return tea.KeyMsg{Type: tea.KeyPgUp}
 	case "pgdown":
-		msg = tea.KeyMsg{Type: tea.KeyPgDown}
-	default:
-		msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+		return tea.KeyMsg{Type: tea.KeyPgDown}
 	}
-	return h.update(msg)
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+}
+
+// key presses a key.
+func (h *tuiHarness) key(k string) tea.Cmd {
+	h.t.Helper()
+	return h.update(keyMsg(k))
 }
 
 func (h *tuiHarness) typeText(s string) {
@@ -598,11 +600,11 @@ func TestTUISaysWhenTheAgentGaveNoReason(t *testing.T) {
 	h.mustNotContain("Agent says")
 	// The plain text UI says it too.
 	r, _ := h.m.current(), 0
-	if text := Format(r, h.now); !strings.Contains(text, "Agent gave no reason.") || strings.Contains(text, "Agent says") {
+	if text := reviewText(r, h.now); !strings.Contains(text, "Agent gave no reason.") || strings.Contains(text, "Agent says") {
 		t.Errorf("plain text:\n%s", text)
 	}
 	h.review(func(rv *protocol.Review) { rv.ID, rv.Why = "dev:2", "restart nginx" })
-	if text := Format(h.m.reviews[1], h.now); !strings.Contains(text, `Agent says: "restart nginx"`) {
+	if text := reviewText(h.m.reviews[1], h.now); !strings.Contains(text, `Agent says: "restart nginx"`) {
 		t.Errorf("plain text:\n%s", text)
 	}
 }
@@ -653,5 +655,34 @@ func TestKeySStartsARunner(t *testing.T) {
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{gotName}}}})
 	if c := h.key("s"); c != nil || h.m.starting {
 		t.Error("a start while a runner is online")
+	}
+}
+
+func TestTheHintWrapsALongDirectory(t *testing.T) {
+	h := newTUIHarness(t)
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{}}}})
+	h.m.width = 60
+	h.m.u.o.Wd = "/srv/" + strings.Repeat("project-", 12) + "end"
+	text := strings.ReplaceAll(strings.Join(h.m.bodyLines(), ""), " ", "")
+	if !strings.Contains(text, h.m.u.o.Wd) {
+		t.Errorf("the directory is not whole on the screen:\n%s", strings.Join(h.m.bodyLines(), "\n"))
+	}
+	for _, l := range h.m.bodyLines() {
+		if lipgloss.Width(l) > h.m.width {
+			t.Errorf("a line is wider than the screen (%d): %q", lipgloss.Width(l), l)
+		}
+	}
+}
+
+func TestTheHeaderShowsTheLabel(t *testing.T) {
+	h := newTUIHarness(t)
+	if right, _ := h.m.headerRight(); !strings.Contains(right, "runner dev") || strings.Contains(right, "(dev)") {
+		t.Errorf("a runner with no label: %q", right)
+	}
+	if err := h.w.id.SetLabel("dev", "laptop, project b"); err != nil {
+		t.Fatal(err)
+	}
+	if right, _ := h.m.headerRight(); !strings.Contains(right, "runner laptop, project b (dev)") {
+		t.Errorf("a runner with a label: %q", right)
 	}
 }

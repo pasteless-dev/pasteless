@@ -30,7 +30,6 @@ type Options struct {
 	StartRelay bool // start a relay when none runs
 	In         io.Reader
 	Out        io.Writer
-	Plain      bool   // plain text, also when In and Out are a terminal
 	Wd         string // the working directory. "": the current directory
 	// Spawn starts a runner with this name in this directory, and returns the
 	// function that stops it. nil: a child process of `pasteless serve`
@@ -52,16 +51,11 @@ type UI struct {
 	wmu     sync.Mutex
 	nextRef uint64
 	frames  chan *protocol.Frame
-	lines   chan string
 	early   []*protocol.Frame // frames that came while the UI waited for an answer
 
-	tui     bool          // the full-screen UI runs (tui.go). It reads In, not u.lines
-	in      *bufio.Reader // the questions at the start of the TUI read from here
-	pending []*Review     // reviews that wait for the user
-	skipped []*Review     // reviews that the user skipped
-	cur     *Review       // the review that the user sees now
-	stops   []func()
-	inv     *invite.Inviter // the invites that this UI made: in memory only (ADR 0011)
+	in    *bufio.Reader // the questions at the start read from here. Bubble Tea reads the keys after them
+	stops []func()
+	inv   *invite.Inviter // the invites that this UI made: in memory only (ADR 0011)
 }
 
 func (u *UI) now() time.Time {
@@ -115,13 +109,8 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 	ctx, cancel := context.WithCancel(ctx)
 	go func() { <-ctx.Done(); nc.Close() }()
 	u.frames = make(chan *protocol.Frame, 64)
-	u.lines = make(chan string, 16)
 	go u.readFrames()
-	if u.tui = !o.Plain && isTerminal(o.In) && isTerminal(o.Out); u.tui {
-		u.in = bufio.NewReader(o.In) // Bubble Tea reads the keys after the questions
-	} else {
-		go u.readLines()
-	}
+	u.in = bufio.NewReader(o.In)
 	return u, ctx, func() {
 		cancel()
 		for _, stop := range u.stops {
@@ -134,6 +123,9 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 // Run runs the approval UI until the context ends, the input ends, or the
 // relay closes. It starts a runner when the design says so (section 2.1).
 func Run(ctx context.Context, o Options) error {
+	if !isTerminal(o.In) || !isTerminal(o.Out) {
+		return errors.New("pasteless needs a terminal")
+	}
 	u, ctx, done, err := open(ctx, o)
 	if err != nil {
 		return err
@@ -145,10 +137,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := u.runners(ctx); err != nil {
 		return err
 	}
-	if u.tui {
-		return u.runTUI(ctx)
-	}
-	return u.loop(ctx)
+	return u.runTUI(ctx)
 }
 
 // isTerminal tells if a reader or a writer is a terminal.
@@ -211,14 +200,6 @@ func (u *UI) readFrames() {
 		if f, err := protocol.ParseFrame(line); err == nil {
 			u.frames <- f
 		}
-	}
-}
-
-func (u *UI) readLines() {
-	defer close(u.lines)
-	sc := bufio.NewScanner(u.o.In)
-	for sc.Scan() {
-		u.lines <- sc.Text()
 	}
 }
 
@@ -307,22 +288,11 @@ func (u *UI) online(ctx context.Context) ([]string, error) {
 // in lower case.
 func (u *UI) readAnswer(ctx context.Context, question string) string {
 	u.printf("%s", question)
-	if u.in != nil { // the TUI has not started: read a line of the terminal
-		line, err := u.in.ReadString('\n')
-		if err != nil && line == "" {
-			return ""
-		}
-		return strings.ToLower(strings.TrimSpace(line))
-	}
-	select {
-	case line, ok := <-u.lines:
-		if !ok {
-			return ""
-		}
-		return strings.ToLower(strings.TrimSpace(line))
-	case <-ctx.Done():
+	line, err := u.in.ReadString('\n')
+	if err != nil && line == "" {
 		return ""
 	}
+	return strings.ToLower(strings.TrimSpace(line))
 }
 
 // ---- the runners ----
@@ -412,8 +382,6 @@ func (u *UI) runners(ctx context.Context) error {
 			}
 			u.printf("Connected to the runner %s\n", title(name, label))
 		}
-	case !u.tui: // the TUI shows how to start a runner
-		u.printf("No runner is online. Start one with pasteless serve.\n")
 	}
 	return nil
 }
@@ -503,35 +471,6 @@ func (u *UI) spawnRunner(ctx context.Context, name, dir string) (func(), *public
 
 // ---- the reviews ----
 
-func (u *UI) loop(ctx context.Context) error {
-	for _, f := range u.early {
-		u.onFrame(f)
-	}
-	u.early = nil
-	for {
-		u.promptIfIdle()
-		select {
-		case <-ctx.Done():
-			return nil
-		case f, ok := <-u.frames:
-			if !ok {
-				if ctx.Err() != nil {
-					return nil
-				}
-				return errors.New("the connection to the relay closed")
-			}
-			u.onFrame(f)
-		case line, ok := <-u.lines:
-			if !ok {
-				return nil // the input ended
-			}
-			if err := u.onLine(line); err != nil {
-				return err
-			}
-		}
-	}
-}
-
 // acceptReview opens and checks a sealed review. The review can name a newer
 // version of the keyring that another program signed, so it reads the keys again
 // when the first check fails.
@@ -542,90 +481,6 @@ func (u *UI) acceptReview(s *protocol.Sealed) (*Review, error) {
 		r, err = VerifyReview(s, u.id.Device, u.id.Org)
 	}
 	return r, err
-}
-
-func (u *UI) onFrame(f *protocol.Frame) {
-	if f.Join != nil {
-		u.onJoin(f.Join)
-		return
-	}
-	if f.Error != nil {
-		u.printf("\nThe relay said %s: %s\n", f.Error.Code, f.Error.Text)
-		return
-	}
-	if f.Sealed == nil || f.Sealed.Type != protocol.SealedReview {
-		return
-	}
-	r, err := u.acceptReview(f.Sealed)
-	if err != nil {
-		u.printf("\nI ignored a review that is not valid: %v\n", err)
-		return
-	}
-	replace := func(list []*Review) ([]*Review, bool) {
-		for i, x := range list {
-			if x.Msg.ID == r.Msg.ID {
-				list[i] = r
-				return list, true
-			}
-		}
-		return list, false
-	}
-	if u.cur != nil && u.cur.Msg.ID == r.Msg.ID {
-		u.printf("\nThe runner made a new review of %s. This is the new one:\n", r.Msg.ID)
-		u.cur = nil
-		u.pending = append([]*Review{r}, u.pending...)
-		return
-	}
-	var found bool
-	if u.pending, found = replace(u.pending); found {
-		return
-	}
-	if u.skipped, found = replace(u.skipped); found {
-		return
-	}
-	u.pending = append(u.pending, r)
-}
-
-func (u *UI) promptIfIdle() {
-	if u.cur != nil || len(u.pending) == 0 {
-		return
-	}
-	u.cur, u.pending = u.pending[0], u.pending[1:]
-	u.printf("\n%s", Format(u.cur, u.now()))
-	if n := len(u.pending); n > 0 {
-		u.printf("(%d more waiting)\n", n)
-	}
-	u.printf("[a] approve   [d] decline   [s] skip > ")
-}
-
-func (u *UI) onLine(line string) error {
-	if fields := strings.Fields(line); len(fields) > 0 && strings.EqualFold(fields[0], "invite") {
-		u.cmdInvite(fields[1:])
-		return nil
-	}
-	cmd := strings.ToLower(strings.TrimSpace(line))
-	if u.cur == nil {
-		if cmd == "r" && len(u.skipped) > 0 {
-			u.pending, u.skipped = append(u.pending, u.skipped...), nil
-		}
-		return nil
-	}
-	r := u.cur
-	switch cmd {
-	case "a", "approve":
-		u.cur = nil
-		return u.decide(r, true)
-	case "d", "decline":
-		u.cur = nil
-		return u.decide(r, false)
-	case "s", "skip":
-		u.cur = nil
-		u.skipped = append(u.skipped, r)
-		u.printf("Skipped %s. It waits at the runner. Type r to see the skipped reviews again.\n", r.Msg.ID)
-	default:
-		u.printf("Type a, d or s (or invite) > ")
-	}
-	return nil
 }
 
 // decide signs the decision of the user, and sends it to the runner.

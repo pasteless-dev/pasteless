@@ -986,12 +986,12 @@ func (m *tuiModel) bodyLines() []string {
 			case m.starting:
 				l = append(l, "  Starting a runner…")
 			case m.offer != "":
-				l = append(l, "  Press s to start the runner "+safe(m.offer)+" in "+safe(tilde(m.u.o.Wd))+".")
+				l = append(l, wrap("Press s to start the runner "+m.titleOf(m.offer)+" in "+safe(tilde(m.u.o.Wd))+".", w-2, "  ")...)
 			default:
-				l = append(l, "  Press s to start one in "+safe(tilde(m.u.o.Wd))+".")
+				l = append(l, wrap("Press s to start one in "+safe(tilde(m.u.o.Wd))+".", w-2, "  ")...)
 			}
 		} else {
-			l = append(l, "", "  Nothing is waiting on "+safe(env)+".")
+			l = append(l, "", "  Nothing is waiting on "+m.titleOf(env)+".")
 			if d, ok := m.last[env]; ok {
 				l = append(l, "", "  "+m.lastText(d))
 			}
@@ -1029,6 +1029,18 @@ func (m *tuiModel) header() string {
 	return out
 }
 
+// titleOf is how the TUI shows a runner: the label and the ID, or the ID alone
+// (ADR 0038).
+func (m *tuiModel) titleOf(env string) string {
+	label := ""
+	if m.u.id != nil {
+		if r, ok := m.u.id.Org.Latest().RunnerFor(env); ok {
+			label = r.Label
+		}
+	}
+	return title(env, label)
+}
+
 // headerRight says which runner is on the screen, how to go to another one or to
 // another review, and, in a different color, which other runner accepts by advice.
 func (m *tuiModel) headerRight() (right, warn string) {
@@ -1037,7 +1049,7 @@ func (m *tuiModel) headerRight() (right, warn string) {
 		return "no runner is online ", ""
 	}
 	rs := m.runners()
-	right = "runner " + safe(env)
+	right = "runner " + m.titleOf(env)
 	if len(rs) > 1 {
 		i := 0
 		for j, e := range rs {
@@ -1051,7 +1063,7 @@ func (m *tuiModel) headerRight() (right, warn string) {
 	case len(others) == 1 && others[0].Msg.Env == env:
 		right += " · n: another review"
 	case len(others) == 1:
-		right += " · n: " + safe(others[0].Msg.Env) + " has a review"
+		right += " · n: " + m.titleOf(others[0].Msg.Env) + " has a review"
 	case len(others) > 1:
 		right += fmt.Sprintf(" · n: %d more reviews", len(others))
 	}
@@ -1061,11 +1073,11 @@ func (m *tuiModel) headerRight() (right, warn string) {
 		switch m.levelOf(e) {
 		case autoAcceptRead:
 			if e != env {
-				accepts = append(accepts, safe(e)+" accepts reads")
+				accepts = append(accepts, m.titleOf(e)+" accepts reads")
 			}
 		case autoAcceptWrite:
 			if e != env {
-				accepts = append(accepts, safe(e)+" accepts writes")
+				accepts = append(accepts, m.titleOf(e)+" accepts writes")
 			}
 		}
 	}

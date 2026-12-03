@@ -35,8 +35,6 @@ programs.
 | Item | Where | When |
 |---|---|---|
 | `couldyou --env` accepts a label and resolves it to an ID | [ADR 0038](decisions/0038-runner-label.md) (Consequences) | later |
-| The question that offers to start a runner shows the label with the ID | [ADR 0038](decisions/0038-runner-label.md) (Decision) | v0 |
-| A test by hand of `pasteless label` in a real session, with a real relay | [ADR 0038](decisions/0038-runner-label.md) | later |
 | Stale local runners (the directory is gone, or the runner is not used): offer to remove them from the keyring | [design 5.12](design.md#512-removal) | later |
 | Generated environment names: is a name with 6 hexadecimal digits easy to recognize in a review, or does it need a word list? | [ADR 0037](decisions/0037-generated-environment-names.md) (Consequences) | later |
 | Audit log, open questions: other steps, secrets in the command, the length of a line with rsyslog (not tested) | [ADR 0030](decisions/0030-audit-log.md) (Open questions) | later |

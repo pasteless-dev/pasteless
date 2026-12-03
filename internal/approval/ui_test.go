@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/pasteless-dev/pasteless/internal/couldyou"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/relay"
@@ -61,6 +63,46 @@ type lab struct {
 	in      *io.PipeReader
 	done    chan error
 	cancel  context.CancelFunc
+
+	mu sync.Mutex
+	d  *tuiDriver // the model of the TUI, when the UI has started
+}
+
+// tuiDriver runs a model of the TUI with no terminal. It runs the commands of
+// the model in goroutines, as Bubble Tea does, and gives their messages to
+// Update one at a time.
+type tuiDriver struct {
+	mu sync.Mutex
+	m  *tuiModel
+}
+
+func (d *tuiDriver) run(cmd tea.Cmd) {
+	if cmd != nil {
+		go func() { d.send(cmd()) }()
+	}
+}
+
+func (d *tuiDriver) send(msg tea.Msg) {
+	switch msg := msg.(type) {
+	case nil, tea.QuitMsg:
+		return
+	case tea.BatchMsg:
+		for _, c := range msg {
+			d.run(c)
+		}
+		return
+	}
+	d.mu.Lock()
+	_, cmd := d.m.Update(msg)
+	d.mu.Unlock()
+	d.run(cmd)
+}
+
+// screen is the text that the TUI shows now.
+func (d *tuiDriver) screen() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.m.View()
 }
 
 func newLab(t *testing.T) *lab {
@@ -128,8 +170,70 @@ func (l *lab) start(o Options) {
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel = cancel
 	l.done = make(chan error, 1)
-	go func() { l.done <- Run(ctx, o) }()
+	go func() { l.done <- l.run(ctx, o) }()
 	l.t.Cleanup(func() { cancel() })
+}
+
+// run does what Run does, with the model of the TUI in a driver, and no terminal.
+func (l *lab) run(ctx context.Context, o Options) error {
+	u, ctx, done, err := open(ctx, o)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if err := u.connect(true); err != nil {
+		return err
+	}
+	if err := u.runners(ctx); err != nil {
+		return err
+	}
+	nb := &noticeBuffer{}
+	u.o.Out = nb // as runTUI does: what the UI prints goes to the status line
+	m := newTUIModel(u, nb, io.Discard)
+	m.ctx = ctx
+	m.width, m.height = 160, 100
+	d := &tuiDriver{m: m}
+	l.mu.Lock()
+	l.d = d
+	l.mu.Unlock()
+	d.run(m.Init())
+	<-ctx.Done()
+	return nil
+}
+
+func (l *lab) driver() *tuiDriver {
+	l.t.Helper()
+	var d *tuiDriver
+	waitFor(l.t, "the TUI to start", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		d = l.d
+		select {
+		case err := <-l.done:
+			l.t.Fatalf("the UI ended: %v", err)
+		default:
+		}
+		return d != nil
+	})
+	return d
+}
+
+// screen is what the user sees: the lines of the start, and then the TUI.
+func (l *lab) screen() string {
+	s := l.out.String()
+	l.mu.Lock()
+	d := l.d
+	l.mu.Unlock()
+	if d != nil {
+		s += "\n" + d.screen()
+	}
+	return s
+}
+
+// key presses a key in the TUI.
+func (l *lab) key(k string) {
+	l.t.Helper()
+	l.driver().send(keyMsg(k))
 }
 
 func (l *lab) type_(line string) {
@@ -139,16 +243,25 @@ func (l *lab) type_(line string) {
 	}
 }
 
-// join makes the requester of couldyou join, with the command `invite` of the
-// UI and `couldyou --join`, as a user does.
-func (l *lab) join() {
+// invite makes an invite of the UI, as the key i does, and returns its text and
+// its string.
+func (l *lab) invite(o InviteOptions) (string, string) {
 	l.t.Helper()
-	before := strings.Count(l.out.String(), "couldyou --join ")
-	l.type_("invite")
-	waitFor(l.t, "the invite", func() bool { return strings.Count(l.out.String(), "couldyou --join ") > before })
-	text := l.out.String()
-	k := strings.LastIndex(text, "couldyou --join ")
-	str := strings.Fields(text[k+len("couldyou --join "):])[0]
+	d := l.driver()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	text, str, err := d.m.u.newInvite(o)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return text, str
+}
+
+// join makes the requester of couldyou join, with an invite of the UI and
+// `couldyou --join`, as a user does. It returns the invite string.
+func (l *lab) join() string {
+	l.t.Helper()
+	_, str := l.invite(InviteOptions{})
 	var out, errb bytes.Buffer
 	code := couldyou.Execute([]string{"--join", str, "--name", "test sandbox"}, &out, &errb,
 		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
@@ -156,8 +269,9 @@ func (l *lab) join() {
 		l.t.Fatalf("join: exit %d\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
 	}
 	waitFor(l.t, "the UI to say it added the requester", func() bool {
-		return strings.Contains(l.out.String(), `Added the requester "test sandbox"`)
+		return strings.Contains(l.screen(), `Added the requester "test sandbox"`)
 	})
+	return str
 }
 
 func (l *lab) couldyou(args ...string) (string, string, int) {
@@ -200,16 +314,16 @@ func waitReview(t *testing.T, l *lab, res chan result, text string) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		if strings.Contains(l.out.String(), text) {
+		if strings.Contains(l.screen(), text) {
 			return
 		}
 		select {
 		case r := <-res:
-			t.Fatalf("couldyou ended before the UI showed %q: %+v\nterminal:\n%s", text, r, l.out.String())
+			t.Fatalf("couldyou ended before the UI showed %q: %+v\nterminal:\n%s", text, r, l.screen())
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	t.Fatalf("timeout: the UI did not show %q\nterminal:\n%s", text, l.out.String())
+	t.Fatalf("timeout: the UI did not show %q\nterminal:\n%s", text, l.screen())
 }
 
 func get(t *testing.T, ch chan result) result {
@@ -230,70 +344,31 @@ func TestApprove(t *testing.T) {
 	l.join()
 
 	res := l.asyncCouldyou("echo", "hello")
-	waitReview(t, l, res, "[a] approve")
-	review := l.out.String()
+	waitReview(t, l, res, "a approve")
+	review := l.screen()
 	for _, want := range []string{"ON DEV — READ", "echo hello", "request dev:1", "Requested by: test sandbox (owner:"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("missing %q in the review:\n%s", want, review)
 		}
 	}
-	l.type_("a")
+	l.key("a")
 	r := get(t, res)
 	if r.out != "hello\n" || r.errs != "" || r.code != 0 {
 		t.Fatalf("%+v", r)
 	}
-	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.out.String(), "Approved dev:1.") })
+	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.screen(), "Approved dev:1.") })
 }
 
-func TestDeclineAndSkip(t *testing.T) {
+func TestDecline(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
 	l.join()
 
 	res := l.asyncCouldyou("echo", "no")
 	waitReview(t, l, res, "echo no")
-	l.type_("d")
+	l.key("d")
 	r := get(t, res)
 	if !strings.HasPrefix(r.errs, "couldyou: declined dev:1") || r.code != couldyou.NoResult {
-		t.Fatalf("%+v", r)
-	}
-
-	// Skip: the request waits at the runner. r brings the review back.
-	res = l.asyncCouldyou("echo", "later")
-	waitReview(t, l, res, "echo later")
-	l.type_("s")
-	waitFor(t, "the skip", func() bool { return strings.Contains(l.out.String(), "Skipped dev:2") })
-	select {
-	case r := <-res:
-		t.Fatalf("a skipped request finished: %+v", r)
-	case <-time.After(300 * time.Millisecond):
-	}
-	before := strings.Count(l.out.String(), "ON DEV")
-	l.type_("r")
-	waitFor(t, "the review again", func() bool { return strings.Count(l.out.String(), "ON DEV") > before })
-	l.type_("a")
-	if r := get(t, res); r.out != "later\n" || r.code != 0 {
-		t.Fatalf("%+v", r)
-	}
-}
-
-func TestWrongAnswerAsksAgain(t *testing.T) {
-	l := newLab(t)
-	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
-	l.join()
-	res := l.asyncCouldyou("echo", "x")
-	waitReview(t, l, res, "[a] approve")
-	l.type_("maybe")
-	waitFor(t, "the question again", func() bool { return strings.Contains(l.out.String(), "Type a, d or s") })
-	select {
-	case r := <-res:
-		t.Fatalf("a wrong answer decided: %+v", r)
-	case <-time.After(300 * time.Millisecond):
-	}
-	l.type_("A") // a capital letter counts
-	if r := get(t, res); r.out != "x\n" {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -316,31 +391,6 @@ func TestOffersToAddARunnerThatWaits(t *testing.T) {
 	})
 	l.type_("y")
 	waitFor(t, "the connection", func() bool { return strings.Contains(l.out.String(), "Connected to the runner other") })
-	if strings.Contains(l.out.String(), "No runner is online") {
-		t.Error("the UI says that no runner runs")
-	}
-}
-
-func TestPlainModeStartsNoRunner(t *testing.T) {
-	l := newLab(t)
-	o := l.options()
-	o.Spawn = func(context.Context, string, string) (func(), error) {
-		t.Error("a runner was started in plain mode")
-		return func() {}, nil
-	}
-	l.start(o)
-	waitFor(t, "the message", func() bool {
-		return strings.Contains(l.out.String(), "No runner is online. Start one with pasteless serve.")
-	})
-	l.typed.Close() // the input ends: the UI stops
-	select {
-	case err := <-l.done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the UI did not stop at the end of the input")
-	}
 }
 
 func TestIgnoresAReviewThatIsNotValid(t *testing.T) {
@@ -368,8 +418,8 @@ func TestIgnoresAReviewThatIsNotValid(t *testing.T) {
 	w := &reviewWorld{t: t, id: id}
 	evil, _ := store.NewKeyPair()
 	send(&protocol.Frame{Sealed: w.review(evil, "evil", []protocol.KeyID{id.Device.KeyID()}, nil)})
-	waitFor(t, "the warning", func() bool { return strings.Contains(l.out.String(), "I ignored a review that is not valid") })
-	if strings.Contains(l.out.String(), "kubectl get pods") {
+	waitFor(t, "the warning", func() bool { return strings.Contains(l.screen(), "I ignored a review that is not valid") })
+	if strings.Contains(l.screen(), "kubectl get pods") {
 		t.Error("the UI showed a review that the runner did not sign")
 	}
 }
@@ -389,39 +439,14 @@ func TestTheUIStopsWhenTheContextEnds(t *testing.T) {
 	}
 }
 
-func TestInviteCommand(t *testing.T) {
-	l := newLab(t)
-	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
-
-	l.type_("invite nowhere")
-	waitFor(t, "the error", func() bool {
-		return strings.Contains(l.out.String(), `no runner of your keyring has the environment "nowhere"`)
-	})
-	l.type_("invite a b")
-	waitFor(t, "the usage", func() bool { return strings.Contains(l.out.String(), "Use: invite [ENVIRONMENT]") })
-
-	l.join()
-	if !strings.Contains(l.out.String(), `sends its commands to "dev"`) {
-		t.Errorf("the invite does not name the environment:\n%s", l.out.String())
-	}
-	// The requester works: a command goes through with an approval.
-	res := l.asyncCouldyou("echo", "joined")
-	waitReview(t, l, res, "Requested by: test sandbox")
-	l.type_("a")
-	if r := get(t, res); r.out != "joined\n" || r.code != 0 {
-		t.Fatalf("%+v", r)
-	}
-}
-
 func TestAnInviteWorksOnce(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
-	l.join()
-	text := l.out.String()
-	k := strings.LastIndex(text, "couldyou --join ")
-	str := strings.Fields(text[k+len("couldyou --join "):])[0]
+	text, _ := l.invite(InviteOptions{})
+	if !strings.Contains(text, `sends its commands to "dev"`) {
+		t.Errorf("the invite does not name the environment:\n%s", text)
+	}
+	str := l.join()
 
 	// Another sandbox uses the same invite: the UI does not sign a second key.
 	other := privateDir(t)
@@ -431,8 +456,8 @@ func TestAnInviteWorksOnce(t *testing.T) {
 	if code != couldyou.NoResult || !strings.Contains(errb.String(), "not approved in time") {
 		t.Fatalf("a second use of an invite: exit %d: %q", code, errb.String())
 	}
-	if strings.Count(l.out.String(), "Added the requester") != 1 {
-		t.Errorf("the UI added a second requester:\n%s", l.out.String())
+	if strings.Count(l.screen(), "Added the requester") != 1 {
+		t.Errorf("the UI added a second requester:\n%s", l.screen())
 	}
 }
 
@@ -543,5 +568,19 @@ func TestRunLabelSetsTheLabelOfARunner(t *testing.T) {
 	id, _ = store.LoadIdentity(st)
 	if r, _ := id.Org.Latest().RunnerFor("dev"); r.Label != "" {
 		t.Errorf("label %q after the removal", r.Label)
+	}
+}
+
+func TestTheEndOfTheUIStopsTheRunnersThatItStarted(t *testing.T) {
+	l := newLab(t)
+	u, _, done, err := open(context.Background(), l.options())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := 0
+	u.stops = append(u.stops, func() { stopped++ }, func() { stopped++ })
+	done()
+	if stopped != 2 {
+		t.Errorf("the UI stopped %d of its 2 runners", stopped)
 	}
 }

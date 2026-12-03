@@ -118,9 +118,7 @@ When `pasteless` starts, it starts the relay if no relay runs. Then:
    runner started last in this directory, the text names it: `Press s
    to start the runner ID in ~/code/b.` The UI starts no runner until
    the user presses `s`. The key does nothing when a runner is online.
-   Then the UI starts the runner as a child process. The plain text UI
-   (`--plain`, or no terminal) starts no runner. It shows `No runner is
-   online. Start one with pasteless serve.`
+   Then the UI starts the runner as a child process.
 
 Pasteless has no config file and no option to start no runner: the UI
 starts a runner only on a key press.
@@ -1321,8 +1319,9 @@ the advice says: it approves on `accept` and declines on `reject`. With no
 advice, and for a request that the agent declares `irreversible`, `enter`
 does nothing: the user must press `a` or `d`. `w` shows who is in the
 keyrings, and `i` makes an invite. `0` to `3` set how far the UI follows
-a strong advice (section 6.11). Outside a terminal, and with `--plain`, the
-approval UI is plain text.
+a strong advice (section 6.11). The approval UI needs a terminal. Outside
+a terminal, `pasteless` stops with the error `pasteless needs a terminal`.
+The commands `pasteless invite`, `join` and `label` need no terminal.
 
 ### 6.2 Order: one queue for each user
 

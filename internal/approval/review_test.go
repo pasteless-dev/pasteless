@@ -117,7 +117,7 @@ func TestVerifyReview(t *testing.T) {
 	}
 }
 
-func TestFormatShowsWhereTheAdviceComes(t *testing.T) {
+func TestReviewTextShowsWhereTheAdviceComes(t *testing.T) {
 	w := newReviewWorld(t)
 	me := []protocol.KeyID{w.id.Device.KeyID()}
 	r, err := VerifyReview(w.review(w.runner, "dev", me, func(rv *protocol.Review) {
@@ -128,15 +128,15 @@ func TestFormatShowsWhereTheAdviceComes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := Format(r, time.Now())
-	for _, want := range []string{"from the command of the runner", "the name is not verified", "qwen3-8b: accept strong; reads only"} {
+	text := reviewText(r, time.Now())
+	for _, want := range []string{"From the advice command of the runner", "The name is not verified", "qwen3-8b: accept (strong)", "reads only"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
 	}
 }
 
-func TestFormat(t *testing.T) {
+func TestReviewText(t *testing.T) {
 	w := newReviewWorld(t)
 	me := []protocol.KeyID{w.id.Device.KeyID()}
 	now := time.Now()
@@ -146,12 +146,12 @@ func TestFormat(t *testing.T) {
 		rv.Command = "echo ‮gnp.exe"
 		rv.Blockers = []string{"the mode is irreversible", "exposes a device", "no advice"}
 	}), w.id.Device, w.id.Org)
-	text := Format(r, now)
+	text := reviewText(r, now)
 	for _, want := range []string{
 		"ON DEV — IRREVERSIBLE", "runs on host laptop, as user chmd, in /srv/app", "cannot be undone",
 		"request dev:1", "the device /dev/sda", "host processes", "Requested by: sandbox (owner: alice, roles: admin)", `Agent says: "check the pods"`,
-		"enforcement: file system: read-only", "Advice: none",
-		"Auto-accept: blocked (the mode is irreversible; exposes a device; no advice)", "Valid until",
+		"enforcement  file system  read-only", "Advice: none",
+		"Auto-accept: blocked — the mode is irreversible; exposes a device; no advice", "Valid until",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
@@ -162,7 +162,7 @@ func TestFormat(t *testing.T) {
 		t.Errorf("the direction mark is not shown as text:\n%s", text)
 	}
 	// An old review says so.
-	if old := Format(r, now.Add(2*time.Hour)); !strings.Contains(old, "has expired") {
+	if old := reviewText(r, now.Add(2*time.Hour)); !strings.Contains(old, "has expired") {
 		t.Error("an expired review is not marked")
 	}
 }
@@ -179,7 +179,7 @@ func TestTitleShowsTheLabelAndTheID(t *testing.T) {
 	}
 }
 
-func TestFormatAndTheBannerShowTheLabelAndTheID(t *testing.T) {
+func TestTheBannerShowsTheLabelAndTheID(t *testing.T) {
 	w := newReviewWorld(t)
 	me := []protocol.KeyID{w.id.Device.KeyID()}
 	if err := w.id.SetLabel("dev", "laptop, project b"); err != nil {
@@ -192,10 +192,15 @@ func TestFormatAndTheBannerShowTheLabelAndTheID(t *testing.T) {
 	if r.Label != "laptop, project b" {
 		t.Fatalf("label %q", r.Label)
 	}
-	if text := Format(r, time.Now()); !strings.Contains(text, "ON LAPTOP, PROJECT B (DEV)") {
+	if text := reviewText(r, time.Now()); !strings.Contains(text, "ON LAPTOP, PROJECT B (DEV)") {
 		t.Errorf("Format:\n%s", text)
 	}
 	if text := strings.Join(reviewLines(r, time.Now(), 80, ""), "\n"); !strings.Contains(text, "ON LAPTOP, PROJECT B (DEV)") {
 		t.Errorf("TUI:\n%s", text)
 	}
+}
+
+// reviewText is the text of a review, as the TUI shows it.
+func reviewText(r *Review, now time.Time) string {
+	return strings.Join(reviewLines(r, now, 100, ""), "\n")
 }

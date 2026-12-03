@@ -110,32 +110,6 @@ func shellWord(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-const inviteUsage = "Use: invite [ENVIRONMENT]   or   invite device   or   invite runner NAME [replace]"
-
-// cmdInvite is the command `invite` that the user types.
-func (u *UI) cmdInvite(args []string) {
-	var o InviteOptions
-	switch {
-	case len(args) == 0:
-	case args[0] == "device" && len(args) == 1:
-		o.Kind = "device"
-	case args[0] == "runner" && (len(args) == 2 || len(args) == 3 && args[2] == "replace"):
-		o.Kind, o.Env, o.Replace = "runner", args[1], len(args) == 3
-	case args[0] == "requester" && len(args) <= 2:
-		if len(args) == 2 {
-			o.Env = args[1]
-		}
-	case len(args) == 1 && args[0] != "device" && args[0] != "runner":
-		o.Env = args[0]
-	default:
-		u.printf("%s\n", inviteUsage)
-		return
-	}
-	if err := u.makeInvite(o); err != nil {
-		u.printf("%v\n", err)
-	}
-}
-
 // exists tells the invite code whether a key is in the user keyring.
 func (u *UI) exists(k protocol.KeyID) bool {
 	s := u.id.User.Latest()
