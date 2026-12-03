@@ -21,9 +21,12 @@ and the `couldyou` client. The protocol and its test vectors live here.
   raise it instead of working around it.
 - **Nothing private goes into this repository:** server internals,
   business reasons, links to private repositories, secrets.
-- **A decision that changes what clients see or must trust is recorded
-  here**, in an ADR, even when it is about the server. Do not put private
-  details in it.
+- **A decision that changes what clients must verify or trust is recorded
+  here**, in an ADR, even when it is about the server. This means a
+  format, a message, a key or a policy. Do not put private details in it.
+- **A choice about how the UI looks or works is not an ADR.** This
+  includes the text, the keys, the order of the questions and the layout.
+  Write it in `docs/design.md`.
 
 ## Be suckless: simple, clear, frugal
 

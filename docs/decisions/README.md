@@ -3,6 +3,11 @@
 One ADR per decision. See `CLAUDE.md` for the format and the rule.
 The rows with status `proposed` are the open questions.
 
+An ADR is not rewritten. A choice about how the UI looks or works (text, keys,
+order of the questions, layout) is not an ADR, but some old ADRs have such
+details. Where an ADR and `docs/design.md` disagree on a UI detail, the design
+wins.
+
 | Number | Title | Status |
 |---|---|---|
 | [0001](0001-go-and-layout.md) | Go, module path and layout | accepted |
