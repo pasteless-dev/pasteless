@@ -53,7 +53,6 @@ type UI struct {
 	frames  chan *protocol.Frame
 	early   []*protocol.Frame // frames that came while the UI waited for an answer
 
-	in    *bufio.Reader // the questions at the start read from here. Bubble Tea reads the keys after them
 	stops []func()
 	inv   *invite.Inviter // the invites that this UI made: in memory only (ADR 0011)
 }
@@ -110,7 +109,6 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 	go func() { <-ctx.Done(); nc.Close() }()
 	u.frames = make(chan *protocol.Frame, 64)
 	go u.readFrames()
-	u.in = bufio.NewReader(o.In)
 	return u, ctx, func() {
 		cancel()
 		for _, stop := range u.stops {
@@ -132,9 +130,6 @@ func Run(ctx context.Context, o Options) error {
 	}
 	defer done()
 	if err := u.connect(true); err != nil {
-		return err
-	}
-	if err := u.runners(ctx); err != nil {
 		return err
 	}
 	return u.runTUI(ctx)
@@ -284,17 +279,6 @@ func (u *UI) online(ctx context.Context) ([]string, error) {
 	return f.Online.Envs, nil
 }
 
-// readAnswer reads one line that the user types, for a question at the start,
-// in lower case.
-func (u *UI) readAnswer(ctx context.Context, question string) string {
-	u.printf("%s", question)
-	line, err := u.in.ReadString('\n')
-	if err != nil && line == "" {
-		return ""
-	}
-	return strings.ToLower(strings.TrimSpace(line))
-}
-
 // ---- the runners ----
 
 type publicFile struct {
@@ -316,8 +300,10 @@ func readPublic(path string) (*publicFile, error) {
 }
 
 // addRunner adds a runner to the personal organization (design 5.9), and
-// publishes the new version and the policy.
-func (u *UI) addRunner(ctx context.Context, p *publicFile, ask bool) error {
+// publishes the new version and the policy. With `replace`, it takes the place
+// of a runner that has the name. Without it, a name that is taken is an error
+// that wraps store.ErrNameTaken.
+func (u *UI) addRunner(p *publicFile, replace bool) error {
 	pub, err := p.Signing.PublicKey()
 	if err != nil {
 		return err
@@ -327,27 +313,20 @@ func (u *UI) addRunner(ctx context.Context, p *publicFile, ask bool) error {
 		return err
 	}
 	have := u.id.Org.Version()
-	err = u.id.AddLocalRunner(p.Name, pub, x, false)
-	if errors.Is(err, store.ErrNameTaken) {
-		if !ask || u.readAnswer(ctx, fmt.Sprintf("Another runner has the name %q in your keyring. Replace it? [y/N] ", p.Name)) != "y" {
-			return fmt.Errorf("the runner %q was not added: its name is taken", p.Name)
-		}
-		err = u.id.AddLocalRunner(p.Name, pub, x, true)
-	}
-	if err != nil {
-		return err
+	if err := u.id.AddLocalRunner(p.Name, pub, x, replace); err != nil {
+		return fmt.Errorf("the runner %q was not added: %w", p.Name, err)
 	}
 	return u.publishOrg(have)
 }
 
-// runners follows design 2.1 and 5.9: it offers to add the local runners that
-// are in no keyring, and starts a runner when none runs.
-func (u *UI) runners(ctx context.Context) error {
+// offers gives the local runners that are in no keyring (design 2.1 and 5.9).
+// The TUI asks the user about each one.
+func (u *UI) offers() ([]*publicFile, error) {
 	infos, err := u.st.ListRunners()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var added []string
+	var out []*publicFile
 	for _, info := range infos {
 		p, err := readPublic(info.Path)
 		if err != nil || p.Name != info.Name {
@@ -356,62 +335,9 @@ func (u *UI) runners(ctx context.Context) error {
 		if r, ok := u.id.Org.Latest().RunnerFor(p.Name); ok && r.Key == p.Signing {
 			continue
 		}
-		if u.readAnswer(ctx, fmt.Sprintf("Add the runner %q to your environments? [y/N] ", p.Name)) != "y" {
-			continue
-		}
-		if err := u.addRunner(ctx, p, true); err != nil {
-			u.printf("%v\n", err)
-			continue
-		}
-		added = append(added, p.Name)
+		out = append(out, p)
 	}
-	if len(added) > 0 {
-		u.settle(ctx, added)
-	}
-
-	online, err := u.online(ctx)
-	if err != nil {
-		return err
-	}
-	switch {
-	case len(online) > 0:
-		for _, name := range online {
-			label := ""
-			if r, ok := u.id.Org.Latest().RunnerFor(name); ok {
-				label = r.Label
-			}
-			u.printf("Connected to the runner %s\n", title(name, label))
-		}
-	}
-	return nil
-}
-
-// settle waits until the runners that the UI added are connected.
-func (u *UI) settle(ctx context.Context, names []string) {
-	deadline := time.Now().Add(u.o.Settle)
-	for time.Now().Before(deadline) {
-		online, err := u.online(ctx)
-		if err != nil {
-			return
-		}
-		all := true
-		for _, n := range names {
-			found := false
-			for _, o := range online {
-				found = found || o == n
-			}
-			all = all && found
-		}
-		if all {
-			return
-		}
-		select {
-		case <-time.After(100 * time.Millisecond):
-		case <-ctx.Done():
-			return
-		}
-	}
-	u.printf("The runner did not connect in %v. Look at its log in %s.\n", u.o.Settle, filepath.Join(u.st.Dir(), "runners"))
+	return out, nil
 }
 
 func tilde(p string) string {

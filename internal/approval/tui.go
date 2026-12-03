@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
 // The full-screen approval UI (ADR 0025). It shows one review at a time, in the
@@ -103,6 +104,10 @@ type tuiModel struct {
 	offer    string // the runner that started last in the current directory. "": none
 	starting bool
 
+	// The questions at the start: add a runner to the keyring. The first one is
+	// on the screen.
+	asks []ask
+
 	notice   string
 	noticeAt time.Time
 	err      error // the reason why the UI stops, if it is not the user
@@ -121,6 +126,54 @@ type (
 		err  error
 	}
 )
+
+// ask is a question with the answers y and n. `replace` is the second question
+// about a runner: its name is taken.
+type ask struct {
+	p       *publicFile
+	replace bool
+}
+
+func (a ask) text() string {
+	if a.replace {
+		return fmt.Sprintf("Another runner has the name %q in your keyring. Replace it?", a.p.Name)
+	}
+	return fmt.Sprintf("Add the runner %q to your environments?", a.p.Name)
+}
+
+// askToAdd makes one question for each local runner that is in no keyring.
+func (m *tuiModel) askToAdd() error {
+	ps, err := m.u.offers()
+	for _, p := range ps {
+		m.asks = append(m.asks, ask{p: p})
+	}
+	return err
+}
+
+// answer handles the keys of the first question. The user adds the runner with
+// y, and skips it with n or esc.
+func (m *tuiModel) answer(key string) {
+	a := m.asks[0]
+	switch key {
+	case "n", "esc":
+		m.asks = m.asks[1:]
+		return
+	case "y":
+	default:
+		return
+	}
+	m.asks = m.asks[1:]
+	err := m.u.addRunner(a.p, a.replace)
+	if errors.Is(err, store.ErrNameTaken) {
+		m.asks = append([]ask{{p: a.p, replace: true}}, m.asks...)
+		return
+	}
+	if err != nil {
+		m.setNotice(err.Error())
+		return
+	}
+	m.setNotice(fmt.Sprintf("Added the runner %q", safe(a.p.Name)))
+}
 
 func newTUIModel(u *UI, nb *noticeBuffer, out io.Writer) *tuiModel {
 	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{},
@@ -469,6 +522,13 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 		return true, nil
 	}
 	m.cancelPending() // a key means that the user is here: no approval by the UI now
+	if len(m.asks) > 0 {
+		if key == "q" {
+			return true, nil
+		}
+		m.answer(key)
+		return false, nil
+	}
 	switch m.overlay {
 	case overlayHelp:
 		m.overlay = overlayNone
@@ -588,11 +648,7 @@ func (m *tuiModel) onStarted(msg startedMsg) {
 	}
 	m.u.stops = append(m.u.stops, msg.stop)
 	if r, ok := m.u.id.Org.Latest().RunnerFor(msg.name); !ok || r.Key != msg.p.Signing {
-		ctx := m.ctx
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		if err := m.u.addRunner(ctx, msg.p, false); err != nil {
+		if err := m.u.addRunner(msg.p, false); err != nil {
 			m.setNotice(err.Error())
 			return
 		}
@@ -955,6 +1011,9 @@ func (m *tuiModel) inviteLines() []string {
 // bodyLines gives the lines of what the screen shows between the header and the footer.
 func (m *tuiModel) bodyLines() []string {
 	w := m.width - 2
+	if len(m.asks) > 0 {
+		return append(wrap(m.asks[0].text(), w, "  "), "", "  Press y for yes, n for no.")
+	}
 	switch m.overlay {
 	case overlayHelp:
 		return helpLines()
@@ -1108,6 +1167,9 @@ func (m *tuiModel) lastText(d lastDecision) string {
 }
 
 func (m *tuiModel) keysLine() string {
+	if len(m.asks) > 0 {
+		return " y yes   n no   q quit"
+	}
 	var k []string
 	if r := m.current(); m.overlay == overlayNone && r != nil {
 		if a := r.Msg.Advice; a != nil && r.Msg.Mode != protocol.ModeIrreversible {
@@ -1185,6 +1247,9 @@ func (u *UI) runTUI(ctx context.Context) error {
 	defer func() { u.o.Out = realOut }()
 	m := newTUIModel(u, nb, realOut)
 	m.ctx = ctx
+	if err := m.askToAdd(); err != nil {
+		return err
+	}
 	if name, existing, err := u.runnerToStart(); err == nil && existing {
 		m.offer = name
 	}

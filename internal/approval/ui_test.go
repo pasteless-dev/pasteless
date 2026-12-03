@@ -59,8 +59,6 @@ type lab struct {
 	dataDir string
 	reqDir  string
 	out     *syncBuf
-	typed   *io.PipeWriter
-	in      *io.PipeReader
 	done    chan error
 	cancel  context.CancelFunc
 
@@ -119,13 +117,11 @@ func newLab(t *testing.T) *lab {
 	go func() { r.Serve(ctx); close(rdone) }()
 	t.Cleanup(func() { cancel(); r.Close(); <-rdone })
 	l := &lab{t: t, paths: r.Paths(), dataDir: privateDir(t), reqDir: privateDir(t), out: &syncBuf{}}
-	l.in, l.typed = io.Pipe()
-	t.Cleanup(func() { l.typed.Close() })
 	return l
 }
 
 func (l *lab) options() Options {
-	return Options{DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI), In: l.in, Out: l.out,
+	return Options{DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI), In: strings.NewReader(""), Out: l.out,
 		Wd: "/tmp", Settle: 15 * time.Second}
 }
 
@@ -142,10 +138,10 @@ func (l *lab) startWithRunner(o Options) {
 	waitFor(l.t, "public.json", func() bool { _, err := os.Stat(filepath.Join(rd.Path, "public.json")); return err == nil })
 	l.start(o)
 	waitFor(l.t, "the question", func() bool {
-		return strings.Contains(l.out.String(), `Add the runner "dev" to your environments? [y/N]`)
+		return strings.Contains(l.screen(), `Add the runner "dev" to your environments?`)
 	})
-	l.type_("y")
-	waitFor(l.t, "the connection", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
+	l.key("y")
+	waitFor(l.t, "the connection", func() bool { return l.online("dev") })
 }
 
 // serve runs a runner in this process, as `pasteless serve` does.
@@ -184,13 +180,13 @@ func (l *lab) run(ctx context.Context, o Options) error {
 	if err := u.connect(true); err != nil {
 		return err
 	}
-	if err := u.runners(ctx); err != nil {
-		return err
-	}
 	nb := &noticeBuffer{}
 	u.o.Out = nb // as runTUI does: what the UI prints goes to the status line
 	m := newTUIModel(u, nb, io.Discard)
 	m.ctx = ctx
+	if err := m.askToAdd(); err != nil {
+		return err
+	}
 	m.width, m.height = 160, 100
 	d := &tuiDriver{m: m}
 	l.mu.Lock()
@@ -236,11 +232,12 @@ func (l *lab) key(k string) {
 	l.driver().send(keyMsg(k))
 }
 
-func (l *lab) type_(line string) {
-	l.t.Helper()
-	if _, err := io.WriteString(l.typed, line+"\n"); err != nil {
-		l.t.Fatal(err)
-	}
+// online tells if the header of the TUI names this runner.
+func (l *lab) online(name string) bool {
+	l.mu.Lock()
+	d := l.d
+	l.mu.Unlock()
+	return d != nil && strings.Contains(d.screen(), "runner "+name)
 }
 
 // invite makes an invite of the UI, as the key i does, and returns its text and
@@ -340,7 +337,7 @@ func get(t *testing.T, ch chan result) result {
 func TestApprove(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
+	waitFor(t, "the runner to start", func() bool { return l.online("dev") })
 	l.join()
 
 	res := l.asyncCouldyou("echo", "hello")
@@ -387,16 +384,16 @@ func TestOffersToAddARunnerThatWaits(t *testing.T) {
 
 	l.start(l.options())
 	waitFor(t, "the question", func() bool {
-		return strings.Contains(l.out.String(), `Add the runner "other" to your environments? [y/N]`)
+		return strings.Contains(l.screen(), `Add the runner "other" to your environments?`)
 	})
-	l.type_("y")
-	waitFor(t, "the connection", func() bool { return strings.Contains(l.out.String(), "Connected to the runner other") })
+	l.key("y")
+	waitFor(t, "the connection", func() bool { return l.online("other") })
 }
 
 func TestIgnoresAReviewThatIsNotValid(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
+	waitFor(t, "the runner to start", func() bool { return l.online("dev") })
 
 	st, _ := store.Open(l.dataDir, false)
 	id, _ := store.LoadIdentity(st)
@@ -427,7 +424,7 @@ func TestIgnoresAReviewThatIsNotValid(t *testing.T) {
 func TestTheUIStopsWhenTheContextEnds(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
+	waitFor(t, "the runner to start", func() bool { return l.online("dev") })
 	l.cancel()
 	select {
 	case err := <-l.done:
@@ -545,7 +542,7 @@ func TestRunInviteExpires(t *testing.T) {
 func TestRunLabelSetsTheLabelOfARunner(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
+	waitFor(t, "the runner to start", func() bool { return l.online("dev") })
 	o := l.options()
 	o.In, o.Out = strings.NewReader(""), io.Discard
 	if err := RunLabel(context.Background(), o, "dev", "laptop, project b"); err != nil {

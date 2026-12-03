@@ -111,8 +111,8 @@ through pasteless.dev.
 When `pasteless` starts, it starts the relay if no relay runs. Then:
 
 1. **If one or more local runners run,** it connects to them through
-   the relay, and starts no runner. It shows which runners, for example
-   `Connected to the runner chmd@laptop-3f9a1c`.
+   the relay, and starts no runner. The header shows which runner, for
+   example `runner chmd@laptop-3f9a1c`.
 2. **If no local runner runs,** the full-screen UI shows
    `No runner is online. Press s to start one in ~/code/b.` If a
    runner started last in this directory, the text names it: `Press s
@@ -1177,8 +1177,10 @@ A local runner joins the personal organization with no invite:
   the user.
 - **A runner that `pasteless serve` started** says that its key is in
   no keyring, and waits. When the approval UI finds, through the
-  relay, a runner that is not in a keyring, it asks the user: "add
-  runner `chmd@laptop-3f9a1c` to your environments?". If the user
+  relay, a runner that is not in a keyring, the full-screen UI asks the
+  user: `Add the runner "chmd@laptop-3f9a1c" to your environments?`
+  The user presses `y` or `n`. If the name is in the keyring with another
+  key, the UI asks a second question: `Replace it?` If the user
   agrees, the approval UI gets the runner key through the relay and
   signs a new version of the personal organization keyring. No invite
   is necessary: the runner came on `runners.sock`, which only

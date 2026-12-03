@@ -44,10 +44,10 @@ func TestChildProcess(t *testing.T) {
 	waitFor(t, "public.json", func() bool { _, err := os.Stat(filepath.Join(rd.Path, "public.json")); return err == nil })
 	l.start(o)
 	waitFor(t, "the question", func() bool {
-		return strings.Contains(l.out.String(), `Add the runner "dev" to your environments? [y/N]`)
+		return strings.Contains(l.screen(), `Add the runner "dev" to your environments?`)
 	})
-	l.type_("y")
-	waitFor(t, "the connection", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
+	l.key("y")
+	waitFor(t, "the connection", func() bool { return l.online("dev") })
 	l.join()
 
 	res := l.asyncCouldyou("sh", "-c", "'echo [$PASTELESS_SECRET_FOR_THE_TEST]'")

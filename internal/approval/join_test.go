@@ -2,7 +2,6 @@ package approval
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,12 +14,9 @@ import (
 )
 
 // second makes the lab of another machine of the same user: the same relay, its
-// own data directory and its own terminal.
+// own data directory and its own screen.
 func (l *lab) second(data string) *lab {
-	l2 := &lab{t: l.t, paths: l.paths, dataDir: data, reqDir: l.reqDir, out: &syncBuf{}}
-	l2.in, l2.typed = io.Pipe()
-	l.t.Cleanup(func() { l2.typed.Close() })
-	return l2
+	return &lab{t: l.t, paths: l.paths, dataDir: data, reqDir: l.reqDir, out: &syncBuf{}}
 }
 
 func (l *lab) joinOptions(data string) join.Options {
@@ -109,9 +105,9 @@ func TestAJoinedDeviceApproves(t *testing.T) {
 	rd0, _ := st0.Runner("dev")
 	waitFor(t, "public.json", func() bool { _, err := os.Stat(filepath.Join(rd0.Path, "public.json")); return err == nil })
 	l.start(l.options())
-	waitFor(t, "the offer", func() bool { return strings.Contains(l.out.String(), `Add the runner "dev"`) })
-	l.type_("y")
-	waitFor(t, "the runner", func() bool { return strings.Contains(l.out.String(), "Connected to the runner dev") })
+	waitFor(t, "the offer", func() bool { return strings.Contains(l.screen(), `Add the runner "dev" to your environments?`) })
+	l.key("y")
+	waitFor(t, "the runner", func() bool { return l.online("dev") })
 
 	// The second machine joins as a device, and the requester joins.
 	data2 := privateDir(t)
@@ -122,9 +118,9 @@ func TestAJoinedDeviceApproves(t *testing.T) {
 	l.join()
 	l2 := l.second(data2)
 	o2 := l.options()
-	o2.DataDir, o2.In, o2.Out = data2, l2.in, l2.out
+	o2.DataDir, o2.Out = data2, l2.out
 	l2.start(o2)
-	waitFor(t, "the second UI", func() bool { return strings.Contains(l2.out.String(), "Connected to the runner dev") })
+	waitFor(t, "the second UI", func() bool { return l2.online("dev") })
 
 	res := l.asyncCouldyou("echo", "approved by the second device")
 	// Both devices get the review. Only the second one answers.

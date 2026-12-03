@@ -686,3 +686,62 @@ func TestTheHeaderShowsTheLabel(t *testing.T) {
 		t.Errorf("a runner with a label: %q", right)
 	}
 }
+
+// newPublic makes the public keys of a runner that waits to join.
+func newPublic(t *testing.T, name string) *publicFile {
+	t.Helper()
+	kp, err := store.NewKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, x := kp.PublicKeys()
+	return &publicFile{Name: name, Signing: kp.KeyID(), Encryption: protocol.NewX25519ID(x)}
+}
+
+func TestTheQuestionAddsARunnerOrNot(t *testing.T) {
+	h := newTUIHarness(t)
+	h.m.asks = []ask{{p: newPublic(t, "one")}, {p: newPublic(t, "two")}}
+	if s := h.m.View(); !strings.Contains(s, `Add the runner "one" to your environments?`) || !strings.Contains(s, "y yes   n no") {
+		t.Errorf("the question is not on the screen:\n%s", s)
+	}
+	h.key("n") // the first runner stays out of the keyring
+	if _, ok := h.w.id.Org.Latest().RunnerFor("one"); ok || !strings.Contains(h.m.View(), `"two"`) {
+		t.Fatal("n added the runner, or did not show the next question")
+	}
+	h.key("x") // another key does not answer
+	if len(h.m.asks) != 1 {
+		t.Fatal("a key that is not y or n answered the question")
+	}
+	h.key("y")
+	if _, ok := h.w.id.Org.Latest().RunnerFor("two"); !ok || len(h.m.asks) != 0 {
+		t.Fatal("y did not add the runner")
+	}
+	if !strings.Contains(h.m.View(), `Added the runner "two"`) {
+		t.Errorf("no notice:\n%s", h.m.View())
+	}
+}
+
+func TestTheQuestionAsksBeforeItReplacesARunner(t *testing.T) {
+	h := newTUIHarness(t)
+	p := newPublic(t, "dev") // the keyring has a runner dev with another key
+	h.m.asks = []ask{{p: p}}
+	h.key("y")
+	if len(h.m.asks) != 1 || !h.m.asks[0].replace || !strings.Contains(h.m.View(), "Replace it?") {
+		t.Fatalf("no question about the name:\n%s", h.m.View())
+	}
+	if r, _ := h.w.id.Org.Latest().RunnerFor("dev"); r.Key == p.Signing {
+		t.Fatal("the runner was replaced with no answer")
+	}
+	h.key("y")
+	if r, _ := h.w.id.Org.Latest().RunnerFor("dev"); r.Key != p.Signing {
+		t.Error("the runner was not replaced")
+	}
+}
+
+func TestQuitsWhileItAsks(t *testing.T) {
+	h := newTUIHarness(t)
+	h.m.asks = []ask{{p: newPublic(t, "one")}}
+	if quit, _ := h.m.onKey(keyMsg("q")); !quit {
+		t.Error("q does not quit")
+	}
+}

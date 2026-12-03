@@ -103,6 +103,22 @@ jobs:
       - name: no test skipped because bwrap does not work
         run: "! grep -E 'bwrap does not work' \"$RUNNER_TEMP/test.log\""
 
+  # The programs in a real terminal (tmux): the key s starts a runner, a command gets
+  # approved, and q stops everything. The Go tests drive the model of the UI, not
+  # a terminal.
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get install -y --no-install-recommends tmux bubblewrap
+      - name: allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: go build -o "$RUNNER_TEMP/bin/" ./cmd/...
+      - run: test/smoke.sh "$RUNNER_TEMP/bin"
+
   # Each target compiles with no cgo, and the Linux program is static (ADR 0028).
   targets:
     runs-on: ubuntu-latest
