@@ -134,6 +134,11 @@ jobs:
       - run: sudo apt-get install -y --no-install-recommends tmux bubblewrap
       - name: allow user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: podman has no systemd user session on the runner
+        if: matrix.runtime == 'podman'
+        run: |
+          mkdir -p ~/.config/containers
+          printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' >~/.config/containers/containers.conf
       - run: go build -o "$RUNNER_TEMP/bin/" ./cmd/...
       - run: test/sandbox.sh "$RUNNER_TEMP/bin" ${{ matrix.runtime }}
 
