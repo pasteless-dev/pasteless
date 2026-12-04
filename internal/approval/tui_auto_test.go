@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/lipgloss"
+
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
@@ -42,7 +44,7 @@ func TestAutoStartsOnDenyAlways(t *testing.T) {
 	h := newTUIHarness(t)
 	delete(h.m.levels, "dev") // the default of the UI
 	h.frames()
-	h.mustContain("runner dev", "Auto-follow advice: strong reject", "cycle with +/-")
+	h.mustContain("runner dev", "dev · Auto-follow advice: strong reject", "cycle with +/-")
 	h.frames()
 	// A strong reject is declined at once, in any mode, and a weak one is not.
 	h.review(func(rv *protocol.Review) {
@@ -196,7 +198,7 @@ func TestAutoWriteIsOneStepAndWarns(t *testing.T) {
 	}
 	// Going down is one key too.
 	h.key("-")
-	h.mustContain("Automatic advice changed on dev.", "strong accept (read-only commands)")
+	h.mustContain("Automatic advice changed on dev.", "strong accept on readonly commands")
 	// The ends stop: + at the highest level, and - at "nothing", change nothing.
 	h.key("+")
 	h.key("+")
@@ -271,7 +273,7 @@ func TestAutoLevelsAreForEachRunner(t *testing.T) {
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev", "prod"}}}})
 	h.frames()
 	// The screen shows dev, and the status line is about dev only.
-	h.mustContain("runner dev, 1 of 2", "Auto-follow advice: strong reject, strong accept (read-only commands)")
+	h.mustContain("runner dev, 1 of 2", "Auto-follow advice: strong reject, strong accept on readonly commands")
 	h.mustNotContain("prod accepts")
 	// A strong accept on prod waits: prod has the default level.
 	s := h.w.review(prod, "prod", []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
@@ -287,7 +289,7 @@ func TestAutoLevelsAreForEachRunner(t *testing.T) {
 	}
 	// On prod, the status line is about prod, and the header says that dev accepts.
 	h.key("n")
-	h.mustContain("runner prod, 2 of 2", "ON PROD", "Auto-follow advice: strong reject   cycle with +/-",
+	h.mustContain("runner prod, 2 of 2", "ON PROD", "prod · Auto-follow advice: strong reject", "cycle with +/-",
 		"dev accepts reads", "Auto: waits for you — following strong accepts is off for prod (press +)")
 	// + changes prod, and not dev.
 	h.key("+")
@@ -330,14 +332,15 @@ func TestSettingsLineAtEachLevel(t *testing.T) {
 	for lvl, want := range map[autoLevel]string{
 		autoOff:         "Auto-follow advice: off",
 		autoDeny:        "Auto-follow advice: strong reject  ",
-		autoAcceptRead:  "Auto-follow advice: strong reject, strong accept (read-only commands)",
-		autoAcceptWrite: "Auto-follow advice: strong reject, strong accept (reversible commands)",
+		autoAcceptRead:  "Auto-follow advice: strong reject, strong accept on readonly commands",
+		autoAcceptWrite: "Auto-follow advice: strong reject, strong accept on reversible commands",
 	} {
 		h.level("dev", lvl)
 		h.mustContain(want)
 	}
-	// The line above the keys is always this line.
-	if lines := strings.Split(h.view(), "\n"); !strings.Contains(lines[len(lines)-3], "Auto-follow advice") {
+	// The line above the line of the keys is always this line, and it fills the width.
+	lines := strings.Split(h.view(), "\n")
+	if !strings.Contains(lines[len(lines)-3], "Auto-follow advice") || lipgloss.Width(lines[len(lines)-3]) != h.m.width {
 		t.Errorf("the settings line is not above the keys:\n%s", h.view())
 	}
 }

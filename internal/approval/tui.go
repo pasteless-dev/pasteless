@@ -732,14 +732,17 @@ func copyCmd(w io.Writer, s string) tea.Cmd {
 // ---- the screen ----
 
 var (
-	styleBold  = lipgloss.NewStyle().Bold(true)
-	styleDim   = lipgloss.NewStyle().Faint(true)
-	styleGood  = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)
-	styleBad   = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true)
-	styleHead  = lipgloss.NewStyle().Reverse(true).Bold(true)
-	styleRead  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("2"))
-	styleWrite = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("3"))
-	styleIrrev = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("1"))
+	styleBold = lipgloss.NewStyle().Bold(true)
+	styleDim  = lipgloss.NewStyle().Faint(true)
+	styleGood = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Bold(true)
+	styleBad  = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true)
+	styleHead = lipgloss.NewStyle().Reverse(true).Bold(true)
+	// The bar of the level, for the levels that approve nothing by themselves.
+	styleBarOff    = lipgloss.NewStyle().Foreground(lipgloss.Color("7")).Background(lipgloss.Color("8"))
+	styleBarReject = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("4"))
+	styleRead      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("2"))
+	styleWrite     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("3"))
+	styleIrrev     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("1"))
 )
 
 func modeStyle(m protocol.Mode) lipgloss.Style {
@@ -964,8 +967,8 @@ func helpLines() []string {
 		"  n            the next review that waits, of any runner (p: the previous one)",
 		"  up, down     scroll the review (also j, k, pgup, pgdn, home, end)",
 		"  + -          change what the UI follows on this runner, one step at a time:",
-		"               off, strong reject, also strong accept of read-only commands,",
-		"               also strong accept of reversible commands (read or write,",
+		"               off, strong reject, also strong accept on readonly commands,",
+		"               also strong accept on reversible commands (read or write,",
 		"               never irreversible)",
 		"  space        stops an approval that the UI is about to make (any key does)",
 		"  s            start a runner in the current directory, when no runner is online",
@@ -1202,7 +1205,7 @@ func (m *tuiModel) keysLine() string {
 	}
 	switch m.overlay {
 	case overlayNone:
-		k = append(k, "? help", "q quit", "+/- follow advice", "l log", "w who", "i invite")
+		k = append(k, "? help", "q quit", "l log", "w who", "i invite")
 	case overlayWho, overlayLog:
 		k = append(k, "up/down scroll", "esc back")
 	case overlayInvite:
@@ -1241,7 +1244,7 @@ func (m *tuiModel) View() string {
 		b.WriteString(ansi.Truncate(" "+l, w, "") + "\n")
 	}
 	b.WriteString(rule + "\n")
-	b.WriteString(ansi.Truncate(m.settingsLine(), w, "") + "\n")
+	b.WriteString(m.settingsLine() + "\n")
 	b.WriteString(ansi.Truncate(m.keysLine(), w, "") + "\n")
 	b.WriteString(ansi.Truncate(" "+m.notice, w, "…"))
 	return b.String()
