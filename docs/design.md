@@ -797,7 +797,7 @@ exact lines.
 | `declined ID` | A device declined it. |
 | `declined ID (REASON)` | The approval UI declined it because the advisor judged the declaration wrong, for example `the advisor judges this command irreversible`. Nothing ran. |
 | `rejected ID (REASON)` | Not run: `too long`, `control characters`, `diff too large`, `mode not allowed`, `no policy`, or a wrong declaration, for example `declared read, but kubectl delete writes`. |
-| `rejected (REASON)` | Not queued, no id: `unknown environment`, `environment offline`, `unknown key`, `expired key`, `not a member`, `bad signature`. |
+| `rejected (REASON)` | Not queued, no id: `unknown environment`, `environment offline`, `unknown key`, `expired key`, `not a member`, `bad signature`. `couldyou` also uses this line when it refuses a request before it sends it, for example for an unknown environment, a `why` that is too long or a requester that has not joined. |
 | `ignored ID (runner stopped)` | The runner stopped before a decision. Nothing ran. |
 
 ### 4.9 The links

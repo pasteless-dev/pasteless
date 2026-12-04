@@ -61,6 +61,12 @@ your standard output and standard error. The exit code is the exit code of
 the command. Couldyou does not read stdin: put the data in the command, for
 example with a here-document.
 
+Limit. Each stream has at most 16 KiB. For more, couldyou shows the first 8 KiB
+and the last 8 KiB, with the line "[... N bytes omitted ...]" between them, and
+writes the line "couldyou: output truncated" on stderr. The exit code is still
+the exit code of the command: look for that line. If you need the middle, run a
+command that prints less, for example with grep, head or tail.
+
 Lines of couldyou. When there is no result, couldyou exits with 125 and
 writes lines that start with "couldyou: ":
   pending ID     No answer yet. Run: couldyou --resume ID. Do not send the

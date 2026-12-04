@@ -48,7 +48,7 @@ type Result struct {
 func (c *Client) Run(o RunOptions) (*Result, error) {
 	rf, t, err := c.prepare(o.Env)
 	if err != nil {
-		return nil, err
+		return nil, rejected(err)
 	}
 	if o.Mode == "" {
 		o.Mode = protocol.ModeRead
@@ -64,7 +64,7 @@ func (c *Client) Run(o RunOptions) (*Result, error) {
 		Unhide: append([]string{}, o.Unhide...), Expose: expose, Why: o.Why, Nonce: nonce,
 		User: protocol.KeyringRef{Pin: rf.Pin, Version: t.User.Version()}}
 	if err := req.Validate(); err != nil {
-		return nil, fail("%v", err)
+		return nil, rejected(fail("%v", err))
 	}
 	env, err := protocol.SignMessage(req, c.key.Signer())
 	if err != nil {
@@ -80,7 +80,7 @@ func (c *Client) Run(o RunOptions) (*Result, error) {
 	}
 	sealed, err := protocol.SealEnvelope(protocol.SealedRequest, t.Env, []hpke.PublicKey{rx}, env)
 	if err != nil {
-		return nil, fail("%v", err)
+		return nil, rejected(fail("%v", err))
 	}
 
 	deadline := time.Now().Add(o.Wait)
@@ -128,11 +128,11 @@ func (c *Client) Run(o RunOptions) (*Result, error) {
 func (c *Client) Resume(id string, wait time.Duration) (*Result, error) {
 	i := strings.LastIndexByte(id, ':')
 	if i < 1 || i == len(id)-1 {
-		return nil, fail("bad request id %q", id)
+		return nil, rejected(fail("bad request id %q", id))
 	}
 	_, t, err := c.prepare(id[:i])
 	if err != nil {
-		return nil, err
+		return nil, rejected(err)
 	}
 	secs := int(wait / time.Second)
 	secs = max(1, min(secs, MaxWait))
