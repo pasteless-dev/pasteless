@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"encoding/json"
 	"net"
 	"path/filepath"
@@ -173,7 +173,7 @@ func (h *tuiHarness) decision(f *protocol.Frame) protocol.Decision {
 	}
 	var d protocol.Decision
 	pub, _ := h.w.id.Device.PublicKeys()
-	if _, err := f.Decision.Envelope.Open(&d, func(k protocol.KeyID) (ed25519.PublicKey, bool) {
+	if _, err := f.Decision.Envelope.Open(&d, func(k protocol.KeyID) (*mldsa.PublicKey, bool) {
 		return pub, k == h.w.id.Device.KeyID()
 	}); err != nil {
 		h.t.Fatalf("the decision is not signed by the device: %v", err)
@@ -631,7 +631,7 @@ func TestKeySStartsARunner(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		pub, _ := json.Marshal(publicFile{Name: name, Signing: k.KeyID(), Encryption: k.X25519ID()})
+		pub, _ := json.Marshal(publicFile{Name: name, Signing: k.SigKey(), Encryption: k.EncKey()})
 		return func() {}, store.WriteAtomic(filepath.Join(rd.Path, "public.json"), pub)
 	}
 	cmd := h.key("s")
@@ -695,7 +695,7 @@ func newPublic(t *testing.T, name string) *publicFile {
 		t.Fatal(err)
 	}
 	_, x := kp.PublicKeys()
-	return &publicFile{Name: name, Signing: kp.KeyID(), Encryption: protocol.NewX25519ID(x)}
+	return &publicFile{Name: name, Signing: kp.SigKey(), Encryption: protocol.NewEncKey(x)}
 }
 
 func TestTheQuestionAddsARunnerOrNot(t *testing.T) {

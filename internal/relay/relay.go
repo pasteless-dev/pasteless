@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
@@ -24,6 +25,7 @@ const (
 	MaxRequesterConns = 256
 	MaxOtherConns     = 64
 	queueSize         = 64
+	maxQueueBytes     = 1 << 20 // bytes in the output queue of one connection (ADR 0042)
 	writeTimeout      = 10 * time.Second
 	helloTimeout      = 10 * time.Second
 	maxChains         = 1000
@@ -212,13 +214,16 @@ type conn struct {
 	role protocol.Role
 	nc   net.Conn
 	out  chan []byte
+	// queued is the number of bytes in out. A connection with more than
+	// maxQueueBytes is too slow.
+	queued atomic.Int64
 
 	once sync.Once
 	done chan struct{}
 
 	// set under r.mu, after hello
 	env  string
-	keys []protocol.X25519ID
+	keys []protocol.EncID
 }
 
 func (r *Relay) accept(nc net.Conn, role protocol.Role) {
@@ -266,6 +271,7 @@ func (c *conn) writeLoop() {
 		case <-c.done:
 			return
 		case line := <-c.out:
+			c.queued.Add(-int64(len(line)))
 			if line == nil { // marker: close after the lines before it
 				c.close()
 				return
@@ -290,10 +296,17 @@ func (c *conn) send(f *protocol.Frame) bool {
 		return false
 	default:
 	}
+	if c.queued.Add(int64(len(line))) > maxQueueBytes {
+		c.queued.Add(-int64(len(line)))
+		c.r.logf("relay: connection %d (%s) is too slow: closing", c.id, c.role)
+		go c.close()
+		return false
+	}
 	select {
 	case c.out <- line:
 		return true
 	default:
+		c.queued.Add(-int64(len(line)))
 		c.r.logf("relay: connection %d (%s) is too slow: closing", c.id, c.role)
 		go c.close()
 		return false
@@ -416,7 +429,7 @@ func (r *Relay) conn(id uint64) *conn {
 // device is a connected approval UI and the keys that it gave in hello.
 type device struct {
 	c    *conn
-	keys []protocol.X25519ID
+	keys []protocol.EncID
 }
 
 func (r *Relay) devices() []device {
@@ -504,7 +517,7 @@ func (r *Relay) routeSealed(from *conn, f *protocol.Frame) {
 	}
 }
 
-func hasKey(have, to []protocol.X25519ID) bool {
+func hasKey(have, to []protocol.EncID) bool {
 	for _, a := range have {
 		for _, b := range to {
 			if a == b {

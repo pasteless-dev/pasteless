@@ -1,8 +1,8 @@
 package couldyou
 
 import (
-	"crypto/ecdh"
-	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"encoding/base64"
 	"errors"
 	"slices"
@@ -60,7 +60,7 @@ func (c *Client) Run(o RunOptions) (*Result, error) {
 	expose := append([]string{}, o.Expose...)
 	slices.Sort(expose)
 	expose = slices.Compact(expose)
-	req := &protocol.Request{To: t.Runner.Key, Env: t.Env, Command: o.Command, Mode: o.Mode,
+	req := &protocol.Request{To: t.Runner.Key.ID(), Env: t.Env, Command: o.Command, Mode: o.Mode,
 		Unhide: append([]string{}, o.Unhide...), Expose: expose, Why: o.Why, Nonce: nonce,
 		User: protocol.KeyringRef{Pin: rf.Pin, Version: t.User.Version()}}
 	if err := req.Validate(); err != nil {
@@ -74,11 +74,11 @@ func (c *Client) Run(o RunOptions) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	rx, err := t.Runner.X25519.PublicKey()
+	rx, err := t.Runner.Enc.PublicKey()
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := protocol.SealEnvelope(protocol.SealedRequest, t.Env, []*ecdh.PublicKey{rx}, env)
+	sealed, err := protocol.SealEnvelope(protocol.SealedRequest, t.Env, []hpke.PublicKey{rx}, env)
 	if err != nil {
 		return nil, fail("%v", err)
 	}
@@ -207,8 +207,8 @@ func (c *Client) openStatus(t *target, s *protocol.Sealed, want *protocol.Hash) 
 		return nil, err
 	}
 	var st protocol.Status
-	signers, err := env.Open(&st, func(k protocol.KeyID) (ed25519.PublicKey, bool) {
-		return runnerPub, k == t.Runner.Key
+	signers, err := env.Open(&st, func(k protocol.KeyID) (*mldsa.PublicKey, bool) {
+		return runnerPub, k == t.Runner.Key.ID()
 	})
 	if err != nil || len(signers) != 1 {
 		return nil, errors.New("bad signature")

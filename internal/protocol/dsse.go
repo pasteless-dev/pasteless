@@ -2,14 +2,13 @@ package protocol
 
 import (
 	"crypto"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 )
 
 // Envelope is a DSSE envelope (design 4.2, ADR 0003).
@@ -23,29 +22,6 @@ type Envelope struct {
 type Signature struct {
 	KeyID KeyID  `json:"keyid"`
 	Sig   string `json:"sig"` // standard base64, with padding
-}
-
-// KeyID names an Ed25519 public key as "ed25519:<64 hex digits>".
-type KeyID string
-
-const keyIDPrefix = "ed25519:"
-
-// NewKeyID returns the key id of a public key.
-func NewKeyID(pub ed25519.PublicKey) KeyID {
-	return KeyID(keyIDPrefix + hex.EncodeToString(pub))
-}
-
-// PublicKey returns the public key that the id names.
-func (k KeyID) PublicKey() (ed25519.PublicKey, error) {
-	h, ok := strings.CutPrefix(string(k), keyIDPrefix)
-	if !ok || len(h) != 2*ed25519.PublicKeySize || h != strings.ToLower(h) {
-		return nil, fmt.Errorf("protocol: bad key id %q", string(k))
-	}
-	b, err := hex.DecodeString(h)
-	if err != nil {
-		return nil, fmt.Errorf("protocol: bad key id %q", string(k))
-	}
-	return ed25519.PublicKey(b), nil
 }
 
 // PAE is the pre-authentication encoding of DSSE:
@@ -76,23 +52,24 @@ func HashOf(payloadType string, payload []byte) Hash {
 }
 
 // Sign makes an envelope that carries payload, signed by priv.
-func Sign(payloadType string, payload []byte, priv ed25519.PrivateKey) Envelope {
+func Sign(payloadType string, payload []byte, priv *mldsa.PrivateKey) Envelope {
 	env, err := SignWith(payloadType, payload, priv)
 	if err != nil {
-		panic(err) // an in-memory Ed25519 key cannot fail
+		panic(err) // an in-memory ML-DSA key cannot fail
 	}
 	return env
 }
 
 // SignWith makes an envelope that carries payload, signed by signer. The
-// signer holds an Ed25519 key: a key in memory, or a key in an OS keyring or
-// a hardware key (ADR 0010).
+// signer holds an ML-DSA-44 key: a key in memory, or a key in an OS keyring
+// or a hardware key (ADR 0010). The signature is the pure mode of FIPS 204
+// with an empty context (ADR 0042).
 func SignWith(payloadType string, payload []byte, signer crypto.Signer) (Envelope, error) {
-	pub, ok := signer.Public().(ed25519.PublicKey)
-	if !ok {
-		return Envelope{}, errors.New("protocol: the signer does not hold an Ed25519 key")
+	pub, ok := signer.Public().(*mldsa.PublicKey)
+	if !ok || pub.Parameters() != sigParams() {
+		return Envelope{}, errors.New("protocol: the signer does not hold an ML-DSA-44 key")
 	}
-	sig, err := signer.Sign(nil, PAE(payloadType, payload), crypto.Hash(0))
+	sig, err := signer.Sign(nil, PAE(payloadType, payload), nil)
 	if err != nil {
 		return Envelope{}, fmt.Errorf("protocol: sign: %w", err)
 	}
@@ -127,7 +104,7 @@ func (e *Envelope) Hash() (Hash, error) {
 
 // KeyLookup finds the public key for a key id. It returns false when the
 // key is not allowed. The caller decides this, from the keyrings.
-type KeyLookup func(KeyID) (ed25519.PublicKey, bool)
+type KeyLookup func(KeyID) (*mldsa.PublicKey, bool)
 
 // Verify checks the envelope. The payload type must be wantType. It
 // returns the payload and the ids of the signers with a valid signature,
@@ -154,7 +131,7 @@ func (e *Envelope) Verify(wantType string, lookup KeyLookup) (payload []byte, si
 		if err != nil {
 			return nil, nil, fmt.Errorf("protocol: bad signature encoding: %w", err)
 		}
-		if !ed25519.Verify(pub, pae, sig) {
+		if mldsa.Verify(pub, pae, sig, nil) != nil {
 			return nil, nil, fmt.Errorf("protocol: bad signature by %s", s.KeyID)
 		}
 		if !seen[s.KeyID] {

@@ -215,7 +215,7 @@ func TestReplaceARunner(t *testing.T) {
 	rd3, _ := st3.Runner("box")
 	key3, _, _ := rd3.Key()
 	r, ok := id.Org.Latest().RunnerFor("box")
-	if !ok || r.Key != key3.KeyID() || len(id.Org.Latest().Runners) != 1 {
+	if !ok || r.Key != key3.SigKey() || len(id.Org.Latest().Runners) != 1 {
 		t.Fatalf("the keyring after the replace: %+v", id.Org.Latest().Runners)
 	}
 }

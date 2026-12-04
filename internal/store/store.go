@@ -5,8 +5,8 @@ package store
 
 import (
 	"crypto"
-	"crypto/ecdh"
-	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -289,20 +289,21 @@ type keyFile struct {
 	Encryption string `json:"encryption"`
 }
 
-// KeyPair is the pair of keys of a device, a runner or a requester: Ed25519
-// to sign, X25519 to receive (design 5.2).
+// KeyPair is the pair of keys of a device, a runner or a requester: ML-DSA-44
+// to sign, MLKEM768-X25519 to receive (design 5.2, ADR 0042). Each private
+// key is a seed of 32 bytes.
 type KeyPair struct {
-	sign ed25519.PrivateKey
-	enc  *ecdh.PrivateKey
+	sign *mldsa.PrivateKey
+	enc  hpke.PrivateKey
 }
 
 // NewKeyPair makes two new random keys.
 func NewKeyPair() (*KeyPair, error) {
-	_, sign, err := ed25519.GenerateKey(rand.Reader)
+	sign, err := mldsa.GenerateKey(mldsa.MLDSA44())
 	if err != nil {
 		return nil, err
 	}
-	enc, err := ecdh.X25519().GenerateKey(rand.Reader)
+	enc, err := hpke.MLKEM768X25519().GenerateKey()
 	if err != nil {
 		return nil, err
 	}
@@ -314,25 +315,33 @@ func NewKeyPair() (*KeyPair, error) {
 func (k *KeyPair) Signer() crypto.Signer { return k.sign }
 
 // Opener returns what opens sealed envelopes for this key pair.
-func (k *KeyPair) Opener() ecdh.KeyExchanger { return k.enc }
+func (k *KeyPair) Opener() hpke.PrivateKey { return k.enc }
 
 // PublicKeys returns the public keys.
-func (k *KeyPair) PublicKeys() (ed25519.PublicKey, *ecdh.PublicKey) {
-	return k.sign.Public().(ed25519.PublicKey), k.enc.PublicKey()
+func (k *KeyPair) PublicKeys() (*mldsa.PublicKey, hpke.PublicKey) {
+	return k.sign.PublicKey(), k.enc.PublicKey()
 }
 
-// KeyID is the Ed25519 key id.
-func (k *KeyPair) KeyID() protocol.KeyID {
-	return protocol.NewKeyID(k.sign.Public().(ed25519.PublicKey))
-}
+// KeyID is the id of the signing key.
+func (k *KeyPair) KeyID() protocol.KeyID { return protocol.NewKeyID(k.sign.PublicKey()) }
 
-// X25519ID is the X25519 key id.
-func (k *KeyPair) X25519ID() protocol.X25519ID { return protocol.NewX25519ID(k.enc.PublicKey()) }
+// SigKey is the text of the signing key.
+func (k *KeyPair) SigKey() protocol.SigKey { return protocol.NewSigKey(k.sign.PublicKey()) }
+
+// EncKey is the text of the encryption key.
+func (k *KeyPair) EncKey() protocol.EncKey { return protocol.NewEncKey(k.enc.PublicKey()) }
+
+// EncID is the id of the encryption key.
+func (k *KeyPair) EncID() protocol.EncID { return protocol.NewEncID(k.enc.PublicKey()) }
 
 func (k *KeyPair) file() ([]byte, error) {
+	enc, err := k.enc.Bytes()
+	if err != nil {
+		return nil, err
+	}
 	return protocolMarshal(&keyFile{Format: keyFormat,
-		Signing:    hex.EncodeToString(k.sign.Seed()),
-		Encryption: hex.EncodeToString(k.enc.Bytes())})
+		Signing:    hex.EncodeToString(k.sign.Bytes()),
+		Encryption: hex.EncodeToString(enc)})
 }
 
 // CreateKey makes a new key pair and writes it to path. It fails with
@@ -377,14 +386,18 @@ func ReadKey(path string) (*KeyPair, error) {
 	}
 	seed, err1 := hex.DecodeString(kf.Signing)
 	enc, err2 := hex.DecodeString(kf.Encryption)
-	if err1 != nil || err2 != nil || len(seed) != ed25519.SeedSize || len(enc) != 32 {
+	if err1 != nil || err2 != nil || len(seed) != 32 || len(enc) != 32 {
 		return nil, fmt.Errorf("store: %s: bad key", path)
 	}
-	x, err := ecdh.X25519().NewPrivateKey(enc)
+	sign, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), seed)
 	if err != nil {
 		return nil, fmt.Errorf("store: %s: bad key", path)
 	}
-	return &KeyPair{ed25519.NewKeyFromSeed(seed), x}, nil
+	x, err := hpke.MLKEM768X25519().NewPrivateKey(enc)
+	if err != nil {
+		return nil, fmt.Errorf("store: %s: bad key", path)
+	}
+	return &KeyPair{sign, x}, nil
 }
 
 // LoadOrCreateKey reads the key at path, or makes it when the file does not

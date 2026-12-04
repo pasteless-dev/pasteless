@@ -125,9 +125,9 @@ func HasOrgFile(runnerDir string) bool {
 // publicFile is what `public.json` has: the public keys of the runner. The
 // approval UI reads it to add a local runner to the keyring (ADR 0012).
 type publicFile struct {
-	Name       string            `json:"name"`
-	Signing    protocol.KeyID    `json:"signing"`
-	Encryption protocol.X25519ID `json:"encryption"`
+	Name       string          `json:"name"`
+	Signing    protocol.SigKey `json:"signing"`
+	Encryption protocol.EncKey `json:"encryption"`
 }
 
 // nameFor gives the name of the runner that starts in this directory with no
@@ -198,7 +198,7 @@ func Serve(ctx context.Context, o ServeOptions) error {
 	if created {
 		o.logf("runner: made the key of %q", o.Name)
 	}
-	pub, _ := json.Marshal(publicFile{Name: o.Name, Signing: key.KeyID(), Encryption: key.X25519ID()})
+	pub, _ := json.Marshal(publicFile{Name: o.Name, Signing: key.SigKey(), Encryption: key.EncKey()})
 	if err := store.WriteAtomic(filepath.Join(rd.Path, "public.json"), pub); err != nil {
 		return err
 	}
@@ -308,7 +308,7 @@ func waitForKey(ctx context.Context, o *ServeOptions, keys *ChainKeys, key *stor
 	for {
 		if keys.InOrg(key.KeyID()) {
 			r, _ := keys.Org().Latest().RunnerFor(o.Name)
-			if r.X25519 != key.X25519ID() {
+			if r.Enc != key.EncKey() {
 				return fmt.Errorf("runner: the keyring has another key for %q", o.Name)
 			}
 			return nil

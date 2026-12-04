@@ -1,8 +1,8 @@
 package invite
 
 import (
-	"crypto/ecdh"
-	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -22,10 +22,16 @@ func seed(label string) []byte {
 	return s[:]
 }
 
-func edKey(label string) ed25519.PrivateKey { return ed25519.NewKeyFromSeed(seed(label)) }
+func edKey(label string) *mldsa.PrivateKey {
+	k, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), seed(label))
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
 
-func xKey(label string) *ecdh.PublicKey {
-	k, _ := ecdh.X25519().NewPrivateKey(seed("x " + label))
+func xKey(label string) hpke.PublicKey {
+	k, _ := hpke.MLKEM768X25519().NewPrivateKey(seed("x " + label))
 	return k.PublicKey()
 }
 
@@ -46,7 +52,7 @@ func fixed(kind string) *Invite {
 }
 
 func joiner(label string, iv *Invite) Joiner {
-	j := Joiner{Signer: edKey(label), X25519: xKey(label), Name: "nas sandbox"}
+	j := Joiner{Signer: edKey(label), Enc: xKey(label), Name: "nas sandbox"}
 	if iv.Kind == KindMember {
 		j.User = &protocol.KeyringRef{Pin: hash("b"), Version: 3}
 	}
@@ -174,7 +180,7 @@ func TestNewMakesInvites(t *testing.T) {
 	}
 }
 
-func handle(t *testing.T, i *Inviter, f *protocol.JoinFrame, exists func(protocol.KeyID) bool) (*Accepted, error) {
+func handle(t *testing.T, i *Inviter, f *protocol.JoinFrame, exists func(protocol.SigKey) bool) (*Accepted, error) {
 	t.Helper()
 	// Through the wire, as the UI gets it.
 	line, err := (&protocol.Frame{Join: f}).Line()
@@ -201,7 +207,7 @@ func TestJoinForEachKind(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
-		if acc.Key != protocol.NewKeyID(edKey("new").Public().(ed25519.PublicKey)) || acc.Join.Name != "nas sandbox" {
+		if acc.Key != protocol.NewSigKey(edKey("new").PublicKey()) || acc.Join.Name != "nas sandbox" {
 			t.Errorf("%s: %+v", kind, acc.Join)
 		}
 		if i.Pending() != 0 {
@@ -262,7 +268,7 @@ func TestHandleRefusals(t *testing.T) {
 	i, iv := setup(KindRequester)
 	check("a name changed after the HMAC", i, remake(iv, func(j *Join) { j.Name = "evil" }, false), ErrBadMAC)
 	check("a key changed after the HMAC", i, remake(iv, func(j *Join) {
-		j.Key = protocol.NewKeyID(edKey("other").Public().(ed25519.PublicKey))
+		j.Key = protocol.NewSigKey(edKey("other").PublicKey())
 	}, false), ErrBadMAC)
 	check("another kind, with the right HMAC", i, remake(iv, func(j *Join) { j.Kind = KindDevice; j.Env = nil }, true), ErrMismatch)
 	check("another env, with the right HMAC", i, remake(iv, func(j *Join) { j.Env = ptr("prod") }, true), ErrMismatch)
@@ -288,7 +294,7 @@ func TestHandleRefusals(t *testing.T) {
 		t.Fatal("a refused join used the invite")
 	}
 	// A key that is in the keyring already.
-	if _, err := handle(t, i, good, func(protocol.KeyID) bool { return true }); !errors.Is(err, ErrKeyExists) {
+	if _, err := handle(t, i, good, func(protocol.SigKey) bool { return true }); !errors.Is(err, ErrKeyExists) {
 		t.Errorf("key exists: %v", err)
 	}
 	if i.Pending() != 1 {
@@ -361,7 +367,7 @@ func TestJoinValidation(t *testing.T) {
 	}
 	// A member needs a user keyring.
 	m := fixed(KindMember)
-	if _, err := NewJoin(m, Joiner{Signer: edKey("m"), X25519: xKey("m"), Name: "bob"}); err == nil {
+	if _, err := NewJoin(m, Joiner{Signer: edKey("m"), Enc: xKey("m"), Name: "bob"}); err == nil {
 		t.Error("a member with no user keyring")
 	}
 }
@@ -377,8 +383,8 @@ func TestMACCoversEveryField(t *testing.T) {
 		"kind":         func(j *Join) { j.Kind = KindDevice },
 		"invite":       func(j *Join) { j.Invite = strings.Repeat("1", 32) },
 		"pin":          func(j *Join) { j.Pin = hash("c") },
-		"key":          func(j *Join) { j.Key = protocol.NewKeyID(edKey("o").Public().(ed25519.PublicKey)) },
-		"x25519":       func(j *Join) { j.X25519 = protocol.NewX25519ID(xKey("o")) },
+		"key":          func(j *Join) { j.Key = protocol.NewSigKey(edKey("o").PublicKey()) },
+		"x25519":       func(j *Join) { j.Enc = protocol.NewEncKey(xKey("o")) },
 		"name":         func(j *Join) { j.Name = "other" },
 		"env":          func(j *Join) { j.Env = ptr("e") },
 		"user pin":     func(j *Join) { j.User = &protocol.KeyringRef{Pin: hash("c"), Version: 3} },
@@ -444,7 +450,7 @@ func TestJoinWithKeyrings(t *testing.T) {
 	// requester
 	req, _ := inv.New(Request{Kind: KindRequester, Pin: user.Pin(), Env: "prod"})
 	f, _ := NewJoin(req, joiner("sandbox", req))
-	acc, err := handle(t, inv, f, func(k protocol.KeyID) bool { _, ok := user.Latest().Device(k); return ok })
+	acc, err := handle(t, inv, f, func(k protocol.SigKey) bool { _, ok := user.Latest().Device(k.ID()); return ok })
 	must0(err)
 	ch, _ := acc.UserChanges(now)
 	v2, err := user.Propose(adminKey, ch...)
@@ -506,7 +512,7 @@ func TestJoinWithKeyrings(t *testing.T) {
 	bob, _ := keyring.NewUserKeyring(edKey("bob"), xKey("bob"), "bob", "laptop")
 	bobChain, err := keyring.NewUserChain(bob)
 	must0(err)
-	j := Joiner{Signer: edKey("bob"), X25519: xKey("bob"), Name: "bob",
+	j := Joiner{Signer: edKey("bob"), Enc: xKey("bob"), Name: "bob",
 		User: &protocol.KeyringRef{Pin: bobChain.Pin(), Version: 1}}
 	f, _ = NewJoin(mem, j)
 	acc, err = handle(t, inv, f, nil)

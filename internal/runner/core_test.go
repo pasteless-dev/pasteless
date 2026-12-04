@@ -1,7 +1,7 @@
 package runner
 
 import (
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"testing"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
@@ -29,7 +29,7 @@ func (w *world) open(s *protocol.Sealed) *protocol.Status {
 	}
 	pub, _ := w.runner.PublicKeys()
 	var st protocol.Status
-	if _, err := env.Open(&st, func(k protocol.KeyID) (ed25519.PublicKey, bool) {
+	if _, err := env.Open(&st, func(k protocol.KeyID) (*mldsa.PublicKey, bool) {
 		return pub, k == w.runner.KeyID()
 	}); err != nil {
 		w.t.Fatal(err)

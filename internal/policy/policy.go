@@ -5,7 +5,7 @@ package policy
 
 import (
 	"crypto"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"errors"
 	"fmt"
 	"slices"
@@ -494,11 +494,12 @@ func Verify(env protocol.Envelope, org *keyring.OrgChain, users keyring.UserLook
 	if err != nil {
 		return nil, err
 	}
-	lookup := func(id protocol.KeyID) (ed25519.PublicKey, bool) {
-		if _, ok := us.Device(id); !ok || !m.KeyAllowed(id) {
+	lookup := func(id protocol.KeyID) (*mldsa.PublicKey, bool) {
+		d, ok := us.Device(id)
+		if !ok || !m.KeyAllowed(id) {
 			return nil, false
 		}
-		pub, err := id.PublicKey()
+		pub, err := d.Key.PublicKey()
 		return pub, err == nil
 	}
 	if _, _, err := env.Verify(TypePolicy, lookup); err != nil {

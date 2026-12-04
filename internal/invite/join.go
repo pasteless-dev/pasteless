@@ -2,9 +2,9 @@ package invite
 
 import (
 	"crypto"
-	"crypto/ecdh"
-	"crypto/ed25519"
 	"crypto/hmac"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -18,8 +18,8 @@ type Join struct {
 	Kind   string               `json:"kind"`
 	Invite string               `json:"invite"` // the invite id
 	Pin    protocol.Hash        `json:"pin"`
-	Key    protocol.KeyID       `json:"key"`
-	X25519 protocol.X25519ID    `json:"x25519"`
+	Key    protocol.SigKey      `json:"key"`
+	Enc    protocol.EncKey      `json:"enc"`
 	Name   string               `json:"name"`
 	Env    *string              `json:"env"`
 	User   *protocol.KeyringRef `json:"user"` // a member: their user keyring
@@ -43,7 +43,7 @@ func (j *Join) Validate() error {
 	if _, err := j.Key.PublicKey(); err != nil {
 		return err
 	}
-	if _, err := j.X25519.PublicKey(); err != nil {
+	if _, err := j.Enc.PublicKey(); err != nil {
 		return err
 	}
 	if err := checkText("name", j.Name, MaxName); err != nil {
@@ -94,7 +94,7 @@ func (j *Join) Context() []byte {
 	b = lp(b, j.Invite)
 	b = lp(b, string(j.Pin))
 	b = lp(b, string(j.Key))
-	b = lp(b, string(j.X25519))
+	b = lp(b, string(j.Enc))
 	b = lp(b, j.Name)
 	env, userPin, userVersion := "", "", ""
 	if j.Env != nil {
@@ -123,7 +123,7 @@ func (j *Join) mac(iv *Invite) ([]byte, error) {
 // Joiner is the new key that joins.
 type Joiner struct {
 	Signer crypto.Signer        // the new signing key
-	X25519 *ecdh.PublicKey      // the new key to receive
+	Enc    hpke.PublicKey       // the new key to receive
 	Name   string               // the name that the review shows
 	User   *protocol.KeyringRef // a member: their user keyring
 }
@@ -134,12 +134,12 @@ func NewJoin(iv *Invite, who Joiner) (*protocol.JoinFrame, error) {
 	if err := iv.Validate(); err != nil {
 		return nil, err
 	}
-	pub, ok := who.Signer.Public().(ed25519.PublicKey)
+	pub, ok := who.Signer.Public().(*mldsa.PublicKey)
 	if !ok {
-		return nil, errors.New("join: the signer does not hold an Ed25519 key")
+		return nil, errors.New("join: the signer does not hold an ML-DSA key")
 	}
-	j := &Join{Kind: iv.Kind, Invite: iv.ID(), Pin: iv.Pin, Key: protocol.NewKeyID(pub),
-		X25519: protocol.NewX25519ID(who.X25519), Name: who.Name, Env: iv.Env, User: who.User}
+	j := &Join{Kind: iv.Kind, Invite: iv.ID(), Pin: iv.Pin, Key: protocol.NewSigKey(pub),
+		Enc: protocol.NewEncKey(who.Enc), Name: who.Name, Env: iv.Env, User: who.User}
 	m, err := j.mac(iv)
 	if err != nil {
 		return nil, err

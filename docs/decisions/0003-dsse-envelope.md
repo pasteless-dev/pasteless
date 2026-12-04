@@ -27,3 +27,5 @@ a dependency on a large supply-chain library for it is not worth it
   surface turns out to be small enough.
 
 Docs updated: none yet.
+
+Note (2026-12-04): ADR 0042 changes the algorithm: the signatures are ML-DSA-44, in pure mode with an empty context, and not Ed25519. A `keyid` is `mldsa44:` and the 64 hex digits of the SHA-256 hash of the public key. The rest of this ADR is valid.

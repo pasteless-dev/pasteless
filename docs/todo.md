@@ -125,6 +125,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Advisors, open questions: the numbers and the jitter for retries when the pool is busy, a deadline in the job, the size of a job, per-task trust, several advisors for one job, rotation of the key of an advisor, the brief and the index of the organization, subscriptions, latency of a model | [ADR 0017](decisions/0017-advisors.md) (Open questions) | later |
 | Distribution: the license of the code, after the feedback of the testers. Until then the package has the terms of a pre-release | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | v1 |
 | Distribution: the packages for PyPI and npm (the names are reserved with placeholders), and the layout of the platform packages on npm | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | later |
+| More than 64 approvers for one environment (roles in the signed review, or several envelopes) | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | later |
 | Other approval UIs (the TUI is the only one now, and a screen reader works badly with it): which UIs, and in which form | [ADR 0025](decisions/0025-the-tui.md) (Note of 2026-12-03) | later |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | Sub-reaper or cgroup to end a command with no pid namespace: today a process that was cut from its parent escapes the kill | [ADR 0013](decisions/0013-exposures.md) | next |
@@ -138,6 +139,8 @@ when the fact is checked.
 | Item | Where | When |
 |---|---|---|
 | Support for HPKE with ChaCha20-Poly1305 in other languages (Python `cryptography`) | [ADR 0002](decisions/0002-encryption-format.md) | check |
+| Support for ML-KEM, X25519 and ML-DSA in other languages and on phones | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | check |
+| Memory of an idle connection on a server with TLS (a local relay: 44 KiB, measured) | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | check |
 | Size and API of maintained Go libraries for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | check |
 | Paths on macOS (`~/Library/Application Support`) | [ADR 0010](decisions/0010-key-and-state-storage.md) | check |
 | The programs on macOS: do they run, and should the runner refuse to start with no sandbox? | [ADR 0028](decisions/0028-go-version-and-build.md) (Open questions) | check |

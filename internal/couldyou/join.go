@@ -68,7 +68,7 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 	}
 	defer c.Close()
 	_, x := k.PublicKeys()
-	jf, err := invite.NewJoin(iv, invite.Joiner{Signer: k.Signer(), X25519: x, Name: name})
+	jf, err := invite.NewJoin(iv, invite.Joiner{Signer: k.Signer(), Enc: x, Name: name})
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -84,7 +84,7 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 		var f *Failure
 		switch {
 		case err == nil:
-			if invite.InUserChain(ch, iv, k.KeyID(), c.now()) {
+			if invite.InUserChain(ch, iv, k.SigKey(), c.now()) {
 				rf, err := store.NewRequesterFile(iv.Pin, *iv.Env, name)
 				if err != nil {
 					return fail("%v", err)

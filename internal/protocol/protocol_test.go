@@ -1,24 +1,28 @@
 package protocol
 
 import (
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"strings"
 	"testing"
 )
 
-func testKey(seed string) ed25519.PrivateKey {
+func testKey(seed string) *mldsa.PrivateKey {
 	s := sha256.Sum256([]byte(seed))
-	return ed25519.NewKeyFromSeed(s[:])
+	k, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), s[:])
+	if err != nil {
+		panic(err)
+	}
+	return k
 }
 
-func lookupFor(keys ...ed25519.PrivateKey) KeyLookup {
-	m := map[KeyID]ed25519.PublicKey{}
+func lookupFor(keys ...*mldsa.PrivateKey) KeyLookup {
+	m := map[KeyID]*mldsa.PublicKey{}
 	for _, k := range keys {
-		pub := k.Public().(ed25519.PublicKey)
+		pub := k.PublicKey()
 		m[NewKeyID(pub)] = pub
 	}
-	return func(id KeyID) (ed25519.PublicKey, bool) { p, ok := m[id]; return p, ok }
+	return func(id KeyID) (*mldsa.PublicKey, bool) { p, ok := m[id]; return p, ok }
 }
 
 // The example of the DSSE specification (protocol.md, "Protocol").
@@ -43,7 +47,7 @@ func TestSignVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(p) != `{"x":1}` || len(signers) != 1 || signers[0] != NewKeyID(k.Public().(ed25519.PublicKey)) {
+	if string(p) != `{"x":1}` || len(signers) != 1 || signers[0] != NewKeyID(k.PublicKey()) {
 		t.Fatalf("got %q %v", p, signers)
 	}
 }
@@ -111,16 +115,30 @@ func TestHashCoversType(t *testing.T) {
 	}
 }
 
-func TestKeyID(t *testing.T) {
-	pub := testKey("a").Public().(ed25519.PublicKey)
-	got, err := NewKeyID(pub).PublicKey()
+func TestKeyText(t *testing.T) {
+	pub := testKey("a").PublicKey()
+	full := NewSigKey(pub)
+	got, err := full.PublicKey()
 	if err != nil || !pub.Equal(got) {
 		t.Fatal("round trip failed")
 	}
-	for _, bad := range []string{"", "ed25519:", "ed25519:zz", "x25519:" + strings.Repeat("a", 64),
-		"ed25519:" + strings.Repeat("A", 64), "ed25519:" + strings.Repeat("a", 62)} {
-		if _, err := KeyID(bad).PublicKey(); err == nil {
-			t.Errorf("accepted %q", bad)
+	if full.ID() != NewKeyID(pub) {
+		t.Fatal("the id of the text is not the id of the key")
+	}
+	if err := NewKeyID(pub).Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "mldsa44:", "mldsa44:zz", "mlkem768x25519:" + strings.Repeat("a", 64),
+		"mldsa44:" + strings.Repeat("A", 64), "mldsa44:" + strings.Repeat("a", 62),
+		"ed25519:" + strings.Repeat("a", 64), string(full)} {
+		if err := KeyID(bad).Validate(); err == nil {
+			t.Errorf("accepted the id %q", bad[:min(len(bad), 40)])
+		}
+	}
+	for _, bad := range []string{"", "mldsa44:", string(NewKeyID(pub)), "mldsa44:" + strings.Repeat("a", 2622),
+		strings.ToUpper(string(full))} {
+		if _, err := SigKey(bad).PublicKey(); err == nil {
+			t.Errorf("accepted the key %q", bad[:min(len(bad), 40)])
 		}
 	}
 }

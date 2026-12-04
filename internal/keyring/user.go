@@ -2,8 +2,8 @@ package keyring
 
 import (
 	"crypto"
-	"crypto/ecdh"
-	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"errors"
 	"fmt"
 	"time"
@@ -15,17 +15,17 @@ import (
 
 // Device is a device of the user.
 type Device struct {
-	Key    protocol.KeyID    `json:"key"`
-	X25519 protocol.X25519ID `json:"x25519"`
-	Name   string            `json:"name"`
+	Key  protocol.SigKey `json:"key"`
+	Enc  protocol.EncKey `json:"enc"`
+	Name string          `json:"name"`
 }
 
 // Requester is a requester of the user. It expires (design 5.12).
 type Requester struct {
-	Key     protocol.KeyID    `json:"key"`
-	X25519  protocol.X25519ID `json:"x25519"`
-	Name    string            `json:"name"`
-	Expires time.Time         `json:"expires"`
+	Key     protocol.SigKey `json:"key"`
+	Enc     protocol.EncKey `json:"enc"`
+	Name    string          `json:"name"`
+	Expires time.Time       `json:"expires"`
 }
 
 // OrgRef is an organization that the user trusts.
@@ -51,13 +51,13 @@ func (s *UserState) Hash() protocol.Hash {
 	e.num(uint64(len(s.Devices)))
 	for _, d := range s.Devices {
 		e.str(string(d.Key))
-		e.str(string(d.X25519))
+		e.str(string(d.Enc))
 		e.str(d.Name)
 	}
 	e.num(uint64(len(s.Requesters)))
 	for _, r := range s.Requesters {
 		e.str(string(r.Key))
-		e.str(string(r.X25519))
+		e.str(string(r.Enc))
 		e.str(r.Name)
 		e.time(r.Expires)
 	}
@@ -72,7 +72,7 @@ func (s *UserState) Hash() protocol.Hash {
 // Device returns the device with this key.
 func (s *UserState) Device(key protocol.KeyID) (Device, bool) {
 	for _, d := range s.Devices {
-		if d.Key == key {
+		if d.Key.ID() == key {
 			return d, true
 		}
 	}
@@ -84,7 +84,7 @@ func (s *UserState) Device(key protocol.KeyID) (Device, bool) {
 // its `expires` time.
 func (s *UserState) Requester(key protocol.KeyID, now time.Time) (Requester, error) {
 	for _, r := range s.Requesters {
-		if r.Key == key {
+		if r.Key.ID() == key {
 			if !now.Before(r.Expires) {
 				return Requester{}, ErrExpiredKey
 			}
@@ -104,22 +104,22 @@ var (
 // UserChange is one change of a user keyring. Exactly one of Add, Remove
 // and Set is given, with the fields of its kind:
 //
-//	add device       key, x25519, name
-//	add requester    key, x25519, name, expires
+//	add device       key, enc, name
+//	add requester    key, enc, name, expires
 //	add org          pin, name
 //	remove device    key
 //	remove requester key
 //	remove org       pin
 //	set name         name
 type UserChange struct {
-	Add     string            `json:"add,omitempty"`
-	Remove  string            `json:"remove,omitempty"`
-	Set     string            `json:"set,omitempty"`
-	Key     protocol.KeyID    `json:"key,omitempty"`
-	X25519  protocol.X25519ID `json:"x25519,omitempty"`
-	Name    string            `json:"name,omitempty"`
-	Expires *time.Time        `json:"expires,omitempty"`
-	Pin     protocol.Hash     `json:"pin,omitempty"`
+	Add     string          `json:"add,omitempty"`
+	Remove  string          `json:"remove,omitempty"`
+	Set     string          `json:"set,omitempty"`
+	Key     protocol.SigKey `json:"key,omitempty"`
+	Enc     protocol.EncKey `json:"enc,omitempty"`
+	Name    string          `json:"name,omitempty"`
+	Expires *time.Time      `json:"expires,omitempty"`
+	Pin     protocol.Hash   `json:"pin,omitempty"`
 }
 
 // UserVersion is one version of a user keyring (design 5.3, 5.4). The
@@ -137,7 +137,7 @@ func (*UserVersion) PayloadType() string { return TypeUserKeyring }
 // field bits, to check that a change has exactly the fields of its kind
 const (
 	fKey = 1 << iota
-	fX25519
+	fEnc
 	fName
 	fExpires
 	fPin
@@ -148,8 +148,8 @@ func (c *UserChange) fields() int {
 	if c.Key != "" {
 		n |= fKey
 	}
-	if c.X25519 != "" {
-		n |= fX25519
+	if c.Enc != "" {
+		n |= fEnc
 	}
 	if c.Name != "" {
 		n |= fName
@@ -175,9 +175,9 @@ func (c *UserChange) kind() (verb, what string, want int, err error) {
 	}
 	switch {
 	case c.Add == "device":
-		return "add", "device", fKey | fX25519 | fName, nil
+		return "add", "device", fKey | fEnc | fName, nil
 	case c.Add == "requester":
-		return "add", "requester", fKey | fX25519 | fName | fExpires, nil
+		return "add", "requester", fKey | fEnc | fName | fExpires, nil
 	case c.Add == "org":
 		return "add", "org", fPin | fName, nil
 	case c.Remove == "device" || c.Remove == "requester":
@@ -203,8 +203,8 @@ func (c *UserChange) validate() error {
 			return err
 		}
 	}
-	if c.X25519 != "" {
-		if _, err := c.X25519.PublicKey(); err != nil {
+	if c.Enc != "" {
+		if _, err := c.Enc.PublicKey(); err != nil {
 			return err
 		}
 	}
@@ -248,18 +248,18 @@ func (v *UserVersion) Validate() error {
 // userWork is a state that is being changed.
 type userWork struct {
 	name       string
-	devices    map[protocol.KeyID]Device
-	requesters map[protocol.KeyID]Requester
+	devices    map[protocol.SigKey]Device
+	requesters map[protocol.SigKey]Requester
 	orgs       map[protocol.Hash]OrgRef
-	removed    map[protocol.KeyID]bool // keys that were removed in the chain
+	removed    map[protocol.SigKey]bool // keys that were removed in the chain
 }
 
-func newUserWork(s *UserState, removed map[protocol.KeyID]bool) *userWork {
+func newUserWork(s *UserState, removed map[protocol.SigKey]bool) *userWork {
 	w := &userWork{name: s.Name,
-		devices:    map[protocol.KeyID]Device{},
-		requesters: map[protocol.KeyID]Requester{},
+		devices:    map[protocol.SigKey]Device{},
+		requesters: map[protocol.SigKey]Requester{},
 		orgs:       map[protocol.Hash]OrgRef{},
-		removed:    map[protocol.KeyID]bool{}}
+		removed:    map[protocol.SigKey]bool{}}
 	for _, d := range s.Devices {
 		w.devices[d.Key] = d
 	}
@@ -275,7 +275,7 @@ func newUserWork(s *UserState, removed map[protocol.KeyID]bool) *userWork {
 	return w
 }
 
-func (w *userWork) hasKey(k protocol.KeyID) bool {
+func (w *userWork) hasKey(k protocol.SigKey) bool {
 	_, d := w.devices[k]
 	_, r := w.requesters[k]
 	return d || r
@@ -295,9 +295,9 @@ func (w *userWork) apply(c *UserChange) error {
 			return errors.New("keyring: key already in the keyring")
 		}
 		if what == "device" {
-			w.devices[c.Key] = Device{c.Key, c.X25519, c.Name}
+			w.devices[c.Key] = Device{c.Key, c.Enc, c.Name}
 		} else {
-			w.requesters[c.Key] = Requester{c.Key, c.X25519, c.Name, *c.Expires}
+			w.requesters[c.Key] = Requester{c.Key, c.Enc, c.Name, *c.Expires}
 		}
 	case "remove device":
 		if _, ok := w.devices[c.Key]; !ok {
@@ -354,7 +354,7 @@ type UserChain struct {
 	envs    []protocol.Envelope
 	hashes  []protocol.Hash
 	states  []*UserState
-	removed map[protocol.KeyID]bool
+	removed map[protocol.SigKey]bool
 }
 
 // ParseUserVersion reads the version in an envelope, without verifying the
@@ -376,13 +376,13 @@ func ParseUserVersion(env protocol.Envelope) (*UserVersion, protocol.Hash, error
 
 // next checks version env as the version after prev (nil for version 1),
 // and returns the new state.
-func nextUserState(prev *UserChain, env protocol.Envelope) (*UserVersion, protocol.Hash, *UserState, map[protocol.KeyID]bool, error) {
+func nextUserState(prev *UserChain, env protocol.Envelope) (*UserVersion, protocol.Hash, *UserState, map[protocol.SigKey]bool, error) {
 	v, h, err := ParseUserVersion(env)
 	if err != nil {
 		return nil, "", nil, nil, err
 	}
 	var base *UserState
-	removed := map[protocol.KeyID]bool{}
+	removed := map[protocol.SigKey]bool{}
 	if prev == nil {
 		if v.Version != 1 {
 			return nil, "", nil, nil, errors.New("keyring: a chain starts with version 1")
@@ -422,11 +422,12 @@ func nextUserState(prev *UserChain, env protocol.Envelope) (*UserVersion, protoc
 	if prev != nil {
 		auth = base
 	}
-	lookup := func(id protocol.KeyID) (ed25519.PublicKey, bool) {
-		if _, ok := auth.Device(id); !ok {
+	lookup := func(id protocol.KeyID) (*mldsa.PublicKey, bool) {
+		d, ok := auth.Device(id)
+		if !ok {
 			return nil, false
 		}
-		pub, err := id.PublicKey()
+		pub, err := d.Key.PublicKey()
 		return pub, err == nil
 	}
 	if _, _, err := env.Verify(TypeUserKeyring, lookup); err != nil {
@@ -501,16 +502,16 @@ func (c *UserChain) Envelopes() []protocol.Envelope {
 
 // ---- making versions ----
 
-func userDevice(key ed25519.PublicKey, x *ecdh.PublicKey, name string) UserChange {
-	return UserChange{Add: "device", Key: protocol.NewKeyID(key), X25519: protocol.NewX25519ID(x), Name: name}
+func userDevice(key *mldsa.PublicKey, x hpke.PublicKey, name string) UserChange {
+	return UserChange{Add: "device", Key: protocol.NewSigKey(key), Enc: protocol.NewEncKey(x), Name: name}
 }
 
 // NewUserKeyring makes version 1 of a keyring for a user, with the signer
 // as its only device.
-func NewUserKeyring(signer crypto.Signer, x *ecdh.PublicKey, userName, deviceName string) (protocol.Envelope, error) {
+func NewUserKeyring(signer crypto.Signer, x hpke.PublicKey, userName, deviceName string) (protocol.Envelope, error) {
 	v := UserVersion{Version: 1, Changes: []UserChange{
 		{Set: "name", Name: userName},
-		userDevice(signer.Public().(ed25519.PublicKey), x, deviceName)}}
+		userDevice(signer.Public().(*mldsa.PublicKey), x, deviceName)}}
 	w := newUserWork(&UserState{}, nil)
 	for i := range v.Changes {
 		if err := v.Changes[i].validate(); err != nil {

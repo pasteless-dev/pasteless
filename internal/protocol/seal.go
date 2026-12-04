@@ -1,16 +1,13 @@
 package protocol
 
 import (
-	"crypto/ecdh"
 	"crypto/hpke"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"golang.org/x/crypto/chacha20poly1305"
 )
@@ -21,15 +18,16 @@ import (
 // The message is encrypted one time, with a random content key. The content
 // key is encrypted for each recipient with HPKE (RFC 9180, base mode).
 //
-//	suite:    DHKEM(X25519, HKDF-SHA256) 0x0020, HKDF-SHA256 0x0001,
+//	suite:    MLKEM768-X25519 0x647a, HKDF-SHA256 0x0001,
 //	          ChaCha20-Poly1305 0x0003
 //	context:  "pasteless/sealed/v1" || lp(type) || lp(env) ||
 //	          uvarint(n) || lp(to[0]) || ... || lp(to[n-1])
 //	          where lp(x) = uvarint(len(x)) || x, and to[i] is the text of
-//	          the recipient key, "x25519:<hex>", in the order of `to`.
+//	          the id of the recipient key, "mlkem768x25519:<hex>", in the
+//	          order of `to`.
 //	sealed:   version 0x01 || uint16 n (big endian) ||
-//	          n entries, in the order of `to`, each 80 bytes:
-//	             enc (32) || HPKE-Seal(info = context, plaintext = content
+//	          n entries, in the order of `to`, each 1168 bytes:
+//	             enc (1120) || HPKE-Seal(info = context, plaintext = content
 //	             key (32)) (32 + 16 bytes of tag)
 //	          || content: ChaCha20-Poly1305(key = content key,
 //	             nonce = 12 zero bytes, aad = context, plaintext = message)
@@ -41,12 +39,13 @@ import (
 const (
 	sealedLabel   = "pasteless/sealed/v1"
 	sealedVersion = 0x01
-	entrySize     = 32 + 32 + 16
+	entrySize     = 1120 + 32 + 16
 	contentKeyLen = chacha20poly1305.KeySize
 
 	// MaxRecipients is the most recipients of one sealed envelope. Each
-	// costs 80 bytes, and a line has at most MaxLine bytes.
-	MaxRecipients = 256
+	// costs about 1.7 KB in a line, and a line has at most MaxLine bytes
+	// (ADR 0042).
+	MaxRecipients = 64
 )
 
 // Kinds of sealed messages (design 4.5). They are in clear, for routing.
@@ -58,34 +57,14 @@ const (
 	SealedRecord  = "record"
 )
 
-// X25519ID names an X25519 public key as "x25519:<64 hex digits>".
-type X25519ID string
-
-const x25519Prefix = "x25519:"
-
-// NewX25519ID returns the id of a public key.
-func NewX25519ID(pub *ecdh.PublicKey) X25519ID {
-	return X25519ID(x25519Prefix + hex.EncodeToString(pub.Bytes()))
-}
-
-// PublicKey returns the public key that the id names.
-func (k X25519ID) PublicKey() (*ecdh.PublicKey, error) {
-	h, ok := strings.CutPrefix(string(k), x25519Prefix)
-	if !ok || !isHex(h, 64) {
-		return nil, fmt.Errorf("protocol: bad key id %q", string(k))
-	}
-	b, _ := hex.DecodeString(h)
-	return ecdh.X25519().NewPublicKey(b)
-}
-
 // Sealed is the sealed envelope as it goes on the wire. Type, Env, To and
 // Bytes are in clear for routing, and are bound to the encrypted content.
 type Sealed struct {
-	Sealed string     `json:"sealed"`
-	To     []X25519ID `json:"to"`
-	Type   string     `json:"type"`
-	Env    string     `json:"env"`
-	Bytes  int        `json:"bytes"` // the length of `sealed`, decoded
+	Sealed string  `json:"sealed"`
+	To     []EncID `json:"to"`
+	Type   string  `json:"type"`
+	Env    string  `json:"env"`
+	Bytes  int     `json:"bytes"` // the length of `sealed`, decoded
 }
 
 // Validate checks the structure, not the encryption.
@@ -99,9 +78,9 @@ func (s *Sealed) Validate() error {
 	if len(s.To) == 0 || len(s.To) > MaxRecipients {
 		return errors.New("sealed: bad number of recipients")
 	}
-	seen := map[X25519ID]bool{}
+	seen := map[EncID]bool{}
 	for _, k := range s.To {
-		if _, err := k.PublicKey(); err != nil {
+		if err := k.Validate(); err != nil {
 			return fmt.Errorf("sealed: to: %w", err)
 		}
 		if seen[k] {
@@ -156,7 +135,7 @@ func lp(b []byte, s string) []byte {
 
 // sealContext is the context of a sealed envelope: the info of each HPKE
 // encryption and the associated data of the content.
-func sealContext(typ, env string, to []X25519ID) []byte {
+func sealContext(typ, env string, to []EncID) []byte {
 	b := []byte(sealedLabel)
 	b = lp(b, typ)
 	b = lp(b, env)
@@ -168,18 +147,18 @@ func sealContext(typ, env string, to []X25519ID) []byte {
 }
 
 func suite() (hpke.KEM, hpke.KDF, hpke.AEAD) {
-	return hpke.DHKEM(ecdh.X25519()), hpke.HKDFSHA256(), hpke.ChaCha20Poly1305()
+	return encKEM(), hpke.HKDFSHA256(), hpke.ChaCha20Poly1305()
 }
 
 // Seal encrypts message for the recipients. kind is one of the Sealed*
 // constants. The message is usually a signed envelope (as JSON), or a blob.
-func Seal(kind, env string, to []*ecdh.PublicKey, message []byte) (*Sealed, error) {
-	ids := make([]X25519ID, len(to))
+func Seal(kind, env string, to []hpke.PublicKey, message []byte) (*Sealed, error) {
+	ids := make([]EncID, len(to))
 	for i, k := range to {
-		if k == nil || k.Curve() != ecdh.X25519() {
-			return nil, errors.New("protocol: recipient is not an X25519 key")
+		if k == nil || k.KEM().ID() != encKEM().ID() {
+			return nil, errors.New("protocol: recipient is not an MLKEM768-X25519 key")
 		}
-		ids[i] = NewX25519ID(k)
+		ids[i] = NewEncID(k)
 	}
 	probe := Sealed{Type: kind, Env: env, To: ids}
 	if err := checkSealHeader(&probe); err != nil {
@@ -194,11 +173,7 @@ func Seal(kind, env string, to []*ecdh.PublicKey, message []byte) (*Sealed, erro
 	}
 	out := []byte{sealedVersion, byte(len(to) >> 8), byte(len(to))}
 	for _, k := range to {
-		pk, err := hpke.NewDHKEMPublicKey(k)
-		if err != nil {
-			return nil, err
-		}
-		entry, err := hpke.Seal(pk, kdf, aead, ctx, ck)
+		entry, err := hpke.Seal(k, kdf, aead, ctx, ck)
 		if err != nil {
 			return nil, err
 		}
@@ -230,7 +205,7 @@ func checkSealHeader(s *Sealed) error {
 	if len(s.To) == 0 || len(s.To) > MaxRecipients {
 		return errors.New("protocol: bad number of recipients")
 	}
-	seen := map[X25519ID]bool{}
+	seen := map[EncID]bool{}
 	for _, k := range s.To {
 		if seen[k] {
 			return errors.New("protocol: a recipient is listed twice")
@@ -245,11 +220,11 @@ var ErrNotForYou = errors.New("protocol: not a recipient of this envelope")
 
 // Open decrypts the message with the key of one recipient. It returns the
 // message: it does not verify any signature inside.
-func (s *Sealed) Open(priv ecdh.KeyExchanger) ([]byte, error) {
+func (s *Sealed) Open(priv hpke.PrivateKey) ([]byte, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
-	me := NewX25519ID(priv.PublicKey())
+	me := NewEncID(priv.PublicKey())
 	idx := -1
 	for i, k := range s.To {
 		if k == me {
@@ -272,11 +247,7 @@ func (s *Sealed) Open(priv ecdh.KeyExchanger) ([]byte, error) {
 
 	ctx := sealContext(s.Type, s.Env, s.To)
 	_, kdf, aead := suite()
-	sk, err := hpke.NewDHKEMPrivateKey(priv)
-	if err != nil {
-		return nil, err
-	}
-	ck, err := hpke.Open(sk, kdf, aead, ctx, entry)
+	ck, err := hpke.Open(priv, kdf, aead, ctx, entry)
 	if err != nil {
 		return nil, fmt.Errorf("protocol: cannot open the content key: %w", err)
 	}
@@ -293,7 +264,7 @@ func (s *Sealed) Open(priv ecdh.KeyExchanger) ([]byte, error) {
 
 // SealEnvelope seals a signed envelope, written as JSON (ADR 0002). The
 // result is what request, review and status messages are.
-func SealEnvelope(kind, env string, to []*ecdh.PublicKey, e Envelope) (*Sealed, error) {
+func SealEnvelope(kind, env string, to []hpke.PublicKey, e Envelope) (*Sealed, error) {
 	b, err := marshalNoEscape(e)
 	if err != nil {
 		return nil, err
@@ -303,7 +274,7 @@ func SealEnvelope(kind, env string, to []*ecdh.PublicKey, e Envelope) (*Sealed, 
 
 // OpenEnvelope opens a sealed envelope that holds a signed envelope, and
 // reads it strictly. It does not verify the signature.
-func (s *Sealed) OpenEnvelope(priv ecdh.KeyExchanger) (Envelope, error) {
+func (s *Sealed) OpenEnvelope(priv hpke.PrivateKey) (Envelope, error) {
 	b, err := s.Open(priv)
 	if err != nil {
 		return Envelope{}, err

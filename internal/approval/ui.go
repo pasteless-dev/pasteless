@@ -206,7 +206,7 @@ func (u *UI) connect(withKeys bool) error {
 		Keyrings: []protocol.KeyringRef{u.id.UserRef(), u.id.OrgRef()}}
 	if withKeys {
 		_, x := u.id.Device.PublicKeys()
-		h.Keys = []protocol.X25519ID{protocol.NewX25519ID(x)}
+		h.Keys = []protocol.EncID{protocol.NewEncID(x)}
 	}
 	if err := u.send(&protocol.Frame{Hello: h}); err != nil {
 		return err
@@ -282,13 +282,13 @@ func (u *UI) online(ctx context.Context) ([]string, error) {
 // ---- the runners ----
 
 type publicFile struct {
-	Name       string            `json:"name"`
-	Signing    protocol.KeyID    `json:"signing"`
-	Encryption protocol.X25519ID `json:"encryption"`
+	Name       string          `json:"name"`
+	Signing    protocol.SigKey `json:"signing"`
+	Encryption protocol.EncKey `json:"encryption"`
 }
 
 func readPublic(path string) (*publicFile, error) {
-	b, err := store.ReadSmall(filepath.Join(path, "public.json"), 4096)
+	b, err := store.ReadSmall(filepath.Join(path, "public.json"), 16<<10)
 	if err != nil {
 		return nil, err
 	}

@@ -2,7 +2,7 @@ package runner
 
 import (
 	"context"
-	"crypto/ecdh"
+	"crypto/hpke"
 	"log"
 	"os"
 	"sort"
@@ -175,7 +175,7 @@ func (c *Core) putOutput(e *Entry, data []byte) (*protocol.BlobRef, error) {
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := protocol.Seal(protocol.SealedBlob, c.Env, []*ecdh.PublicKey{x}, data)
+	sealed, err := protocol.Seal(protocol.SealedBlob, c.Env, []hpke.PublicKey{x}, data)
 	if err != nil {
 		return nil, err
 	}

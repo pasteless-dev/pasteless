@@ -3,8 +3,8 @@ package relay
 import (
 	"bufio"
 	"context"
-	"crypto/ecdh"
-	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"net"
 	"os"
@@ -15,18 +15,19 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
 
-func xkey(name string) *ecdh.PrivateKey {
+func xkey(name string) hpke.PrivateKey {
 	s := sha256.Sum256([]byte("x25519 relay test: " + name))
-	k, _ := ecdh.X25519().NewPrivateKey(s[:])
+	k, _ := hpke.MLKEM768X25519().NewPrivateKey(s[:])
 	return k
 }
 
-func edkey(name string) ed25519.PrivateKey {
+func edkey(name string) *mldsa.PrivateKey {
 	s := sha256.Sum256([]byte("ed25519 relay test: " + name))
-	return ed25519.NewKeyFromSeed(s[:])
+	k, _ := mldsa.NewPrivateKey(mldsa.MLDSA44(), s[:])
+	return k
 }
 
-func xid(name string) protocol.X25519ID { return protocol.NewX25519ID(xkey(name).PublicKey()) }
+func xid(name string) protocol.EncID { return protocol.NewEncID(xkey(name).PublicKey()) }
 
 func hash(c string) protocol.Hash { return protocol.Hash("sha256:" + strings.Repeat(c, 64)) }
 
@@ -142,7 +143,7 @@ func deviceHello(names ...string) *protocol.Hello {
 
 func sealed(t *testing.T, kind, env string, to ...string) *protocol.Sealed {
 	t.Helper()
-	var pubs []*ecdh.PublicKey
+	var pubs []hpke.PublicKey
 	for _, n := range to {
 		pubs = append(pubs, xkey(n).PublicKey())
 	}
@@ -614,6 +615,34 @@ func TestConnectionLimit(t *testing.T) {
 	}
 	if closed != 5 {
 		t.Fatalf("closed %d connections, want 5", closed)
+	}
+}
+
+// The queue of a connection is limited in bytes, not only in frames (ADR 0042).
+func TestSlowClientIsClosedByBytes(t *testing.T) {
+	_, p := start(t)
+	run := dial(t, p.Runners, runnerHello("prod"))
+	slow := dial(t, p.UI, deviceHello("slow")) // never reads
+	settle()
+	big, err := protocol.Seal(protocol.SealedBlob, "prod", []hpke.PublicKey{xkey("slow").PublicKey()}, make([]byte, 100<<10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 60; i++ { // 60 frames of 130 KB are more than any socket buffer and the queue hold
+		run.send(&protocol.Frame{Sealed: big})
+	}
+	n := 0
+	for {
+		if _, err := slow.recvWithin(2 * time.Second); err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				t.Fatal("the slow device is still connected")
+			}
+			break
+		}
+		n++
+	}
+	if n >= 40 {
+		t.Errorf("the slow device got %d frames of 130 KB", n)
 	}
 }
 

@@ -243,7 +243,7 @@ func checkEnvelope(e *Envelope) error {
 		return errors.New("envelope: bad number of signatures")
 	}
 	for _, s := range e.Signatures {
-		if _, err := s.KeyID.PublicKey(); err != nil {
+		if err := s.KeyID.Validate(); err != nil {
 			return err
 		}
 	}

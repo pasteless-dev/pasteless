@@ -1,7 +1,7 @@
 package approval
 
 import (
-	"crypto/ecdh"
+	"crypto/hpke"
 	"os"
 	"strings"
 	"testing"
@@ -70,7 +70,7 @@ func (w *reviewWorld) review(signer *store.KeyPair, env string, to []protocol.Ke
 		w.t.Fatal(err)
 	}
 	_, x := w.id.Device.PublicKeys()
-	s, err := protocol.SealEnvelope(protocol.SealedReview, env, []*ecdh.PublicKey{x}, e)
+	s, err := protocol.SealEnvelope(protocol.SealedReview, env, []hpke.PublicKey{x}, e)
 	if err != nil {
 		w.t.Fatal(err)
 	}

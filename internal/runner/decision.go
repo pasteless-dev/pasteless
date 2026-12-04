@@ -1,7 +1,7 @@
 package runner
 
 import (
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"slices"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
@@ -56,7 +56,8 @@ func (c *Core) handleDecision(env protocol.Envelope) (*DecisionResult, error) {
 	if err != nil {
 		return ignored("the user keyring is not known"), nil
 	}
-	if _, ok := us.Device(key); !ok || !member.KeyAllowed(key) {
+	dev, ok := us.Device(key)
+	if !ok || !member.KeyAllowed(key) {
 		return ignored("the key is not a device of the user"), nil
 	}
 	if latest, err := c.Keys.UserLatest(d.User.Pin); err != nil {
@@ -68,11 +69,11 @@ func (c *Core) handleDecision(env protocol.Envelope) (*DecisionResult, error) {
 	if d.Org.Pin != org.Pin() || d.Org.Version > org.Version() {
 		return ignored("the decision names an organization keyring that the runner does not have"), nil
 	}
-	pub, err := key.PublicKey()
+	pub, err := dev.Key.PublicKey()
 	if err != nil {
 		return ignored("bad key"), nil
 	}
-	if _, signers, err := env.Verify(protocol.TypeDecision, func(k protocol.KeyID) (ed25519.PublicKey, bool) {
+	if _, signers, err := env.Verify(protocol.TypeDecision, func(k protocol.KeyID) (*mldsa.PublicKey, bool) {
 		return pub, k == key
 	}); err != nil || len(signers) != 1 {
 		return ignored("the signature is not valid"), nil

@@ -289,7 +289,7 @@ func (k *ChainKeys) Upload() []*protocol.Frame {
 // environment.
 func (k *ChainKeys) InOrg(key protocol.KeyID) bool {
 	r, ok := k.Org().Latest().RunnerFor(k.env)
-	return ok && r.Key == key
+	return ok && r.Key.ID() == key
 }
 
 var _ Keyrings = (*ChainKeys)(nil)

@@ -50,3 +50,5 @@ updated the dependencies, not a decision. Four facts decide the question:
   paths on macOS (ADR 0010).
 
 Docs updated: none. `docs/design.md` says nothing about the language. ADR 0001 has a note.
+
+Note (2026-12-04): ADR 0042 raises the minimum to Go 1.27.0 (`go 1.27.0` in `go.mod`, with `toolchain go1.27.4`), because `crypto/mldsa` is new in Go 1.27. The job `minimum` of CI uses 1.27.0.

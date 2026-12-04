@@ -36,7 +36,7 @@ type Entry struct {
 	ID        string
 	Hash      protocol.Hash     // the hash of the request message
 	Envelope  protocol.Envelope // the signed request
-	Requester protocol.X25519ID // where the status goes
+	Requester protocol.EncKey   // where the status goes
 	Final     *protocol.Sealed  // the sealed final status, or nil while the request is open
 }
 
@@ -44,7 +44,7 @@ type requestFile struct {
 	ID        string            `json:"id"`
 	Request   protocol.Hash     `json:"request"`
 	Envelope  protocol.Envelope `json:"envelope"`
-	Requester protocol.X25519ID `json:"requester"`
+	Requester protocol.EncKey   `json:"requester"`
 }
 
 // State is what a runner keeps on disk between starts.
@@ -152,7 +152,7 @@ func (s *State) ByID(id string) (*Entry, bool) {
 
 // Add gives the next ID to a request and writes it to disk. If the runner has
 // the request already, it returns that entry and false.
-func (s *State) Add(env protocol.Envelope, requester protocol.X25519ID) (*Entry, bool, error) {
+func (s *State) Add(env protocol.Envelope, requester protocol.EncKey) (*Entry, bool, error) {
 	h, err := env.Hash()
 	if err != nil {
 		return nil, false, err

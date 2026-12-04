@@ -222,7 +222,7 @@ func TestInviteVectors(t *testing.T) {
 			}
 			for n, s := range c.Steps {
 				f := s.Frame
-				_, err := i.Handle(&f, func(protocol.KeyID) bool { return s.KeyExists })
+				_, err := i.Handle(&f, func(protocol.SigKey) bool { return s.KeyExists })
 				if (err == nil) != (s.Expect == "accepted") {
 					t.Errorf("step %d: %v, want %s", n+1, err, s.Expect)
 				}

@@ -159,3 +159,5 @@ device key in one of them for stronger setups).
 Docs updated: `docs/design.md` sections 5.2 and 5.14 point to this ADR.
 
 Note (2026-12-03): the table had a config file. It is gone: the file had one key, and the key is gone too.
+
+Note (2026-12-04): ADR 0042 changes the keys: the file has the seed of the ML-DSA-44 key (32 bytes) and the seed of the MLKEM768-X25519 key (32 bytes), each as 64 hex digits.

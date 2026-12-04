@@ -1,7 +1,7 @@
 package runner
 
 import (
-	"crypto/ecdh"
+	"crypto/hpke"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -71,7 +71,7 @@ func newWorld(t *testing.T) *world {
 	qpub, qx := w.req.PublicKeys()
 	exp := w.now.Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
 	v, err := id.User.Propose(id.Device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewKeyID(qpub), X25519: protocol.NewX25519ID(qx), Name: "sandbox", Expires: &exp})
+		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: "sandbox", Expires: &exp})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func (w *world) requestWith(signer, to *store.KeyPair, env string, mutate func(*
 		w.t.Fatal(err)
 	}
 	_, x := to.PublicKeys()
-	s, err := protocol.SealEnvelope(protocol.SealedRequest, env, []*ecdh.PublicKey{x}, e)
+	s, err := protocol.SealEnvelope(protocol.SealedRequest, env, []hpke.PublicKey{x}, e)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestCheckAcceptsAGoodRequest(t *testing.T) {
 	if ref != nil {
 		t.Fatalf("refused: %v", ref)
 	}
-	if v.Reject != "" || v.Request.Command != "ls" || v.Requester.Key != w.req.KeyID() ||
+	if v.Reject != "" || v.Request.Command != "ls" || v.Requester.Key != w.req.SigKey() ||
 		v.Member.User != w.id.User.Pin() || !v.Member.HasRole(keyring.RoleAdmin) {
 		t.Fatalf("%+v", v)
 	}
@@ -215,7 +215,7 @@ func TestCheckSignature(t *testing.T) {
 	e, _ := protocol.SignWith(protocol.TypeRequest, b, w.req.Signer())
 	e.Signatures[0].Sig = flipSig(e.Signatures[0].Sig)
 	_, x := w.runner.PublicKeys()
-	s, err := protocol.SealEnvelope(protocol.SealedRequest, "dev", []*ecdh.PublicKey{x}, e)
+	s, err := protocol.SealEnvelope(protocol.SealedRequest, "dev", []hpke.PublicKey{x}, e)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,12 +225,12 @@ func TestCheckSignature(t *testing.T) {
 	// Two signatures are not allowed for a request.
 	e2, _ := protocol.SignWith(protocol.TypeRequest, b, w.req.Signer())
 	e2.Signatures = append(e2.Signatures, e2.Signatures[0])
-	s2, _ := protocol.SealEnvelope(protocol.SealedRequest, "dev", []*ecdh.PublicKey{x}, e2)
+	s2, _ := protocol.SealEnvelope(protocol.SealedRequest, "dev", []hpke.PublicKey{x}, e2)
 	if _, ref := w.verifier().Check(s2); ref == nil || ref.Code != protocol.ErrBadRequest {
 		t.Errorf("two signatures: %v", ref)
 	}
 	// Garbage in the sealed envelope.
-	g, _ := protocol.Seal(protocol.SealedRequest, "dev", []*ecdh.PublicKey{x}, []byte("not json"))
+	g, _ := protocol.Seal(protocol.SealedRequest, "dev", []hpke.PublicKey{x}, []byte("not json"))
 	if _, ref := w.verifier().Check(g); ref == nil || ref.Code != protocol.ErrBadRequest {
 		t.Errorf("garbage: %v", ref)
 	}
@@ -346,7 +346,7 @@ func (w *world) addMember(name string) *member {
 	qpub, qx := m.req.PublicKeys()
 	exp := w.now.Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
 	v, err := m.chain.Propose(m.device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewKeyID(qpub), X25519: protocol.NewX25519ID(qx), Name: name + " sandbox", Expires: &exp})
+		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: name + " sandbox", Expires: &exp})
 	if err != nil {
 		w.t.Fatal(err)
 	}

@@ -4,7 +4,7 @@
 package approval
 
 import (
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"errors"
 	"fmt"
 	"strings"
@@ -43,7 +43,7 @@ func VerifyReview(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain)
 		return nil, err
 	}
 	var rv protocol.Review
-	signers, err := env.Open(&rv, func(k protocol.KeyID) (ed25519.PublicKey, bool) { return pub, k == runner.Key })
+	signers, err := env.Open(&rv, func(k protocol.KeyID) (*mldsa.PublicKey, bool) { return pub, k == runner.Key.ID() })
 	if err != nil || len(signers) != 1 {
 		return nil, errors.New("the runner key did not sign it")
 	}

@@ -2,7 +2,7 @@ package couldyou
 
 import (
 	"bufio"
-	"crypto/ecdh"
+	"crypto/hpke"
 	"net"
 	"path/filepath"
 	"strings"
@@ -175,13 +175,13 @@ func TestUntrustedStatusIsIgnored(t *testing.T) {
 	// A status that another key signed is dropped. The real one still counts.
 	w := newWorld(t)
 	w.runner.connect()
-	w.runner.extra = func(req *protocol.Request, h protocol.Hash, to *ecdh.PublicKey) []*protocol.Sealed {
+	w.runner.extra = func(req *protocol.Request, h protocol.Hash, to hpke.PublicKey) []*protocol.Sealed {
 		other, _ := store.NewKeyPair()
 		exit := 0
 		st := &protocol.Status{ID: "dev:1", Request: h, To: protocol.NewKeyID(w.reqPub()), Status: protocol.StatusDone,
 			Exit: &exit, Flags: []string{}, Org: w.runner.org()}
 		e, _ := protocol.SignMessage(st, other.Signer())
-		s, _ := protocol.SealEnvelope(protocol.SealedStatus, "dev", []*ecdh.PublicKey{to}, e)
+		s, _ := protocol.SealEnvelope(protocol.SealedStatus, "dev", []hpke.PublicKey{to}, e)
 		return []*protocol.Sealed{s}
 	}
 	w.join()

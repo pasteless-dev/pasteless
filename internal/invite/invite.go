@@ -4,8 +4,8 @@
 package invite
 
 import (
-	"crypto/ed25519"
 	"crypto/hmac"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -305,7 +305,7 @@ func (i *Inviter) Pending() int {
 type Accepted struct {
 	Invite  *Invite
 	Join    *Join
-	Key     protocol.KeyID
+	Key     protocol.SigKey
 	Replace bool // the invite lets a runner replace the runner of its environment
 }
 
@@ -322,7 +322,7 @@ var (
 // whether a key is in the keyring already. When it returns an Accepted, the
 // invite is used: the caller must sign the new keyring version. On any error
 // the caller does nothing and sends no answer.
-func (i *Inviter) Handle(f *protocol.JoinFrame, exists func(protocol.KeyID) bool) (*Accepted, error) {
+func (i *Inviter) Handle(f *protocol.JoinFrame, exists func(protocol.SigKey) bool) (*Accepted, error) {
 	var j Join
 	payload, err := f.Envelope.Bytes()
 	if err != nil {
@@ -361,11 +361,11 @@ func (i *Inviter) Handle(f *protocol.JoinFrame, exists func(protocol.KeyID) bool
 		}
 		return nil, ErrBadMAC
 	}
-	lookup := func(id protocol.KeyID) (ed25519.PublicKey, bool) {
-		if id != j.Key {
+	lookup := func(id protocol.KeyID) (*mldsa.PublicKey, bool) {
+		if id != j.Key.ID() {
 			return nil, false
 		}
-		pub, err := id.PublicKey()
+		pub, err := j.Key.PublicKey()
 		return pub, err == nil
 	}
 	if _, _, err := f.Envelope.Verify(TypeJoin, lookup); err != nil {
@@ -392,10 +392,10 @@ func equalPtr(a, b *string) bool {
 func (a *Accepted) UserChanges(now time.Time) ([]keyring.UserChange, error) {
 	switch a.Invite.Kind {
 	case KindDevice:
-		return []keyring.UserChange{{Add: "device", Key: a.Join.Key, X25519: a.Join.X25519, Name: a.Join.Name}}, nil
+		return []keyring.UserChange{{Add: "device", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name}}, nil
 	case KindRequester:
 		exp := now.UTC().Add(RequesterLife).Truncate(time.Second)
-		return []keyring.UserChange{{Add: "requester", Key: a.Join.Key, X25519: a.Join.X25519,
+		return []keyring.UserChange{{Add: "requester", Key: a.Join.Key, Enc: a.Join.Enc,
 			Name: a.Join.Name, Expires: &exp}}, nil
 	}
 	return nil, fmt.Errorf("invite: a %s does not join a user keyring", a.Invite.Kind)
@@ -415,7 +415,7 @@ func (a *Accepted) OrgChanges(state *keyring.OrgState, replace bool) ([]keyring.
 			}
 			out = append(out, keyring.OrgChange{Remove: "runner", Key: old.Key})
 		}
-		return append(out, keyring.OrgChange{Add: "runner", Key: a.Join.Key, X25519: a.Join.X25519, Env: env}), nil
+		return append(out, keyring.OrgChange{Add: "runner", Key: a.Join.Key, Enc: a.Join.Enc, Env: env}), nil
 	case KindMember:
 		return []keyring.OrgChange{{Add: "member", User: a.Join.User.Pin, Name: a.Join.Name, Roles: a.Invite.Roles}}, nil
 	}
@@ -435,17 +435,17 @@ func (a *Accepted) MemberUserChange() (keyring.UserChange, error) {
 
 // InUserChain reports whether the user keyring has the key that joined, as
 // the kind of invite says.
-func InUserChain(c *keyring.UserChain, iv *Invite, key protocol.KeyID, now time.Time) bool {
+func InUserChain(c *keyring.UserChain, iv *Invite, key protocol.SigKey, now time.Time) bool {
 	if c.Pin() != iv.Pin {
 		return false
 	}
 	s := c.Latest()
 	switch iv.Kind {
 	case KindDevice:
-		_, ok := s.Device(key)
+		_, ok := s.Device(key.ID())
 		return ok
 	case KindRequester:
-		_, err := s.Requester(key, now)
+		_, err := s.Requester(key.ID(), now)
 		return err == nil
 	}
 	return false
@@ -453,7 +453,7 @@ func InUserChain(c *keyring.UserChain, iv *Invite, key protocol.KeyID, now time.
 
 // InOrgChain reports whether the organization keyring has the runner or the
 // member that joined. For a member, user is the pin of their user keyring.
-func InOrgChain(c *keyring.OrgChain, iv *Invite, key protocol.KeyID, user protocol.Hash) bool {
+func InOrgChain(c *keyring.OrgChain, iv *Invite, key protocol.SigKey, user protocol.Hash) bool {
 	if c.Pin() != iv.Pin {
 		return false
 	}

@@ -309,12 +309,12 @@ func TestRemovedDeviceIsIgnored(t *testing.T) {
 	// A second device joins and signs; then the user removes it.
 	extra := newKey(t)
 	pub, x := extra.PublicKeys()
-	v, _ := w.id.User.Propose(w.id.Device.Signer(), keyring.UserChange{Add: "device", Key: protocol.NewKeyID(pub), X25519: protocol.NewX25519ID(x), Name: "phone"})
+	v, _ := w.id.User.Propose(w.id.Device.Signer(), keyring.UserChange{Add: "device", Key: protocol.NewSigKey(pub), Enc: protocol.NewEncKey(x), Name: "phone"})
 	if err := w.id.User.Append(v); err != nil {
 		t.Fatal(err)
 	}
 	old := w.approveBy(extra, w.id.User, h)
-	v2, _ := w.id.User.Propose(w.id.Device.Signer(), keyring.UserChange{Remove: "device", Key: protocol.NewKeyID(pub)})
+	v2, _ := w.id.User.Propose(w.id.Device.Signer(), keyring.UserChange{Remove: "device", Key: protocol.NewSigKey(pub)})
 	if err := w.id.User.Append(v2); err != nil {
 		t.Fatal(err)
 	}
