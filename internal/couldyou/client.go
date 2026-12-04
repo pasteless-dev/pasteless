@@ -40,6 +40,17 @@ func (f *Failure) Error() string { return f.Text }
 
 func fail(format string, a ...any) error { return &Failure{fmt.Sprintf(format, a...)} }
 
+// rejected turns a failure before the request left this machine into the line `rejected (WHY)`.
+// A script that reads the first word of the line sees the same word as for a rejection by the
+// runner. Another error stays as it is.
+func rejected(err error) error {
+	var f *Failure
+	if errors.As(err, &f) {
+		return fail("rejected (%s)", f.Text)
+	}
+	return err
+}
+
 func (c *Client) now() time.Time {
 	if c.Now != nil {
 		return c.Now()

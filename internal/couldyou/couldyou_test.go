@@ -144,7 +144,7 @@ func TestUnknownEnvironment(t *testing.T) {
 	w.runner.connect()
 	w.join()
 	_, errs, code := w.couldyou("--on", "nowhere", "ls")
-	if errs != "couldyou: unknown environment \"nowhere\"\n" || code != NoResult {
+	if errs != "couldyou: rejected (unknown environment \"nowhere\")\n" || code != NoResult {
 		t.Fatalf("stderr %q, exit %d", errs, code)
 	}
 }
@@ -153,7 +153,7 @@ func TestNotJoined(t *testing.T) {
 	w := newWorld(t)
 	w.runner.connect()
 	_, errs, code := w.couldyou("ls")
-	if !strings.HasPrefix(errs, "couldyou: this requester has not joined") || code != NoResult {
+	if !strings.HasPrefix(errs, "couldyou: rejected (this requester has not joined") || code != NoResult {
 		t.Fatalf("stderr %q, exit %d", errs, code)
 	}
 }
@@ -440,5 +440,17 @@ func TestWhyIsOptional(t *testing.T) {
 	// The help and the paragraph for the agent tell it to say why.
 	if !strings.Contains(Help, "--why") || !strings.Contains(Paragraph, "--why") {
 		t.Error("the help or the paragraph does not tell the agent to say why")
+	}
+}
+
+// A request that couldyou refuses before it sends it gives the line `rejected (...)`, as the
+// help says: a script reads the first word.
+func TestARefusalBeforeSendingIsRejected(t *testing.T) {
+	w := newWorld(t)
+	w.runner.connect()
+	w.join()
+	_, errs, code := w.couldyou("--why", strings.Repeat("x", 1000), "ls")
+	if !strings.HasPrefix(errs, "couldyou: rejected (") || code != NoResult {
+		t.Fatalf("stderr %q, exit %d", errs, code)
 	}
 }
