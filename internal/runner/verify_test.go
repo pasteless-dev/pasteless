@@ -278,7 +278,7 @@ func TestCheckRejectReasons(t *testing.T) {
 		{"a probable write declared read is not rejected", func(r *protocol.Request) { r.Command = "echo x > f" }, nil, ""},
 		{"a part that the rules cannot read is not rejected", func(r *protocol.Request) { r.Command = "python -c 'import os'" }, nil, ""},
 		{"the always-ask list does not reject", func(r *protocol.Request) { r.Command = "sudo ls" }, nil, ""},
-		{"no policy", nil, &policy.Rules{}, "mode not allowed"},
+		{"no policy", nil, &policy.Rules{}, "no policy"},
 		{"a mode that the policy does not allow", func(r *protocol.Request) { r.Mode = protocol.ModeIrreversible },
 			narrow(func(r *policy.Rules) {
 				r.Request = []policy.Rule{{Roles: []string{"admin"}, Modes: []protocol.Mode{protocol.ModeRead}, Expose: []string{}}}
