@@ -60,3 +60,5 @@ The testers of version 0 use Debian.
   kernel? `[unverified: kernel.unprivileged_userns_clone is 1 by default since Debian 11, checked 2026-12-02]`
 
 Docs updated: none. `docs/design.md` has no section about installation yet.
+
+Note (2026-12-04): Each package also has the example `examples/sandbox/sandbox.sh` in `/usr/share/doc/pasteless/examples/`. It is not executable (design 3.5).

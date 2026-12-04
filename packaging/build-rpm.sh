@@ -41,6 +41,8 @@ done
 	cat "$(go env GOROOT)/LICENSE"
 } >"$src/copyright"
 
+cp examples/sandbox/sandbox.sh "$src/sandbox.sh"
+
 rpmbuild -bb --target "$arch" --define "_topdir $tmp/top" --define "version $version" \
 	--define "srcdir $src" packaging/pasteless.spec
 cp "$tmp/top/RPMS/$arch/pasteless-$version-1.$arch.rpm" "$root/"
