@@ -192,4 +192,6 @@ Docs updated: `docs/design.md` section 5.8 points to this ADR.
 Note (2026-11-29): ADR 0015 renames `couldyou.sock` to `requesters.sock`, and the
 directory `couldyou/` to `requesters/`.
 
+Note (2026-12-04): A requester no longer chooses its name alone. The user confirms the name when the invite is used, and the approval UI refuses a name that a requester has. This is a choice about how the UI works, and it is not an ADR (`CLAUDE.md`, section Rules): design 5.8 has it. The consequence "A requester can choose any name" and the open question "Names" above do not apply.
+
 Note (2026-12-04): ADR 0042 changes the keys of `join`: `key` is the full ML-DSA-44 public key, and `enc` (before: `x25519`) is the full MLKEM768-X25519 public key, each as the name of the algorithm, a colon and lowercase hex. The invite string has no key, so it does not change.

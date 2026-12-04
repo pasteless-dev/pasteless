@@ -871,8 +871,9 @@ couldyou --help
   is no result (`withheld`, `declined`, `rejected`, `ignored`, `pending`, or
   an error of `couldyou`), with a first line on stderr that starts with
   `couldyou:`.
-- `--join` enrolls the requester (section 5.8). `--name TEXT` gives the
-  name of the requester. At the end, it prints a short paragraph for the
+- `--join` enrolls the requester (section 5.8). `--name TEXT` suggests a
+  name for the requester. Without it, the suggestion is the host name. The
+  user decides the name when the invite is used. At the end, it prints a short paragraph for the
   instructions of the agent (ADR 0012 has the text).
 - `--environments` lists the environments of the organizations that
   the user trusts, with their state.
@@ -1136,7 +1137,7 @@ The procedure:
    - pins the keyring;
    - sends a `join` message: its public keys and a name, signed with
      its key, with an HMAC-SHA256 of the message made with the
-     one-time secret.
+     one-time secret. For a requester, the name is a suggestion.
 4. The approval UI verifies the HMAC and the signature. It signs a new
    version of the keyring that adds the key.
 5. The joining program gets the chain, verifies it from the pin, and
@@ -1150,6 +1151,28 @@ keyring that adds the organization to `orgs`.
   with its own key.
 - A local runner of the personal organization does not need an invite
   (section 5.9).
+
+**The name of a requester.** The joiner can be an agent, so the user decides
+the name that the review shows. When an invite of a requester is used, the
+program that made the invite (the TUI or `pasteless invite`) asks before it signs:
+
+```
+Your invitation was used. The requester wants to join as "claude@myproject".
+The sandbox chose this name: Pasteless does not check it.
+Name: [claude@myproject]
+```
+
+- The suggestion is the name that the joiner gave. Enter accepts it, and typing
+  another name replaces it. The program adds the requester with the name of the
+  user.
+- The name has 1 to 64 characters and no control character. A requester of the
+  keyring must not have the name: the program says why it refuses a name, and asks
+  again. The comparison is exact.
+- The program shows the text of the sandbox as safe text (section 4.11).
+- `pasteless invite` needs a terminal for the prompt. Without a terminal, it
+  stops with an error when the invite is used, and it adds no requester.
+- A device, a runner and a member keep the names that their joiners give or that
+  the keyring sets (ADR 0038).
 
 **IDs of runners in an organization.** An organization keyring has at most one runner for each environment ID. The ID of a runner in an organization comes from the join, not from its local ID:
 
@@ -2150,6 +2173,18 @@ decision (section 6.10).
 
 - **Recommendation:** later, before the first use with a team. Decide it
   with the key model of section 5.
+
+### 7.21 Names of requesters (later)
+
+The user decides the name of a requester when the invite is used (section 5.8).
+Three points are open:
+
+- **Rename a requester.** The user can set the name only at the join. A later change
+  needs a keyring change, as `set label` of ADR 0038.
+- **Names that look alike.** The check is exact, so `Sandbox` and `sandbox` can both exist.
+- **A join with no terminal.** A script that makes the invite, for example in the setup
+  of a hosted sandbox (section 7.4), cannot answer the prompt. An option that accepts the
+  suggestion may be needed.
 
 ## 8. Alternatives considered
 
