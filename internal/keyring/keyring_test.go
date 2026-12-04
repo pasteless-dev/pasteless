@@ -1,8 +1,8 @@
 package keyring
 
 import (
-	"crypto/ecdh"
-	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"errors"
 	"strings"
@@ -12,22 +12,26 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
 
-func ed(seed string) ed25519.PrivateKey {
-	s := sha256.Sum256([]byte("ed25519 test key: " + seed))
-	return ed25519.NewKeyFromSeed(s[:])
+func ed(seed string) *mldsa.PrivateKey {
+	s := sha256.Sum256([]byte("mldsa test key: " + seed))
+	k, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), s[:])
+	if err != nil {
+		panic(err)
+	}
+	return k
 }
 
-func x(seed string) *ecdh.PublicKey {
-	s := sha256.Sum256([]byte("x25519 test key: " + seed))
-	k, err := ecdh.X25519().NewPrivateKey(s[:])
+func x(seed string) hpke.PublicKey {
+	s := sha256.Sum256([]byte("mlkem test key: " + seed))
+	k, err := hpke.MLKEM768X25519().NewPrivateKey(s[:])
 	if err != nil {
 		panic(err)
 	}
 	return k.PublicKey()
 }
 
-func kid(seed string) protocol.KeyID    { return protocol.NewKeyID(ed(seed).Public().(ed25519.PublicKey)) }
-func xid(seed string) protocol.X25519ID { return protocol.NewX25519ID(x(seed)) }
+func kid(seed string) protocol.SigKey { return protocol.NewSigKey(ed(seed).PublicKey()) }
+func xid(seed string) protocol.EncKey { return protocol.NewEncKey(x(seed)) }
 
 var t0 = time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 
@@ -39,7 +43,7 @@ func must[T any](v T, err error) T {
 }
 
 // newUser makes a user with one device, named seed+"-laptop".
-func newUser(t *testing.T, seed string) (*UserChain, ed25519.PrivateKey) {
+func newUser(t *testing.T, seed string) (*UserChain, *mldsa.PrivateKey) {
 	t.Helper()
 	k := ed(seed + "-laptop")
 	env, err := NewUserKeyring(k, x(seed+"-laptop"), seed, "laptop")
@@ -54,11 +58,11 @@ func newUser(t *testing.T, seed string) (*UserChain, ed25519.PrivateKey) {
 }
 
 func addRequester(seed string, expires time.Time) UserChange {
-	return UserChange{Add: "requester", Key: kid(seed), X25519: xid(seed), Name: seed, Expires: &expires}
+	return UserChange{Add: "requester", Key: kid(seed), Enc: xid(seed), Name: seed, Expires: &expires}
 }
 
 func addDevice(seed string) UserChange {
-	return UserChange{Add: "device", Key: kid(seed), X25519: xid(seed), Name: seed}
+	return UserChange{Add: "device", Key: kid(seed), Enc: xid(seed), Name: seed}
 }
 
 func TestUserChain(t *testing.T) {
@@ -93,13 +97,13 @@ func TestUserChain(t *testing.T) {
 		t.Error("holders differ")
 	}
 	// Requester expiry.
-	if _, err := c.State(2).Requester(kid("sandbox"), t0); err != nil {
+	if _, err := c.State(2).Requester(kid("sandbox").ID(), t0); err != nil {
 		t.Error(err)
 	}
-	if _, err := c.State(2).Requester(kid("sandbox"), exp); !errors.Is(err, ErrExpiredKey) {
+	if _, err := c.State(2).Requester(kid("sandbox").ID(), exp); !errors.Is(err, ErrExpiredKey) {
 		t.Errorf("at the expiry: %v", err)
 	}
-	if _, err := c.State(2).Requester(kid("nobody"), t0); !errors.Is(err, ErrUnknownKey) {
+	if _, err := c.State(2).Requester(kid("nobody").ID(), t0); !errors.Is(err, ErrUnknownKey) {
 		t.Errorf("unknown: %v", err)
 	}
 }
@@ -196,15 +200,15 @@ func TestUserChainRefusals(t *testing.T) {
 		frac := exp.Add(time.Millisecond)
 		for name, ch := range map[string]UserChange{
 			"nothing":              {},
-			"add and remove":       {Add: "device", Remove: "device", Key: kid("a"), X25519: xid("a"), Name: "a"},
-			"device with expires":  {Add: "device", Key: kid("a"), X25519: xid("a"), Name: "a", Expires: &exp},
-			"requester no expires": {Add: "requester", Key: kid("a"), X25519: xid("a"), Name: "a"},
+			"add and remove":       {Add: "device", Remove: "device", Key: kid("a"), Enc: xid("a"), Name: "a"},
+			"device with expires":  {Add: "device", Key: kid("a"), Enc: xid("a"), Name: "a", Expires: &exp},
+			"requester no expires": {Add: "requester", Key: kid("a"), Enc: xid("a"), Name: "a"},
 			"extra field":          {Remove: "device", Key: kid("a"), Name: "x"},
 			"unknown kind":         {Add: "robot", Key: kid("a")},
-			"bad key":              {Add: "device", Key: "ed25519:00", X25519: xid("a"), Name: "a"},
-			"local time":           {Add: "requester", Key: kid("a"), X25519: xid("a"), Name: "a", Expires: &local},
-			"fractional time":      {Add: "requester", Key: kid("a"), X25519: xid("a"), Name: "a", Expires: &frac},
-			"control in name":      {Add: "device", Key: kid("a"), X25519: xid("a"), Name: "a\nb"},
+			"bad key":              {Add: "device", Key: "mldsa44:00", Enc: xid("a"), Name: "a"},
+			"local time":           {Add: "requester", Key: kid("a"), Enc: xid("a"), Name: "a", Expires: &local},
+			"fractional time":      {Add: "requester", Key: kid("a"), Enc: xid("a"), Name: "a", Expires: &frac},
+			"control in name":      {Add: "device", Key: kid("a"), Enc: xid("a"), Name: "a\nb"},
 		} {
 			if _, err := c.Propose(laptop, ch); err == nil {
 				t.Errorf("%s: accepted", name)
@@ -267,10 +271,10 @@ func TestStateHashIsStable(t *testing.T) {
 		t.Error("the name is not in the hash")
 	}
 	o := &OrgState{Name: "acme", Members: []Member{{User: protocol.Hash("sha256:" + strings.Repeat("b", 64)), Name: "alice",
-		Roles: []string{"admin", "sre"}, Excluded: []protocol.KeyID{}}},
+		Roles: []string{"admin", "sre"}, Excluded: []protocol.SigKey{}}},
 		Runners: []Runner{{kid("run"), xid("run"), "prod", ""}}}
 	o2 := *o
-	o2.Members = []Member{{User: o.Members[0].User, Name: "alice", Roles: []string{"admin"}, Excluded: []protocol.KeyID{}}}
+	o2.Members = []Member{{User: o.Members[0].User, Name: "alice", Roles: []string{"admin"}, Excluded: []protocol.SigKey{}}}
 	o3 := *o
 	o3.Runners = []Runner{{kid("run"), xid("run"), "prod", "production"}}
 	if o.Hash() == o3.Hash() {

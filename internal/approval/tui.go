@@ -880,12 +880,16 @@ func adviceSource(origin string) string {
 	return ""
 }
 
-func shortKey(k protocol.KeyID) string {
-	s := strings.TrimPrefix(string(k), "ed25519:")
-	if len(s) > 8 {
-		s = s[:8] + "…"
+func shortKey(k protocol.SigKey) string { return shortID(string(k.ID())) }
+
+// shortID shortens the text of a key id for the screen: the name of the
+// algorithm and the first 8 hex digits of the hash.
+func shortID(id string) string {
+	name, h, _ := strings.Cut(id, ":")
+	if len(h) > 8 {
+		h = h[:8] + "…"
 	}
-	return "ed25519:" + s
+	return name + ":" + h
 }
 
 // whoLines shows what the keyrings contain, and which runners are online.
@@ -919,7 +923,7 @@ func (m *tuiModel) whoLines() []string {
 	section("Devices")
 	for _, d := range us.Devices {
 		mark := ""
-		if d.Key == id.Device.KeyID() {
+		if d.Key == id.Device.SigKey() {
 			mark = "  (this device)"
 		}
 		l = append(l, fmt.Sprintf("  %-24s %s%s", safe(d.Name), shortKey(d.Key), mark))

@@ -31,7 +31,7 @@ type vectorCase struct {
 type keyringVectors struct {
 	Comment string `json:"comment"`
 	Seeds   struct {
-		Ed25519 string `json:"ed25519_seed_of_key_X"`
+		MLDSA string `json:"mldsa_seed_of_key_X"`
 	} `json:"seeds"`
 	Cases []vectorCase `json:"cases"`
 }
@@ -128,7 +128,7 @@ func vectorCases(t *testing.T) []vectorCase {
 	}
 	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
 		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}},
-		OrgChange{Add: "runner", Key: kid("prod-runner"), X25519: xid("prod-runner"), Env: "prod"})), w.lookup))
+		OrgChange{Add: "runner", Key: kid("prod-runner"), Enc: xid("prod-runner"), Env: "prod"})), w.lookup))
 	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
 		OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"admin", "sre"}})), w.lookup))
 	must0(org.Append(must(org.Propose(ed("bob-laptop"), ref(bob),
@@ -161,7 +161,7 @@ func vectorCases(t *testing.T) []vectorCase {
 	with := func(e protocol.Envelope) []protocol.Envelope {
 		return append(append([]protocol.Envelope(nil), prefix...), e)
 	}
-	addRunner := OrgChange{Add: "runner", Key: kid("r2"), X25519: xid("r2"), Env: "staging"}
+	addRunner := OrgChange{Add: "runner", Key: kid("r2"), Enc: xid("r2"), Env: "staging"}
 	// A chain where bob has only the sre role:
 	org2, _ := NewOrgChain(org.Envelopes()[0], w.lookup)
 	must0(org2.Append(org.Envelopes()[1], w.lookup))
@@ -184,13 +184,13 @@ func vectorCases(t *testing.T) []vectorCase {
 			OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"sre"}})))
 	bad("org: two runners for one environment", "org", users,
 		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
-			OrgChange{Add: "runner", Key: kid("r3"), X25519: xid("r3"), Env: "prod"})))
+			OrgChange{Add: "runner", Key: kid("r3"), Enc: xid("r3"), Env: "prod"})))
 	bad("org: a label equal to the ID of a runner", "org", users,
 		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
-			OrgChange{Add: "runner", Key: kid("r4"), X25519: xid("r4"), Env: "staging", Label: "prod"})))
+			OrgChange{Add: "runner", Key: kid("r4"), Enc: xid("r4"), Env: "staging", Label: "prod"})))
 	bad("org: a label equal to the label of a runner", "org", users,
 		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
-			OrgChange{Add: "runner", Key: kid("r5"), X25519: xid("r5"), Env: "staging", Label: "production, Europe"})))
+			OrgChange{Add: "runner", Key: kid("r5"), Enc: xid("r5"), Env: "staging", Label: "production, Europe"})))
 	bad("org: signer's user keyring version is not known", "org", users,
 		with(craftOrg("alice-laptop", protocol.KeyringRef{Pin: aliceUser1.Pin(), Version: 2}, nil, addRunner)))
 	return cases
@@ -203,8 +203,8 @@ func TestKeyringVectors(t *testing.T) {
 			"from version 1. `ok` cases must verify, and give the pin, the latest version and the hash of the " +
 			"latest state. `refused` cases must be refused as a whole. An org case also lists the user chains " +
 			"that the lookup of user keyrings knows: a user keyring is found by its pin, at the version that the " +
-			"org version names. Keys are Ed25519 and X25519 keys made from the SHA-256 of fixed labels " +
-			"(see keyring_test.go); signatures are deterministic."
+			"org version names. Keys are ML-DSA-44 and MLKEM768-X25519 keys made from the SHA-256 of fixed labels " +
+			"(see keyring_test.go). A signature can differ each time it is made: only its verification is fixed."
 		v.Cases = vectorCases(t)
 		b, err := json.MarshalIndent(v, "", "  ")
 		if err != nil {

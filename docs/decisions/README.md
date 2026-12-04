@@ -51,3 +51,4 @@ wins.
 | [0039](0039-environment-id.md) | The identity of an environment is its environment ID | accepted |
 | [0040](0040-distribution-rpm.md) | Distribution: an .rpm file on the release | accepted |
 | [0041](0041-dnf-repository.md) | A dnf repository on GitHub Pages | accepted |
+| [0042](0042-post-quantum-algorithms.md) | Post-quantum algorithms: ML-KEM for encryption, ML-DSA for signatures | accepted |

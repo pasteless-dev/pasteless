@@ -518,7 +518,7 @@ Each message is in a DSSE envelope (Dead Simple Signing Envelope):
 ```json
 {"payloadType": "application/vnd.pasteless.review.v1+json",
  "payload": "<the message, base64>",
- "signatures": [{"keyid": "ed25519:3f9a…", "sig": "<base64>"}]}
+ "signatures": [{"keyid": "mldsa44:3f9a…", "sig": "<base64>"}]}
 ```
 
 - The signature covers the type and the message together. A signature
@@ -529,7 +529,10 @@ Each message is in a DSSE envelope (Dead Simple Signing Envelope):
   `sha256:<64 lowercase hex digits>`. The lengths make the hash cover the
   type and the message with no ambiguity. Other messages name a message by
   this hash. Every implementation must compute it this way.
-- All signatures are Ed25519.
+- All signatures are ML-DSA-44 (ADR 0042), in the pure mode of FIPS 204 with an
+  empty context.
+- A `keyid` is the id of a key: `mldsa44:` and the 64 hex digits of the SHA-256
+  hash of the public key. The full key is only in the keyrings and in `join`.
 
 ### 4.3 The sealed envelope
 
@@ -538,18 +541,20 @@ recipients:
 
 ```json
 {"sealed": "<encrypted signed envelope, base64>",
- "to": ["x25519:7c21…", "x25519:aa01…"],
+ "to": ["mlkem768x25519:7c21…", "mlkem768x25519:aa01…"],
  "type": "review", "env": "prod", "bytes": 4210}
 ```
 
 - `to`, `type`, `env` and `bytes` are in clear, for routing. They are
   the metadata that pasteless.dev and the relay see.
-- The encryption format is open question 7.1. It must encrypt one
-  message for several recipients.
-- Inside the signed message, `to` names each recipient by its Ed25519
-  key id. The receiver finds the X25519 key of each recipient in the
-  keyrings, and verifies that these keys are the keys in the `to` of
-  the sealed envelope.
+- The encryption format is in ADR 0002 and ADR 0042: HPKE with the KEM
+  MLKEM768-X25519. A key in `to` is the id of the key of a recipient:
+  `mlkem768x25519:` and the 64 hex digits of the SHA-256 hash of the key.
+  At most 64 recipients.
+- Inside the signed message, `to` names each recipient by the id of its
+  signing key. The receiver finds the encryption key of each recipient in
+  the keyrings, and verifies that the ids of these keys are the ids in the
+  `to` of the sealed envelope.
 
 ### 4.4 On the wire
 
@@ -559,7 +564,7 @@ recipients:
   the optional numbers `ref` (chosen by the asker) and `conn` (set by the
   relay or the server, to send answers back). The fields, the answers,
   the error codes and which role may send which frame are in ADR 0007.
-- At most 64 KiB for each frame. Larger content goes in `blob`
+- At most 256 KiB for each frame (ADR 0042). Larger content goes in `blob`
   messages.
 - Each connection starts with `hello`. Each side gives the protocol
   versions that it knows. The other side chooses one, or sends `error`
@@ -606,7 +611,7 @@ package, with test vectors.
 **`request`**
 
 ```json
-{"to": "ed25519:<runner key>",
+{"to": "mldsa44:<runner key>",
  "env": "prod",
  "command": "kubectl get pods -n web",
  "mode": "read",
@@ -644,8 +649,8 @@ package, with test vectors.
 ```json
 {"id": "prod:42",
  "request": "sha256:5891…",
- "to": ["ed25519:<device key>", "ed25519:<device key>"],
- "requester": {"key": "ed25519:7c21…", "name": "laptop sandbox",
+ "to": ["mldsa44:<device key>", "mldsa44:<device key>"],
+ "requester": {"key": "mldsa44:7c21…", "name": "laptop sandbox",
                "user": "sha256:<pin>", "user_name": "alice", "roles": ["sre"]},
  "env": "prod",
  "command": "kubectl get pods -n web",
@@ -722,7 +727,7 @@ or
 ```json
 {"id": "prod:42",
  "request": "sha256:5891…",
- "to": "ed25519:<requester key>",
+ "to": "mldsa44:<requester key>",
  "status": "done", "exit": 0, "flags": ["redacted"],
  "stdout": {"blob": "sha256:…", "bytes": 1234}, "stderr": null,
  "org": {"pin": "sha256:…", "version": 31}}
@@ -735,8 +740,8 @@ or
  "id": "prod:42", "request": "sha256:…", "review": "sha256:…",
  "command": "kubectl get pods -n web", "mode": "read",
  "why": "the login page returns 500, so I check the pods",
- "unhide": [], "expose": [], "requester": "ed25519:7c21…", "user": "sha256:<pin>",
- "decided_by": ["ed25519:aa01…"],
+ "unhide": [], "expose": [], "requester": "mldsa44:7c21…", "user": "sha256:<pin>",
+ "decided_by": ["mldsa44:aa01…"],
  "advice": {"name": "qwen3-8b, prompt v4", "recommendation": "accept", "strength": "strong",
             "mode_correct": true, "mode_strength": "strong", "origin": "command"},
  "no_advice": "",
@@ -812,6 +817,8 @@ exact lines.
 - A connection credential is a signature with a key that a keyring
   contains. pasteless.dev has a copy of the keyrings for this. Thus
   there are no bearer tokens to steal.
+- The client has one server domain name, in one place. Nothing in the
+  protocol depends on the name pasteless.dev.
 
 ### 4.10 What pasteless.dev sees
 
@@ -923,7 +930,9 @@ requests must be signed with the pasteless Skill, and nothing more.
 | **Device key** | The approval UI, at its first start | The directory of the approval UI, or the OS keyring, or a hardware key | Decisions, user keyring versions. For an admin: organization keyring versions and policies | Reviews, history records |
 | **Requester key** | `couldyou --join` | The sandbox | Requests, its `join` | Statuses, outputs |
 
-- Each key is a pair: Ed25519 to sign, X25519 to receive.
+- Each key is a pair: ML-DSA-44 to sign, MLKEM768-X25519 to receive (ADR 0042).
+  A message names a key by its id, the hash of the key. The keyrings and `join`
+  have the full key.
 - One runner key for each runner. Two runners on one host have two
   keys.
 - One device key for each user on each machine. The same device key
@@ -968,9 +977,9 @@ A version:
  "previous": "sha256:<hash of version 8>",
  "first": "sha256:<pin>",
  "changes": [
-   {"add": "requester", "key": "ed25519:…", "x25519": "…",
+   {"add": "requester", "key": "mldsa44:…", "enc": "mlkem768x25519:…",
     "name": "nas sandbox", "expires": "2026-12-03T12:00:00Z"},
-   {"remove": "device", "key": "ed25519:…"}],
+   {"remove": "device", "key": "mldsa44:…"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
 
@@ -978,8 +987,8 @@ The state that the changes give:
 
 ```json
 {"name": "alice",
- "devices":    [{"key": "ed25519:…", "x25519": "…", "name": "laptop"}],
- "requesters": [{"key": "ed25519:…", "x25519": "…", "name": "nas sandbox",
+ "devices":    [{"key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "laptop"}],
+ "requesters": [{"key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "nas sandbox",
                  "expires": "2026-12-03T12:00:00Z"}],
  "orgs":       [{"pin": "sha256:…", "name": "acme"}]}
 ```
@@ -1005,9 +1014,9 @@ A version:
    {"add": "member", "user": "sha256:<pin of a user keyring>",
     "name": "alice", "roles": ["sre"]},
    {"set": "roles", "user": "sha256:<pin of bob>", "roles": ["admin", "sre"]},
-   {"add": "runner", "key": "ed25519:…", "x25519": "…", "env": "prod"},
-   {"set": "label", "key": "ed25519:…", "label": "production, Europe"},
-   {"add": "advisor", "key": "ed25519:…", "x25519": "…", "name": "gpu-box"}],
+   {"add": "runner", "key": "mldsa44:…", "enc": "mlkem768x25519:…", "env": "prod"},
+   {"set": "label", "key": "mldsa44:…", "label": "production, Europe"},
+   {"add": "advisor", "key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "gpu-box"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
 
@@ -1017,9 +1026,9 @@ The state that the changes give:
 {"name": "acme",
  "members": [{"user": "sha256:<pin of a user keyring>", "name": "alice",
               "roles": ["sre"], "excluded": []}],
- "runners": [{"key": "ed25519:…", "x25519": "…", "env": "prod",
+ "runners": [{"key": "mldsa44:…", "enc": "mlkem768x25519:…", "env": "prod",
               "label": "production, Europe"}],
- "advisors": [{"key": "ed25519:…", "x25519": "…", "name": "gpu-box"}]}
+ "advisors": [{"key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "gpu-box"}]}
 ```
 
 - A member is the pin of a user keyring, with roles. The organization
@@ -1789,7 +1798,7 @@ Each question has a recommendation.
 
 ### 7.1 The encryption format
 
-The format must encrypt one message for several X25519 keys.
+The format must encrypt one message for several recipients. It is decided: ADR 0002, changed by ADR 0042.
 
 - **Recommendation:** HPKE (RFC 9180), one encapsulation for each
   recipient, with one content key. Go has a maintained library.
@@ -2072,7 +2081,7 @@ If this is added, the input is explicit, for example `--input FILE`:
 - It is a new field in the signed request, and it is sealed with the
   request.
 - The review shows it, the history keeps it, and the advisor reads it.
-- It has a limit of about 16 KiB, because a frame has 64 KiB. A larger
+- It has a limit of about 16 KiB, so that it fits in a frame. A larger
   input needs blobs that a requester can send.
 - Secrets in the input enter the review and the history. The review
   must say so.

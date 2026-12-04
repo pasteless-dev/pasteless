@@ -2,7 +2,7 @@ package keyring
 
 import (
 	"crypto"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"errors"
 	"fmt"
 	"slices"
@@ -16,18 +16,18 @@ import (
 // roles. Excluded keys are keys of the member that the organization
 // refuses (design 5.12).
 type Member struct {
-	User     protocol.Hash    `json:"user"`
-	Name     string           `json:"name"`
-	Roles    []string         `json:"roles"`
-	Excluded []protocol.KeyID `json:"excluded"`
+	User     protocol.Hash     `json:"user"`
+	Name     string            `json:"name"`
+	Roles    []string          `json:"roles"`
+	Excluded []protocol.SigKey `json:"excluded"`
 }
 
 // Runner is a runner of the organization, and its environment.
 type Runner struct {
-	Key    protocol.KeyID    `json:"key"`
-	X25519 protocol.X25519ID `json:"x25519"`
-	Env    string            `json:"env"`
-	Label  string            `json:"label,omitempty"` // text for people, no authority (ADR 0038)
+	Key   protocol.SigKey `json:"key"`
+	Enc   protocol.EncKey `json:"enc"`
+	Env   string          `json:"env"`
+	Label string          `json:"label,omitempty"` // text for people, no authority (ADR 0038)
 }
 
 // OrgState is the state of an organization keyring after some version.
@@ -59,7 +59,7 @@ func (s *OrgState) Hash() protocol.Hash {
 	e.num(uint64(len(s.Runners)))
 	for _, r := range s.Runners {
 		e.str(string(r.Key))
-		e.str(string(r.X25519))
+		e.str(string(r.Enc))
 		e.str(r.Env)
 		e.str(r.Label)
 	}
@@ -81,7 +81,14 @@ func (m Member) HasRole(role string) bool { return slices.Contains(m.Roles, role
 
 // KeyAllowed reports whether the organization accepts the key of the
 // member (it is not excluded).
-func (m Member) KeyAllowed(k protocol.KeyID) bool { return !slices.Contains(m.Excluded, k) }
+func (m Member) KeyAllowed(k protocol.KeyID) bool {
+	for _, x := range m.Excluded {
+		if x.ID() == k {
+			return false
+		}
+	}
+	return true
+}
 
 // RunnerFor returns the runner of an environment.
 func (s *OrgState) RunnerFor(env string) (Runner, bool) {
@@ -96,7 +103,7 @@ func (s *OrgState) RunnerFor(env string) (Runner, bool) {
 // RunnerKey returns the runner with this key.
 func (s *OrgState) RunnerKey(k protocol.KeyID) (Runner, bool) {
 	for _, r := range s.Runners {
-		if r.Key == k {
+		if r.Key.ID() == k {
 			return r, true
 		}
 	}
@@ -111,22 +118,22 @@ func (s *OrgState) RunnerKey(k protocol.KeyID) (Runner, bool) {
 //	add member       user, roles, and optionally name
 //	remove member    user
 //	set roles        user, roles          (Set is "roles")
-//	add runner       key, x25519, env, and optionally label
+//	add runner       key, enc, env, and optionally label
 //	set label        key, and optionally label (none removes it)
 //	remove runner    key
 //	add exclusion    user, key            (the organization refuses this key)
 //	set name         name
 type OrgChange struct {
-	Add    string            `json:"add,omitempty"`
-	Remove string            `json:"remove,omitempty"`
-	Set    string            `json:"set,omitempty"`
-	User   protocol.Hash     `json:"user,omitempty"`
-	Name   string            `json:"name,omitempty"`
-	Roles  []string          `json:"roles,omitempty"`
-	Key    protocol.KeyID    `json:"key,omitempty"`
-	X25519 protocol.X25519ID `json:"x25519,omitempty"`
-	Env    string            `json:"env,omitempty"`
-	Label  string            `json:"label,omitempty"`
+	Add    string          `json:"add,omitempty"`
+	Remove string          `json:"remove,omitempty"`
+	Set    string          `json:"set,omitempty"`
+	User   protocol.Hash   `json:"user,omitempty"`
+	Name   string          `json:"name,omitempty"`
+	Roles  []string        `json:"roles,omitempty"`
+	Key    protocol.SigKey `json:"key,omitempty"`
+	Enc    protocol.EncKey `json:"enc,omitempty"`
+	Env    string          `json:"env,omitempty"`
+	Label  string          `json:"label,omitempty"`
 }
 
 // OrgVersion is one version of an organization keyring. Signer names the
@@ -148,7 +155,7 @@ const (
 	oName
 	oRoles
 	oKey
-	oX25519
+	oEnc
 	oEnv
 	oLabel
 )
@@ -159,7 +166,7 @@ func (c *OrgChange) fields() int {
 		set bool
 		bit int
 	}{{c.User != "", oUser}, {c.Name != "", oName}, {len(c.Roles) > 0, oRoles},
-		{c.Key != "", oKey}, {c.X25519 != "", oX25519}, {c.Env != "", oEnv}, {c.Label != "", oLabel}} {
+		{c.Key != "", oKey}, {c.Enc != "", oEnc}, {c.Env != "", oEnv}, {c.Label != "", oLabel}} {
 		if f.set {
 			n |= f.bit
 		}
@@ -187,7 +194,7 @@ func (c *OrgChange) kind() (verb, what string, want, opt int, err error) {
 	case c.Set == "roles":
 		return "set", "roles", oUser | oRoles, 0, nil
 	case c.Add == "runner":
-		return "add", "runner", oKey | oX25519 | oEnv, oLabel, nil
+		return "add", "runner", oKey | oEnc | oEnv, oLabel, nil
 	case c.Remove == "runner":
 		return "remove", "runner", oKey, 0, nil
 	case c.Set == "label":
@@ -216,8 +223,8 @@ func (c *OrgChange) validate() error {
 			return err
 		}
 	}
-	if c.X25519 != "" {
-		if _, err := c.X25519.PublicKey(); err != nil {
+	if c.Enc != "" {
+		if _, err := c.Enc.PublicKey(); err != nil {
 			return err
 		}
 	}
@@ -269,13 +276,13 @@ func (v *OrgVersion) Validate() error {
 type orgWork struct {
 	name    string
 	members map[protocol.Hash]Member
-	runners map[protocol.KeyID]Runner
-	removed map[protocol.KeyID]bool // runner keys that were removed in the chain
+	runners map[protocol.SigKey]Runner
+	removed map[protocol.SigKey]bool // runner keys that were removed in the chain
 }
 
-func newOrgWork(s *OrgState, removed map[protocol.KeyID]bool) *orgWork {
+func newOrgWork(s *OrgState, removed map[protocol.SigKey]bool) *orgWork {
 	w := &orgWork{name: s.Name, members: map[protocol.Hash]Member{},
-		runners: map[protocol.KeyID]Runner{}, removed: map[protocol.KeyID]bool{}}
+		runners: map[protocol.SigKey]Runner{}, removed: map[protocol.SigKey]bool{}}
 	for _, m := range s.Members {
 		m.Roles = slices.Clone(m.Roles)
 		m.Excluded = slices.Clone(m.Excluded)
@@ -300,7 +307,7 @@ func (w *orgWork) apply(c *OrgChange) error {
 		if _, ok := w.members[c.User]; ok {
 			return errors.New("keyring: already a member")
 		}
-		w.members[c.User] = Member{User: c.User, Name: c.Name, Roles: slices.Clone(c.Roles), Excluded: []protocol.KeyID{}}
+		w.members[c.User] = Member{User: c.User, Name: c.Name, Roles: slices.Clone(c.Roles), Excluded: []protocol.SigKey{}}
 	case "remove member":
 		if _, ok := w.members[c.User]; !ok {
 			return errors.New("keyring: not a member")
@@ -320,7 +327,7 @@ func (w *orgWork) apply(c *OrgChange) error {
 		if _, ok := w.runners[c.Key]; ok {
 			return errors.New("keyring: runner already in the keyring")
 		}
-		w.runners[c.Key] = Runner{c.Key, c.X25519, c.Env, c.Label}
+		w.runners[c.Key] = Runner{c.Key, c.Enc, c.Env, c.Label}
 	case "remove runner":
 		if _, ok := w.runners[c.Key]; !ok {
 			return errors.New("keyring: no such runner")
@@ -397,7 +404,7 @@ type OrgChain struct {
 	envs    []protocol.Envelope
 	hashes  []protocol.Hash
 	states  []*OrgState
-	removed map[protocol.KeyID]bool
+	removed map[protocol.SigKey]bool
 }
 
 // ParseOrgVersion reads the version in an envelope, without verifying the
@@ -417,8 +424,8 @@ func ParseOrgVersion(env protocol.Envelope) (*OrgVersion, protocol.Hash, error) 
 	return &v, protocol.HashOf(env.PayloadType, payload), nil
 }
 
-func nextOrgState(prev *OrgChain, env protocol.Envelope, users UserLookup) (*OrgVersion, protocol.Hash, *OrgState, map[protocol.KeyID]bool, error) {
-	fail := func(err error) (*OrgVersion, protocol.Hash, *OrgState, map[protocol.KeyID]bool, error) {
+func nextOrgState(prev *OrgChain, env protocol.Envelope, users UserLookup) (*OrgVersion, protocol.Hash, *OrgState, map[protocol.SigKey]bool, error) {
+	fail := func(err error) (*OrgVersion, protocol.Hash, *OrgState, map[protocol.SigKey]bool, error) {
 		return nil, "", nil, nil, err
 	}
 	v, h, err := ParseOrgVersion(env)
@@ -426,7 +433,7 @@ func nextOrgState(prev *OrgChain, env protocol.Envelope, users UserLookup) (*Org
 		return fail(err)
 	}
 	var base *OrgState
-	removed := map[protocol.KeyID]bool{}
+	removed := map[protocol.SigKey]bool{}
 	if prev == nil {
 		if v.Version != 1 {
 			return fail(errors.New("keyring: a chain starts with version 1"))
@@ -475,11 +482,12 @@ func nextOrgState(prev *OrgChain, env protocol.Envelope, users UserLookup) (*Org
 	if err != nil {
 		return fail(err)
 	}
-	lookup := func(id protocol.KeyID) (ed25519.PublicKey, bool) {
-		if _, ok := us.Device(id); !ok || !m.KeyAllowed(id) {
+	lookup := func(id protocol.KeyID) (*mldsa.PublicKey, bool) {
+		d, ok := us.Device(id)
+		if !ok || !m.KeyAllowed(id) {
 			return nil, false
 		}
-		pub, err := id.PublicKey()
+		pub, err := d.Key.PublicKey()
 		return pub, err == nil
 	}
 	if _, _, err := env.Verify(TypeOrgKeyring, lookup); err != nil {

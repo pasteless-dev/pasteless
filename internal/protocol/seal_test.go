@@ -3,7 +3,7 @@ package protocol
 import (
 	"bytes"
 	"crypto/ecdh"
-	"crypto/rand"
+	"crypto/hpke"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -16,17 +16,17 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the test vectors in testdata/vectors")
 
-func xkey(name string) *ecdh.PrivateKey {
-	s := sha256.Sum256([]byte("x25519 test key: " + name))
-	k, err := ecdh.X25519().NewPrivateKey(s[:])
+func xkey(name string) hpke.PrivateKey {
+	s := sha256.Sum256([]byte("mlkem test key: " + name))
+	k, err := encKEM().NewPrivateKey(s[:])
 	if err != nil {
 		panic(err)
 	}
 	return k
 }
 
-func pubs(ks ...*ecdh.PrivateKey) []*ecdh.PublicKey {
-	var out []*ecdh.PublicKey
+func pubs(ks ...hpke.PrivateKey) []hpke.PublicKey {
+	var out []hpke.PublicKey
 	for _, k := range ks {
 		out = append(out, k.PublicKey())
 	}
@@ -48,7 +48,7 @@ func TestSealOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []*ecdh.PrivateKey{a, b} {
+	for _, k := range []hpke.PrivateKey{a, b} {
 		got, err := s2.Open(k)
 		if err != nil || !bytes.Equal(got, msg) {
 			t.Fatalf("open: %q %v", got, err)
@@ -82,7 +82,7 @@ func TestSealRefusals(t *testing.T) {
 	if _, err := Seal(SealedBlob, "e", pubs(a, a), nil); err == nil {
 		t.Error("recipient twice")
 	}
-	var many []*ecdh.PrivateKey
+	var many []hpke.PrivateKey
 	for i := 0; i <= MaxRecipients; i++ {
 		many = append(many, xkey(string(rune('A'+i%26))+strings.Repeat("x", i)))
 	}
@@ -92,18 +92,18 @@ func TestSealRefusals(t *testing.T) {
 	if _, err := Seal(SealedBlob, "e", pubs(a), make([]byte, MaxLine)); err != ErrLineTooLong {
 		t.Errorf("too large: %v", err)
 	}
-	p256, err := ecdh.P256().GenerateKey(rand.Reader)
+	p256, err := hpke.DHKEM(ecdh.P256()).GenerateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Seal(SealedBlob, "e", []*ecdh.PublicKey{p256.PublicKey()}, nil); err == nil {
+	if _, err := Seal(SealedBlob, "e", []hpke.PublicKey{p256.PublicKey()}, nil); err == nil {
 		t.Error("a P-256 recipient")
 	}
 }
 
 // mutations of a valid sealed envelope, which Open must refuse.
-func mutations(s Sealed, otherKey X25519ID) map[string]Sealed {
-	clone := func() Sealed { c := s; c.To = append([]X25519ID(nil), s.To...); return c }
+func mutations(s Sealed, otherKey EncID) map[string]Sealed {
+	clone := func() Sealed { c := s; c.To = append([]EncID(nil), s.To...); return c }
 	out := map[string]Sealed{}
 	m := clone()
 	m.Type = SealedStatus
@@ -145,7 +145,7 @@ func mutations(s Sealed, otherKey X25519ID) map[string]Sealed {
 func TestMutationsRefused(t *testing.T) {
 	a, b := xkey("a"), xkey("b")
 	s, _ := Seal(SealedReview, "prod", pubs(a, b), []byte("secret"))
-	for name, m := range mutations(*s, NewX25519ID(xkey("z").PublicKey())) {
+	for name, m := range mutations(*s, NewEncID(xkey("z").PublicKey())) {
 		if got, err := m.Open(a); err == nil {
 			t.Errorf("%s: opened to %q", name, got)
 		}
@@ -201,22 +201,26 @@ type vectorCase struct {
 type vectors struct {
 	Comment string            `json:"comment"`
 	Suite   vectorSuite       `json:"suite"`
-	Keys    map[string]string `json:"x25519_private_keys_hex"`
+	Keys    map[string]string `json:"private_keys_hex"`
 	Valid   []vectorCase      `json:"valid"`
 	Invalid []vectorCase      `json:"invalid"` // Open must fail
 }
 
 func makeVectors(t *testing.T) vectors {
-	keys := map[string]*ecdh.PrivateKey{"alice": xkey("alice"), "bob": xkey("bob"), "carol": xkey("carol")}
+	keys := map[string]hpke.PrivateKey{"alice": xkey("alice"), "bob": xkey("bob"), "carol": xkey("carol")}
 	v := vectors{
 		Comment: "Sealed envelopes of Pasteless (ADR 0002). `open_with` must open each valid case to " +
 			"plaintext_hex, and must fail on each invalid case. The layout is in internal/protocol/seal.go " +
 			"and docs/decisions/0002-encryption-format.md.",
-		Suite: vectorSuite{"DHKEM(X25519, HKDF-SHA256) 0x0020", "HKDF-SHA256 0x0001", "ChaCha20-Poly1305 0x0003"},
+		Suite: vectorSuite{"MLKEM768-X25519 0x647a", "HKDF-SHA256 0x0001", "ChaCha20-Poly1305 0x0003"},
 		Keys:  map[string]string{},
 	}
 	for n, k := range keys {
-		v.Keys[n] = hex.EncodeToString(k.Bytes())
+		b, err := k.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.Keys[n] = hex.EncodeToString(b)
 	}
 	plain := []byte(`{"payloadType":"application/vnd.pasteless.review.v1+json","payload":"e30=","signatures":[]}`)
 	one, _ := Seal(SealedReview, "prod", pubs(keys["alice"]), plain)
@@ -228,7 +232,7 @@ func makeVectors(t *testing.T) vectors {
 		{Name: "two recipients, second", OpenWith: "bob", Sealed: *two, PlaintextHex: hex.EncodeToString(plain)},
 		{Name: "empty message", OpenWith: "carol", Sealed: *empty, PlaintextHex: ""},
 	}
-	for name, m := range mutations(*two, NewX25519ID(keys["carol"].PublicKey())) {
+	for name, m := range mutations(*two, NewEncID(keys["carol"].PublicKey())) {
 		v.Invalid = append(v.Invalid, vectorCase{Name: name, OpenWith: "alice", Sealed: m})
 	}
 	v.Invalid = append(v.Invalid, vectorCase{Name: "not a recipient", OpenWith: "carol", Sealed: *two})
@@ -267,12 +271,12 @@ func TestSealedVectors(t *testing.T) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
-	priv := func(name string) *ecdh.PrivateKey {
+	priv := func(name string) hpke.PrivateKey {
 		b, err := hex.DecodeString(v.Keys[name])
 		if err != nil {
 			t.Fatal(err)
 		}
-		k, err := ecdh.X25519().NewPrivateKey(b)
+		k, err := encKEM().NewPrivateKey(b)
 		if err != nil {
 			t.Fatal(err)
 		}

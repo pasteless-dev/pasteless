@@ -1,8 +1,8 @@
 package policy
 
 import (
-	"crypto/ecdh"
-	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"errors"
 	"math/rand"
@@ -15,14 +15,18 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
 
-func ed(seed string) ed25519.PrivateKey {
+func ed(seed string) *mldsa.PrivateKey {
 	s := sha256.Sum256([]byte("ed25519 policy test: " + seed))
-	return ed25519.NewKeyFromSeed(s[:])
+	k, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), s[:])
+	if err != nil {
+		panic(err)
+	}
+	return k
 }
 
-func x(seed string) *ecdh.PublicKey {
+func x(seed string) hpke.PublicKey {
 	s := sha256.Sum256([]byte("x25519 policy test: " + seed))
-	k, _ := ecdh.X25519().NewPrivateKey(s[:])
+	k, _ := hpke.MLKEM768X25519().NewPrivateKey(s[:])
 	return k.PublicKey()
 }
 
@@ -288,7 +292,7 @@ func TestVerifyRefusals(t *testing.T) {
 	t.Run("an excluded key", func(t *testing.T) {
 		w := newWorld(t)
 		must0(w.org.Append(must(w.org.Propose(ed("alice-laptop"), ref(w.alice),
-			keyring.OrgChange{Add: "exclusion", User: w.alice.Pin(), Key: protocol.NewKeyID(ed("alice-laptop").Public().(ed25519.PublicKey))})), w.lookup))
+			keyring.OrgChange{Add: "exclusion", User: w.alice.Pin(), Key: protocol.NewSigKey(ed("alice-laptop").PublicKey())})), w.lookup))
 		if _, err := Verify(sign(w.policy(1), "alice-laptop"), w.org, w.lookup); err == nil {
 			t.Fatal("an excluded key signed")
 		}

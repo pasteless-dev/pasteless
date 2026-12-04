@@ -191,7 +191,7 @@ func joinDevice(ctx context.Context, o *Options, iv *invite.Invite) error {
 	}
 	defer c.close()
 	_, x := key.PublicKeys()
-	if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), X25519: x, Name: name}); err != nil {
+	if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: name}); err != nil {
 		return err
 	}
 
@@ -211,7 +211,7 @@ func joinDevice(ctx context.Context, o *Options, iv *invite.Invite) error {
 		if chain.Pin() != iv.Pin {
 			return false, errors.New("the relay sent a keyring with another pin")
 		}
-		return invite.InUserChain(chain, iv, key.KeyID(), o.now()), nil
+		return invite.InUserChain(chain, iv, key.SigKey(), o.now()), nil
 	})
 	if err != nil {
 		return err
@@ -325,7 +325,7 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) error {
 	}
 	defer c.close()
 	_, x := key.PublicKeys()
-	if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), X25519: x, Name: truncate(env, invite.MaxName)}); err != nil {
+	if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: truncate(env, invite.MaxName)}); err != nil {
 		return err
 	}
 
@@ -356,7 +356,7 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) error {
 			org = nil
 			return false, err
 		}
-		return invite.InOrgChain(org, iv, key.KeyID(), ""), nil
+		return invite.InOrgChain(org, iv, key.SigKey(), ""), nil
 	})
 	if err != nil {
 		return err

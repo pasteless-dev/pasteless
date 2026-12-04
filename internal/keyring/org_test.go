@@ -51,7 +51,7 @@ func TestOrgChain(t *testing.T) {
 	}
 	v2 := must(org.Propose(ed("alice-laptop"), ref(alice),
 		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}},
-		OrgChange{Add: "runner", Key: kid("prod-runner"), X25519: xid("prod-runner"), Env: "prod"}))
+		OrgChange{Add: "runner", Key: kid("prod-runner"), Enc: xid("prod-runner"), Env: "prod"}))
 	must0(org.Append(v2, w.lookup))
 	// Bob is not an admin yet. Alice makes him one.
 	v3 := must(org.Propose(ed("alice-laptop"), ref(alice),
@@ -63,7 +63,7 @@ func TestOrgChain(t *testing.T) {
 	must0(org.Append(v4, w.lookup))
 
 	m, _ := org.Latest().Member(alice.Pin())
-	if m.KeyAllowed(kid("stolen")) || !m.KeyAllowed(kid("alice-laptop")) {
+	if m.KeyAllowed(kid("stolen").ID()) || !m.KeyAllowed(kid("alice-laptop").ID()) {
 		t.Error("exclusion")
 	}
 	if r, ok := org.Latest().RunnerFor("prod"); !ok || r.Key != kid("prod-runner") {
@@ -85,20 +85,20 @@ func TestOrgChainRefusals(t *testing.T) {
 		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}})), w.lookup))
 
 	t.Run("a non admin signs", func(t *testing.T) {
-		bad := must(org.Propose(ed("bob-laptop"), ref(bob), OrgChange{Add: "runner", Key: kid("r"), X25519: xid("r"), Env: "e"}))
+		bad := must(org.Propose(ed("bob-laptop"), ref(bob), OrgChange{Add: "runner", Key: kid("r"), Enc: xid("r"), Env: "e"}))
 		if err := org.Append(bad, w.lookup); err == nil {
 			t.Fatal("accepted")
 		}
 	})
 	t.Run("a device of another user signs for the admin", func(t *testing.T) {
-		bad := must(org.Propose(ed("bob-laptop"), ref(alice), OrgChange{Add: "runner", Key: kid("r"), X25519: xid("r"), Env: "e"}))
+		bad := must(org.Propose(ed("bob-laptop"), ref(alice), OrgChange{Add: "runner", Key: kid("r"), Enc: xid("r"), Env: "e"}))
 		if err := org.Append(bad, w.lookup); err == nil {
 			t.Fatal("accepted")
 		}
 	})
 	t.Run("a user keyring version that the holder does not have", func(t *testing.T) {
 		bad := must(org.Propose(ed("alice-laptop"), protocol.KeyringRef{Pin: alice.Pin(), Version: 99},
-			OrgChange{Add: "runner", Key: kid("r"), X25519: xid("r"), Env: "e"}))
+			OrgChange{Add: "runner", Key: kid("r"), Enc: xid("r"), Env: "e"}))
 		if err := org.Append(bad, w.lookup); !errors.Is(err, ErrUnknownUser) {
 			t.Fatal(err)
 		}
@@ -120,22 +120,22 @@ func TestOrgChainRefusals(t *testing.T) {
 	})
 	t.Run("runners", func(t *testing.T) {
 		must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
-			OrgChange{Add: "runner", Key: kid("r1"), X25519: xid("r1"), Env: "prod"})), w.lookup))
+			OrgChange{Add: "runner", Key: kid("r1"), Enc: xid("r1"), Env: "prod"})), w.lookup))
 		if _, err := org.Propose(ed("alice-laptop"), ref(alice),
-			OrgChange{Add: "runner", Key: kid("r2"), X25519: xid("r2"), Env: "prod"}); err == nil {
+			OrgChange{Add: "runner", Key: kid("r2"), Enc: xid("r2"), Env: "prod"}); err == nil {
 			t.Error("two runners for one environment")
 		}
 		if _, err := org.Propose(ed("alice-laptop"), ref(alice),
-			OrgChange{Add: "runner", Key: kid("r1"), X25519: xid("r1"), Env: "other"}); err == nil {
+			OrgChange{Add: "runner", Key: kid("r1"), Enc: xid("r1"), Env: "other"}); err == nil {
 			t.Error("a runner twice")
 		}
 		// Replace: remove and add in one version (design 5.8, --replace).
 		must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
 			OrgChange{Remove: "runner", Key: kid("r1")},
-			OrgChange{Add: "runner", Key: kid("r2"), X25519: xid("r2"), Env: "prod"})), w.lookup))
+			OrgChange{Add: "runner", Key: kid("r2"), Enc: xid("r2"), Env: "prod"})), w.lookup))
 		if _, err := org.Propose(ed("alice-laptop"), ref(alice),
 			OrgChange{Remove: "runner", Key: kid("r2")},
-			OrgChange{Add: "runner", Key: kid("r1"), X25519: xid("r1"), Env: "prod"}); err == nil {
+			OrgChange{Add: "runner", Key: kid("r1"), Enc: xid("r1"), Env: "prod"}); err == nil {
 			t.Error("a removed runner key came back")
 		}
 	})
@@ -148,7 +148,7 @@ func TestOrgChainRefusals(t *testing.T) {
 			return err
 		}
 		must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
-			OrgChange{Add: "runner", Key: kid("r3"), X25519: xid("r3"), Env: "dev", Label: "laptop"})), w.lookup))
+			OrgChange{Add: "runner", Key: kid("r3"), Enc: xid("r3"), Env: "dev", Label: "laptop"})), w.lookup))
 		if r, _ := org.Latest().RunnerFor("dev"); r.Label != "laptop" {
 			t.Errorf("label %q", r.Label)
 		}
@@ -163,8 +163,8 @@ func TestOrgChainRefusals(t *testing.T) {
 		}
 		must0(set("r3", "x"))
 		for name, ch := range map[string]OrgChange{
-			"the ID of another runner":    {Add: "runner", Key: kid("r4"), X25519: xid("r4"), Env: "stage", Label: "dev"},
-			"the label of another runner": {Add: "runner", Key: kid("r4"), X25519: xid("r4"), Env: "stage", Label: "x"},
+			"the ID of another runner":    {Add: "runner", Key: kid("r4"), Enc: xid("r4"), Env: "stage", Label: "dev"},
+			"the label of another runner": {Add: "runner", Key: kid("r4"), Enc: xid("r4"), Env: "stage", Label: "x"},
 			"a control character":         {Set: "label", Key: kid("r3"), Label: "a\x1b[31mb"},
 			"too long":                    {Set: "label", Key: kid("r3"), Label: strings.Repeat("a", MaxName+1)},
 			"an unknown runner":           {Set: "label", Key: kid("nobody"), Label: "y"},

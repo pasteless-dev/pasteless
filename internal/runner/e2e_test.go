@@ -108,7 +108,7 @@ func (e *e2e) startUI() {
 	e.ui = nc
 	_, x := e.id.Device.PublicKeys()
 	e.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
-		Keys: []protocol.X25519ID{protocol.NewX25519ID(x)}, Keyrings: []protocol.KeyringRef{}}})
+		Keys: []protocol.EncID{protocol.NewEncID(x)}, Keyrings: []protocol.KeyringRef{}}})
 	e.publish(e.id.User.Pin(), 1, e.id.User.Envelopes())
 	e.publish(e.id.Org.Pin(), 1, e.id.Org.Envelopes())
 
@@ -180,9 +180,9 @@ func (e *e2e) startRunner() {
 	var b []byte
 	waitFor(e.t, "public.json", func() bool { b, _ = os.ReadFile(pubPath); return len(b) > 0 })
 	var pf struct {
-		Name       string            `json:"name"`
-		Signing    protocol.KeyID    `json:"signing"`
-		Encryption protocol.X25519ID `json:"encryption"`
+		Name       string          `json:"name"`
+		Signing    protocol.SigKey `json:"signing"`
+		Encryption protocol.EncKey `json:"encryption"`
 	}
 	if err := protocol.Decode(b, &pf); err != nil {
 		e.t.Fatal(err)
@@ -223,7 +223,7 @@ func (e *e2e) joinRequester() {
 	pub, x := k.PublicKeys()
 	exp := time.Now().Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
 	v, err := e.id.User.Propose(e.id.Device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewKeyID(pub), X25519: protocol.NewX25519ID(x), Name: "sandbox", Expires: &exp})
+		Key: protocol.NewSigKey(pub), Enc: protocol.NewEncKey(x), Name: "sandbox", Expires: &exp})
 	if err != nil {
 		e.t.Fatal(err)
 	}

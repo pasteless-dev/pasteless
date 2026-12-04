@@ -1,8 +1,8 @@
 package store
 
 import (
-	"crypto/ecdh"
-	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -145,8 +145,8 @@ var ErrNameTaken = errors.New("store: another runner has this name")
 // and signs the default policy for its environment. With replace, a runner
 // that has the name is removed first. It does nothing if this runner is in
 // the keyring already, with this name.
-func (id *Identity) AddLocalRunner(env string, key ed25519.PublicKey, x *ecdh.PublicKey, replace bool) error {
-	keyID := protocol.NewKeyID(key)
+func (id *Identity) AddLocalRunner(env string, key *mldsa.PublicKey, x hpke.PublicKey, replace bool) error {
+	keyID := protocol.NewSigKey(key)
 	if r, ok := id.Org.Latest().RunnerFor(env); ok {
 		if r.Key == keyID {
 			return id.ensurePolicy(env)
@@ -159,7 +159,7 @@ func (id *Identity) AddLocalRunner(env string, key ed25519.PublicKey, x *ecdh.Pu
 	if r, ok := id.Org.Latest().RunnerFor(env); ok {
 		changes = append(changes, keyring.OrgChange{Remove: "runner", Key: r.Key})
 	}
-	changes = append(changes, keyring.OrgChange{Add: "runner", Key: keyID, X25519: protocol.NewX25519ID(x), Env: env})
+	changes = append(changes, keyring.OrgChange{Add: "runner", Key: keyID, Enc: protocol.NewEncKey(x), Env: env})
 	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(), changes...)
 	if err != nil {
 		return err

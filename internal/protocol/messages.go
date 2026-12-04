@@ -148,7 +148,7 @@ type Request struct {
 func (*Request) PayloadType() string { return TypeRequest }
 
 func (r *Request) Validate() error {
-	if _, err := r.To.PublicKey(); err != nil {
+	if err := r.To.Validate(); err != nil {
 		return fmt.Errorf("request: to: %w", err)
 	}
 	if err := checkName("request: env", r.Env, MaxEnv); err != nil {
@@ -307,11 +307,11 @@ func (r *Review) Validate() error {
 		return errors.New("review: bad number of recipients")
 	}
 	for _, k := range r.To {
-		if _, err := k.PublicKey(); err != nil {
+		if err := k.Validate(); err != nil {
 			return fmt.Errorf("review: to: %w", err)
 		}
 	}
-	if _, err := r.Requester.Key.PublicKey(); err != nil {
+	if err := r.Requester.Key.Validate(); err != nil {
 		return fmt.Errorf("review: requester: %w", err)
 	}
 	if !r.Requester.User.valid() {
@@ -465,7 +465,7 @@ func (s *Status) Validate() error {
 	if !s.Request.valid() {
 		return errors.New("status: bad request hash")
 	}
-	if _, err := s.To.PublicKey(); err != nil {
+	if err := s.To.Validate(); err != nil {
 		return fmt.Errorf("status: to: %w", err)
 	}
 	if !oneOf(s.Status, StatusQueued, StatusDone, StatusWithheld, StatusDeclined, StatusRejected, StatusIgnored) {
@@ -553,14 +553,14 @@ func (r *Record) Validate() error {
 	if err := CheckExpose("record", r.Expose); err != nil {
 		return err
 	}
-	if _, err := r.Requester.PublicKey(); err != nil {
+	if err := r.Requester.Validate(); err != nil {
 		return fmt.Errorf("record: requester: %w", err)
 	}
 	if len(r.DecidedBy) > MaxApprover {
 		return errors.New("record: too many deciders")
 	}
 	for _, k := range r.DecidedBy {
-		if _, err := k.PublicKey(); err != nil {
+		if err := k.Validate(); err != nil {
 			return fmt.Errorf("record: decided_by: %w", err)
 		}
 	}

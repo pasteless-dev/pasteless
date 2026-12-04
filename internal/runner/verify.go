@@ -1,7 +1,7 @@
 package runner
 
 import (
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"errors"
 	"fmt"
 	"os"
@@ -120,11 +120,11 @@ func (v *Verifier) Check(s *protocol.Sealed) (*Verified, *Refusal) {
 	case err != nil || !member.KeyAllowed(key):
 		return nil, refuse(protocol.ErrUnknownKey, "the key is not in the keyring")
 	}
-	pub, err := key.PublicKey()
+	pub, err := rq.Key.PublicKey()
 	if err != nil {
 		return nil, refuse(protocol.ErrBadSignature, "bad key")
 	}
-	if _, signers, err := env.Verify(protocol.TypeRequest, func(k protocol.KeyID) (ed25519.PublicKey, bool) {
+	if _, signers, err := env.Verify(protocol.TypeRequest, func(k protocol.KeyID) (*mldsa.PublicKey, bool) {
 		return pub, k == key
 	}); err != nil || len(signers) != 1 {
 		return nil, refuse(protocol.ErrBadSignature, "the signature is not valid")

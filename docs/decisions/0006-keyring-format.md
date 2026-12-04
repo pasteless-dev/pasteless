@@ -114,3 +114,5 @@ refused. They are deterministic (Ed25519 signatures are).
   and an addition.
 
 Docs updated: `design.md` 5.4 and 5.5 (examples and `signer`).
+
+Note (2026-12-04): ADR 0042 changes the keys: a key in a keyring is the full public key, as `mldsa44:<hex>` for signing and `mlkem768x25519:<hex>` for receiving. The field `x25519` is now `enc`. A version has at most 32 changes, because a version must fit in one line of 256 KiB and an `add` is about 6.9 KB. Signatures are not deterministic. This does not matter: the hash of a version covers the payload and not the signature.

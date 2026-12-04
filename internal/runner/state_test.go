@@ -1,7 +1,7 @@
 package runner
 
 import (
-	"crypto/ecdh"
+	"crypto/hpke"
 	"errors"
 	"os"
 	"path/filepath"
@@ -62,7 +62,7 @@ func sealedStatus(t testing.TB, to *store.KeyPair, signer *store.KeyPair, id str
 		t.Fatal(err)
 	}
 	_, x := to.PublicKeys()
-	s, err := protocol.SealEnvelope(protocol.SealedStatus, "prod", []*ecdh.PublicKey{x}, e)
+	s, err := protocol.SealEnvelope(protocol.SealedStatus, "prod", []hpke.PublicKey{x}, e)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,16 +78,16 @@ func TestStateAddAndReopen(t *testing.T) {
 	}
 	e1 := signedRequest(t, req, runner.KeyID(), "prod", "ls", 1)
 	e2 := signedRequest(t, req, runner.KeyID(), "prod", "ls", 2)
-	a, fresh, err := s.Add(e1, req.X25519ID())
+	a, fresh, err := s.Add(e1, req.EncKey())
 	if err != nil || !fresh || a.ID != "prod:1" {
 		t.Fatalf("first: %+v %v %v", a, fresh, err)
 	}
 	// The same bytes get the same ID, and nothing new is written.
-	again, fresh, err := s.Add(e1, req.X25519ID())
+	again, fresh, err := s.Add(e1, req.EncKey())
 	if err != nil || fresh || again != a {
 		t.Fatalf("again: %+v %v %v", again, fresh, err)
 	}
-	b, _, err := s.Add(e2, req.X25519ID())
+	b, _, err := s.Add(e2, req.EncKey())
 	if err != nil || b.ID != "prod:2" {
 		t.Fatalf("second: %+v %v", b, err)
 	}
@@ -122,7 +122,7 @@ func TestStateAddAndReopen(t *testing.T) {
 		t.Fatalf("reopened second: %+v", got)
 	}
 	third := signedRequest(t, req, runner.KeyID(), "prod", "ls", 3)
-	c, _, err := s2.Add(third, req.X25519ID())
+	c, _, err := s2.Add(third, req.EncKey())
 	if err != nil || c.ID != "prod:3" {
 		t.Fatalf("third: %+v %v", c, err)
 	}
@@ -140,7 +140,7 @@ func TestStateRefusesDamagedFiles(t *testing.T) {
 	make := func(t *testing.T) (string, *Entry) {
 		dir := privateDir(t)
 		s, _ := OpenState(dir, "prod")
-		e, _, err := s.Add(signedRequest(t, req, runner.KeyID(), "prod", "ls", 1), req.X25519ID())
+		e, _, err := s.Add(signedRequest(t, req, runner.KeyID(), "prod", "ls", 1), req.EncKey())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -179,7 +179,7 @@ func TestBlobs(t *testing.T) {
 	req := newKey(t)
 	s, _ := OpenState(dir, "prod")
 	_, x := req.PublicKeys()
-	b, err := protocol.Seal(protocol.SealedBlob, "prod", []*ecdh.PublicKey{x}, []byte("output"))
+	b, err := protocol.Seal(protocol.SealedBlob, "prod", []hpke.PublicKey{x}, []byte("output"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestBlobs(t *testing.T) {
 		t.Error("a bad hash was accepted")
 	}
 	// A blob file with other content than its name says is refused.
-	other, _ := protocol.Seal(protocol.SealedBlob, "prod", []*ecdh.PublicKey{x}, []byte("other"))
+	other, _ := protocol.Seal(protocol.SealedBlob, "prod", []hpke.PublicKey{x}, []byte("other"))
 	line, _ := other.Line()
 	os.WriteFile(filepath.Join(dir, "blobs", strings.TrimPrefix(string(h), "sha256:")), line, 0o600)
 	if _, ok := s.Blob(h); ok {

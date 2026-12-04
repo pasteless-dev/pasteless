@@ -246,8 +246,8 @@ func TestErrorCodesOfADR0012(t *testing.T) {
 }
 
 func TestChainFramesSplitAndKeepTheOrder(t *testing.T) {
-	// Versions of about 20 KB each: three of them do not fit in one line.
-	big := strings.Repeat("x", 15000)
+	// Versions of about 100 KB each: three of them do not fit in one line.
+	big := strings.Repeat("x", 70000)
 	var envs []Envelope
 	for i := 0; i < 5; i++ {
 		e := Sign("application/test", []byte(big), testKey("chain"+string(rune('a'+i))))

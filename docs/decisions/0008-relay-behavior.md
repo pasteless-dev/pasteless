@@ -103,3 +103,5 @@ Note (2026-11-29): ADR 0015 renames `couldyou.sock` to `requesters.sock`, and th
 directory `couldyou/` to `requesters/`.
 
 Note (2026-12-01): ADR 0021 adds the socket `advisors.sock` (at most 64 connections) and the routing of jobs and advice. The relay keeps one flag, idle or busy, for each advisor.
+
+Note (2026-12-04): ADR 0042 changes the limit of a line to 256 KiB. It adds a limit for the output queue of a connection: 1 MiB, besides the limit of 64 frames. A connection that goes over it is too slow, and the relay closes it.

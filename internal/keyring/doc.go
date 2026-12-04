@@ -24,7 +24,7 @@ const (
 
 // Limits. A version must fit in one line of protocol.MaxLine bytes.
 const (
-	MaxChanges    = 256
+	MaxChanges    = 32
 	MaxDevices    = 64
 	MaxRequesters = 1024
 	MaxOrgs       = 64
@@ -114,8 +114,8 @@ func checkExpiry(t time.Time) error {
 	return nil
 }
 
-func sortedKeys[V any](m map[protocol.KeyID]V) []protocol.KeyID {
-	out := make([]protocol.KeyID, 0, len(m))
+func sortedKeys[V any](m map[protocol.SigKey]V) []protocol.SigKey {
+	out := make([]protocol.SigKey, 0, len(m))
 	for k := range m {
 		out = append(out, k)
 	}

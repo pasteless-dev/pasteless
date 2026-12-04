@@ -4,8 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/ecdh"
-	"crypto/ed25519"
+	"crypto/hpke"
+	"crypto/mldsa"
 	"encoding/base64"
 	"fmt"
 	"net"
@@ -105,7 +105,7 @@ func (w *world) startApprover() {
 	w.dev = nc
 	_, x := w.id.Device.PublicKeys()
 	h := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
-		Keys: []protocol.X25519ID{protocol.NewX25519ID(x)}, Keyrings: []protocol.KeyringRef{}}
+		Keys: []protocol.EncID{protocol.NewEncID(x)}, Keyrings: []protocol.KeyringRef{}}
 	line, _ := (&protocol.Frame{Hello: h}).Line()
 	protocol.WriteLine(nc, line)
 	w.publish(w.id.User.Pin(), 1, w.id.User.Envelopes())
@@ -122,9 +122,9 @@ func (w *world) startApprover() {
 			if err != nil || f.Join == nil {
 				continue
 			}
-			exists := func(k protocol.KeyID) bool {
+			exists := func(k protocol.SigKey) bool {
 				s := w.id.User.Latest()
-				_, dev := s.Device(k)
+				_, dev := s.Device(k.ID())
 				for _, r := range s.Requesters {
 					if r.Key == k {
 						return true
@@ -226,7 +226,7 @@ type fakeRunner struct {
 	// junkBlob makes the runner send a wrong blob before the right one
 	junkBlob bool
 	// before sends these frames to the asker before the real answer
-	extra func(req *protocol.Request, reqHash protocol.Hash, to *ecdh.PublicKey) []*protocol.Sealed
+	extra func(req *protocol.Request, reqHash protocol.Hash, to hpke.PublicKey) []*protocol.Sealed
 }
 
 func newFakeRunner(w *world, env string) *fakeRunner {
@@ -311,11 +311,11 @@ func (r *fakeRunner) org() protocol.KeyringRef {
 	return protocol.KeyringRef{Pin: r.w.id.Org.Pin(), Version: r.w.id.Org.Version()}
 }
 
-func (r *fakeRunner) requesterKey(k protocol.KeyID) (ed25519.PublicKey, *ecdh.PublicKey, bool) {
+func (r *fakeRunner) requesterKey(k protocol.KeyID) (*mldsa.PublicKey, hpke.PublicKey, bool) {
 	for _, q := range r.w.id.User.Latest().Requesters {
-		if q.Key == k {
-			p, _ := k.PublicKey()
-			x, _ := q.X25519.PublicKey()
+		if q.Key.ID() == k {
+			p, _ := q.Key.PublicKey()
+			x, _ := q.Enc.PublicKey()
 			return p, x, true
 		}
 	}
@@ -330,19 +330,19 @@ func (r *fakeRunner) signStatus(st *protocol.Status) protocol.Envelope {
 	return e
 }
 
-func (r *fakeRunner) sealStatus(st *protocol.Status, to *ecdh.PublicKey) *protocol.Sealed {
-	s, err := protocol.SealEnvelope(protocol.SealedStatus, r.env, []*ecdh.PublicKey{to}, r.signStatus(st))
+func (r *fakeRunner) sealStatus(st *protocol.Status, to hpke.PublicKey) *protocol.Sealed {
+	s, err := protocol.SealEnvelope(protocol.SealedStatus, r.env, []hpke.PublicKey{to}, r.signStatus(st))
 	if err != nil {
 		r.w.t.Errorf("runner: %v", err)
 	}
 	return s
 }
 
-func (r *fakeRunner) sealBlob(data string, to *ecdh.PublicKey) *protocol.BlobRef {
+func (r *fakeRunner) sealBlob(data string, to hpke.PublicKey) *protocol.BlobRef {
 	if data == "" {
 		return nil
 	}
-	s, err := protocol.Seal(protocol.SealedBlob, r.env, []*ecdh.PublicKey{to}, []byte(data))
+	s, err := protocol.Seal(protocol.SealedBlob, r.env, []hpke.PublicKey{to}, []byte(data))
 	if err != nil {
 		r.w.t.Errorf("runner: %v", err)
 	}
@@ -375,8 +375,8 @@ func (r *fakeRunner) serve(br *bufio.Reader) {
 				r.reply(f, protocol.Frame{Error: &protocol.ErrorFrame{Code: protocol.ErrUnknownBlob, Text: "no blob"}})
 			} else {
 				if r.junkBlob {
-					req, _ := r.w.id.User.Latest().Requesters[0].X25519.PublicKey()
-					junk, _ := protocol.Seal(protocol.SealedBlob, r.env, []*ecdh.PublicKey{req}, []byte("junk"))
+					req, _ := r.w.id.User.Latest().Requesters[0].Enc.PublicKey()
+					junk, _ := protocol.Seal(protocol.SealedBlob, r.env, []hpke.PublicKey{req}, []byte("junk"))
 					r.reply(f, protocol.Frame{Sealed: junk})
 				}
 				r.reply(f, protocol.Frame{Sealed: s})
@@ -409,9 +409,9 @@ func (r *fakeRunner) request(f *protocol.Frame) {
 		return
 	}
 	var req protocol.Request
-	var rpub ed25519.PublicKey
-	var rx *ecdh.PublicKey
-	signers, err := env.Open(&req, func(k protocol.KeyID) (ed25519.PublicKey, bool) {
+	var rpub *mldsa.PublicKey
+	var rx hpke.PublicKey
+	signers, err := env.Open(&req, func(k protocol.KeyID) (*mldsa.PublicKey, bool) {
 		p, x, ok := r.requesterKey(k)
 		rpub, rx = p, x
 		return p, ok
@@ -473,7 +473,7 @@ func (r *fakeRunner) request(f *protocol.Frame) {
 }
 
 // reqPub returns the public key of the requester of the world.
-func (w *world) reqPub() ed25519.PublicKey {
+func (w *world) reqPub() *mldsa.PublicKey {
 	k, err := store.ReadKey(store.RequesterKeyPath(w.reqDir))
 	if err != nil {
 		w.t.Fatal(err)

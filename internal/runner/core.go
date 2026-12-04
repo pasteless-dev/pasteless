@@ -2,7 +2,7 @@ package runner
 
 import (
 	"context"
-	"crypto/ecdh"
+	"crypto/hpke"
 	"errors"
 	"fmt"
 	"log"
@@ -92,7 +92,7 @@ func (c *Core) seal(e *Entry, st protocol.Status) (*protocol.Sealed, error) {
 	if err != nil {
 		return nil, err
 	}
-	return protocol.SealEnvelope(protocol.SealedStatus, c.Env, []*ecdh.PublicKey{x}, env)
+	return protocol.SealEnvelope(protocol.SealedStatus, c.Env, []hpke.PublicKey{x}, env)
 }
 
 // settle holds what the history record needs besides the request and the
@@ -207,7 +207,7 @@ func (c *Core) HandleRequest(s *protocol.Sealed) (*Intake, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	e, fresh, err := c.State.Add(v.Envelope, v.Requester.X25519)
+	e, fresh, err := c.State.Add(v.Envelope, v.Requester.Enc)
 	if err != nil {
 		return nil, fmt.Errorf("runner: cannot keep the request: %w", err)
 	}

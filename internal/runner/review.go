@@ -2,7 +2,7 @@ package runner
 
 import (
 	"context"
-	"crypto/ecdh"
+	"crypto/hpke"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,7 +93,7 @@ func (c *Core) life() time.Duration {
 
 type device struct {
 	key protocol.KeyID
-	x   protocol.X25519ID
+	x   protocol.EncKey
 }
 
 // approvers returns the devices that get the review of a request: the devices
@@ -113,9 +113,10 @@ func (c *Core) approvers(it *Item) ([]device, error) {
 			continue // a member whose keyring we cannot read gets nothing
 		}
 		for _, d := range us.Devices {
-			if m.KeyAllowed(d.Key) && !seen[d.Key] {
-				seen[d.Key] = true
-				out = append(out, device{d.Key, d.X25519})
+			id := d.Key.ID()
+			if m.KeyAllowed(id) && !seen[id] {
+				seen[id] = true
+				out = append(out, device{id, d.Enc})
 			}
 		}
 	}
@@ -325,7 +326,7 @@ func (c *Core) makeReview(it *Item, p *prepared, advice *protocol.Advice, noAdvi
 	}
 	req := &it.V.Request
 	to := make([]protocol.KeyID, len(devs))
-	xs := make([]*ecdh.PublicKey, len(devs))
+	xs := make([]hpke.PublicKey, len(devs))
 	for i, d := range devs {
 		to[i] = d.key
 		if xs[i], err = d.x.PublicKey(); err != nil {
@@ -339,7 +340,7 @@ func (c *Core) makeReview(it *Item, p *prepared, advice *protocol.Advice, noAdvi
 	expires := c.now().UTC().Add(c.life()).Truncate(time.Second)
 	rv := protocol.Review{
 		ID: it.Entry.ID, Request: it.Entry.Hash, To: to,
-		Requester: protocol.ReviewRequester{Key: it.V.Requester.Key, Name: it.V.Requester.Name,
+		Requester: protocol.ReviewRequester{Key: it.V.Requester.Key.ID(), Name: it.V.Requester.Name,
 			User: it.V.Member.User, UserName: it.V.Member.Name, Roles: slices.Clone(it.V.Member.Roles)},
 		Env: c.Env, Command: req.Command, Mode: req.Mode,
 		Expose: slices.Clone(req.Expose), Why: req.Why, Facts: p.facts,

@@ -111,9 +111,9 @@ func shellWord(s string) string {
 }
 
 // exists tells the invite code whether a key is in the user keyring.
-func (u *UI) exists(k protocol.KeyID) bool {
+func (u *UI) exists(k protocol.SigKey) bool {
 	s := u.id.User.Latest()
-	if _, ok := s.Device(k); ok {
+	if _, ok := s.Device(k.ID()); ok {
 		return true
 	}
 	for _, r := range s.Requesters {
@@ -184,7 +184,7 @@ func (u *UI) joinRunner(acc *invite.Accepted) bool {
 		u.printf("\nI cannot add this runner: %v\n", err)
 		return false
 	}
-	x, err := acc.Join.X25519.PublicKey()
+	x, err := acc.Join.Enc.PublicKey()
 	if err != nil {
 		u.printf("\nI cannot add this runner: %v\n", err)
 		return false

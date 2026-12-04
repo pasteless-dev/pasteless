@@ -1,7 +1,7 @@
 package store
 
 import (
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"errors"
 	"os"
 	"path/filepath"
@@ -62,11 +62,11 @@ func TestKeyFile(t *testing.T) {
 		t.Errorf("dir mode %v", fi.Mode())
 	}
 	k2, err := ReadKey(path)
-	if err != nil || k2.KeyID() != k.KeyID() || k2.X25519ID() != k.X25519ID() {
+	if err != nil || k2.KeyID() != k.KeyID() || k2.EncKey() != k.EncKey() {
 		t.Fatalf("round trip: %v", err)
 	}
 	// Not the same key for signing and for encryption.
-	if strings.TrimPrefix(string(k.KeyID()), "ed25519:") == strings.TrimPrefix(string(k.X25519ID()), "x25519:") {
+	if strings.TrimPrefix(string(k.KeyID()), "ed25519:") == strings.TrimPrefix(string(k.EncKey()), "x25519:") {
 		t.Error("the two keys are equal")
 	}
 	// A key is never replaced.
@@ -282,11 +282,12 @@ func TestFirstStartAndReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lookup := func(k protocol.KeyID) (ed25519.PublicKey, bool) {
-		if _, ok := id2.User.Latest().Device(k); !ok {
+	lookup := func(k protocol.KeyID) (*mldsa.PublicKey, bool) {
+		d, ok := id2.User.Latest().Device(k)
+		if !ok {
 			return nil, false
 		}
-		pub, err := k.PublicKey()
+		pub, err := d.Key.PublicKey()
 		return pub, err == nil
 	}
 	if _, _, err := e.Verify("t", lookup); err != nil {
@@ -391,7 +392,7 @@ func TestAddLocalRunner(t *testing.T) {
 		t.Fatalf("org version %d", id.Org.Version())
 	}
 	run, ok := id.Org.Latest().RunnerFor("chmd@laptop:code/b")
-	if !ok || run.Key != rk.KeyID() || run.X25519 != rk.X25519ID() {
+	if !ok || run.Key != rk.SigKey() || run.Enc != rk.EncKey() {
 		t.Fatalf("%+v", run)
 	}
 	// The default policy exists, and verifies against the keyrings.
@@ -422,7 +423,7 @@ func TestAddLocalRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, _ = id.Org.Latest().RunnerFor("chmd@laptop:code/b")
-	if run.Key != rk2.KeyID() || id.Org.Version() != 3 || len(id.Org.Latest().Runners) != 1 {
+	if run.Key != rk2.SigKey() || id.Org.Version() != 3 || len(id.Org.Latest().Runners) != 1 {
 		t.Fatalf("%+v v%d", run, id.Org.Version())
 	}
 	// The old runner key can not come back.

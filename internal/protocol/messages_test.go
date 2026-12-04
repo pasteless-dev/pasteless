@@ -3,7 +3,6 @@ package protocol
 import (
 	"bufio"
 	"bytes"
-	"crypto/ed25519"
 	"io"
 	"strings"
 	"testing"
@@ -12,7 +11,7 @@ import (
 
 func h(c string) Hash { return Hash("sha256:" + strings.Repeat(c, 64)) }
 
-func kid(seed string) KeyID { return NewKeyID(testKey(seed).Public().(ed25519.PublicKey)) }
+func kid(seed string) KeyID { return NewKeyID(testKey(seed).PublicKey()) }
 
 func ref() KeyringRef { return KeyringRef{Pin: h("a"), Version: 9} }
 
@@ -91,7 +90,7 @@ func TestRequestRefusals(t *testing.T) {
 		"why control":      func(r *Request) { r.Why = "a\tb" },
 		"short nonce":      func(r *Request) { r.Nonce = "ab" },
 		"upper nonce":      func(r *Request) { r.Nonce = strings.Repeat("B1", 16) },
-		"bad runner key":   func(r *Request) { r.To = "ed25519:00" },
+		"bad runner key":   func(r *Request) { r.To = "mldsa44:00" },
 		"empty env":        func(r *Request) { r.Env = "" },
 		"bad pin":          func(r *Request) { r.User.Pin = "sha256:zz" },
 		"version zero":     func(r *Request) { r.User.Version = 0 },
@@ -275,7 +274,7 @@ func TestWriteLine(t *testing.T) {
 func TestHello(t *testing.T) {
 	ok := []Hello{
 		{Protocol: []int{1}, Role: RoleRunner, Env: "prod"},
-		{Protocol: []int{1, 2}, Role: RoleDevice, Keys: []X25519ID{NewX25519ID(xkey("d").PublicKey())}, Keyrings: []KeyringRef{ref()}},
+		{Protocol: []int{1, 2}, Role: RoleDevice, Keys: []EncID{NewEncID(xkey("d").PublicKey())}, Keyrings: []KeyringRef{ref()}},
 		{Protocol: []int{1}, Role: RoleRequester},
 	}
 	for _, x := range ok {
@@ -287,7 +286,7 @@ func TestHello(t *testing.T) {
 		{Role: RoleRunner, Env: "prod"},
 		{Protocol: []int{1}, Role: RoleRunner},
 		{Protocol: []int{1}, Role: RoleDevice, Env: "prod"},
-		{Protocol: []int{1}, Role: RoleRequester, Keys: []X25519ID{NewX25519ID(xkey("d").PublicKey())}},
+		{Protocol: []int{1}, Role: RoleRequester, Keys: []EncID{NewEncID(xkey("d").PublicKey())}},
 		{Protocol: []int{1}, Role: "admin"},
 		{Protocol: []int{0}, Role: RoleRequester},
 	}

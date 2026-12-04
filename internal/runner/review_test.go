@@ -1,7 +1,7 @@
 package runner
 
 import (
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"slices"
 	"strings"
 	"testing"
@@ -25,7 +25,7 @@ func (w *world) openReview(s *protocol.Sealed, device *store.KeyPair) (*protocol
 	}
 	pub, _ := w.runner.PublicKeys()
 	var rv protocol.Review
-	if _, err := env.Open(&rv, func(k protocol.KeyID) (ed25519.PublicKey, bool) {
+	if _, err := env.Open(&rv, func(k protocol.KeyID) (*mldsa.PublicKey, bool) {
 		return pub, k == w.runner.KeyID()
 	}); err != nil {
 		w.t.Fatal(err)

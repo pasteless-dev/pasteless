@@ -55,3 +55,5 @@ Note (2026-11-28): ADR 0013 adds the field `expose` (a sorted list, at most 8
 entries) to `request`, `review` and `record`.
 
 Note (2026-12-01): ADR 0026 replaces the field `label` (64 characters) with `why` (128 characters). Both are optional.
+
+Note (2026-12-04): ADR 0042 changes two limits: a review is sealed for at most 64 devices, and a line has at most 262,144 bytes (256 KiB) without the newline. A key in a message is the id of the key, not the key.

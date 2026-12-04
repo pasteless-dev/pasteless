@@ -103,3 +103,5 @@ must do. An implementation that seals is checked by Go opening its output.
 
 Docs updated: none yet (`design.md` 4.3 and 7.1 should point to this ADR
 once it is accepted).
+
+Note (2026-12-04): ADR 0042 changes the suite: the KEM is MLKEM768-X25519 (0x647a). An entry of a recipient has 1168 bytes (`enc` of 1120 bytes, and 48 bytes of the wrapped key). The text of a recipient in `to` and in the context is the id of its key: `mlkem768x25519:` and the 64 hex digits of the SHA-256 hash of the key. An envelope has at most 64 recipients, in a line of at most 256 KiB. The rest of this ADR is valid.

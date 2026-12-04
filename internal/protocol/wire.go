@@ -11,7 +11,7 @@ import (
 
 // MaxLine is the largest envelope on the wire (design 4.4). Larger content
 // goes in blobs.
-const MaxLine = 64 << 10
+const MaxLine = 256 << 10
 
 // ErrLineTooLong is returned by ReadLine for a line over the limit.
 var ErrLineTooLong = errors.New("protocol: line too long")
@@ -75,7 +75,7 @@ type Hello struct {
 	Protocol []int        `json:"protocol"`
 	Role     Role         `json:"role"`
 	Env      string       `json:"env,omitempty"`  // a runner: its environment
-	Keys     []X25519ID   `json:"keys,omitempty"` // a device: its X25519 keys
+	Keys     []EncID      `json:"keys,omitempty"` // a device: the ids of its encryption keys
 	Keyrings []KeyringRef `json:"keyrings"`       // what the sender knows
 }
 
@@ -107,7 +107,7 @@ func (h *Hello) Validate() error {
 		return errors.New("hello: too many entries")
 	}
 	for _, k := range h.Keys {
-		if _, err := k.PublicKey(); err != nil {
+		if err := k.Validate(); err != nil {
 			return fmt.Errorf("hello: %w", err)
 		}
 	}
