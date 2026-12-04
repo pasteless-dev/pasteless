@@ -27,9 +27,9 @@ const (
 )
 
 const (
-	// defaultAutoLevel is the level of each runner when the UI starts. A decline never
-	// makes a command run.
-	defaultAutoLevel = autoDeny
+	// defaultAutoLevel is the level of each runner when the UI starts: the UI decides
+	// nothing until the user turns it on (design 6.11).
+	defaultAutoLevel = autoOff
 	// autoPause is how long the UI waits before it approves a review by itself. Any key
 	// stops it.
 	autoPause  = 3 * time.Second

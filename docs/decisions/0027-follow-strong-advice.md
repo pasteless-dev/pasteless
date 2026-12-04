@@ -117,4 +117,6 @@ decision would be a claim that nobody can verify, and a reader could trust it by
 
 Docs updated: `docs/design.md` section 6.11 and section 6.1 (the keys); ADR 0025 has a note.
 
+Note (2026-12-04): The start level is `off`, not `1`. This is a choice about how the UI works, and it is not an ADR (`CLAUDE.md`, section Rules): design 6.11 decides it, and the section "The start level is `1`" above does not apply.
+
 Note (2026-12-04): The keys `+` and `-` replace the keys `0` to `3`. They move the level one step. The line of the level is above the line of the keys, and its text is `RUNNER · Auto-follow advice: LEVEL   cycle with +/-`. Design 6.11 has the levels and the text.

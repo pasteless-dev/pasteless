@@ -40,9 +40,20 @@ func advice(rec, strength string, modeCorrect bool, modeStrength string) func(*p
 
 func allowed(rv *protocol.Review) { rv.AutoAcceptable, rv.Blockers = true, []string{} }
 
-func TestAutoStartsOnDenyAlways(t *testing.T) {
+func TestAutoStartsOff(t *testing.T) {
 	h := newTUIHarness(t)
 	delete(h.m.levels, "dev") // the default of the UI
+	h.frames()
+	h.mustContain("runner dev", "dev · Auto-follow advice: off", "cycle with +/-")
+	h.review(advice("reject", "strong", true, "strong"))
+	if ds := h.decisions(); len(ds) != 0 {
+		t.Fatalf("decided at the start level: %+v", ds)
+	}
+}
+
+func TestAutoDeclinesAtStrongReject(t *testing.T) {
+	h := newTUIHarness(t)
+	h.level("dev", autoDeny)
 	h.frames()
 	h.mustContain("runner dev", "dev · Auto-follow advice: strong reject", "cycle with +/-")
 	h.frames()
@@ -289,9 +300,10 @@ func TestAutoLevelsAreForEachRunner(t *testing.T) {
 	}
 	// On prod, the status line is about prod, and the header says that dev accepts.
 	h.key("n")
-	h.mustContain("runner prod, 2 of 2", "ON PROD", "prod · Auto-follow advice: strong reject", "cycle with +/-",
+	h.mustContain("runner prod, 2 of 2", "ON PROD", "prod · Auto-follow advice: off", "cycle with +/-",
 		"dev accepts reads", "Auto: waits for you — following strong accepts is off for prod (press +)")
-	// + changes prod, and not dev.
+	// + changes prod, and not dev. Two steps go from off to accepting reads.
+	h.key("+")
 	h.key("+")
 	h.mustContain("Approving prod:1", "dev accepts reads")
 	if h.m.levelOf("dev") != autoAcceptRead {
