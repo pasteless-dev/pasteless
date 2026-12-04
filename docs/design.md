@@ -1765,7 +1765,7 @@ The runner applies a decision like this:
     review in the same way.
   - A request declared `irreversible` is never approved by the UI. A
     reversible command is a `read` or a `write`.
-- The start level of each runner is strong reject. A level stays for the whole run of
+- The start level of each runner is off. A level stays for the whole run of
   the UI, and it is not kept between two runs.
 - The keys `+` and `-` move the level of the runner on the screen one step up
   or down. They stop at the ends. The highest level shows a warning, because a
