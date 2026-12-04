@@ -43,8 +43,8 @@ names what the user approves. The user does not want to choose a name before the
 - A script cannot make an invite for a requester with no terminal. The tests of the invite use a
   terminal (tmux), as `test/smoke.sh` does.
 - The program shows text of the sandbox, so it must write it as `safe` text (design 4.11).
-- The file `requester.json` has a field `name`. I found no code that reads it. The joiner keeps its
-  suggestion there, and it can differ from the name in the keyring. The field goes.
+- The file `requester.json` has a field `name`. I found no code that reads it. The joiner does not know
+  the name that the user chooses, so the field goes.
 - The example `examples/sandbox/sandbox.sh` gives `--name claude@PROJECT` to the user as an example.
 
 Rejected:
