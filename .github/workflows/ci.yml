@@ -139,6 +139,8 @@ jobs:
         run: |
           mkdir -p ~/.config/containers
           printf '[containers]\ncgroups = "disabled"\n[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' >~/.config/containers/containers.conf
+          # The test sets XDG_CONFIG_HOME, so podman would not find the file.
+          echo "CONTAINERS_CONF=$HOME/.config/containers/containers.conf" >>"$GITHUB_ENV"
       - run: go build -o "$RUNNER_TEMP/bin/" ./cmd/...
       - run: test/sandbox.sh "$RUNNER_TEMP/bin" ${{ matrix.runtime }}
 
