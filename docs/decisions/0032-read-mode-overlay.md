@@ -53,5 +53,8 @@ the tests with each. 0.11.0 and 0.12.0 pass the probe. The older ones stop with 
 --overlay-src`, the runner falls back to a read-only file system, and the other tests pass. So the
 sandbox works on 0.6.1, and the layer needs 0.11.0.
 
+Note (2026-12-05): the CI builds only bwrap 0.6.1, 0.10.0 and 0.11.0, to spend fewer minutes of the
+quota. The other versions passed when this ADR was built.
+
 Docs updated: `docs/design.md` section 6.3; ADR 0012 (the open question on the version is
 closed); the todo.
