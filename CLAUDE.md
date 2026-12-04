@@ -30,11 +30,14 @@ option. Less code is better code.
   needs a complex design, say so and show the simple option first. The
   user decides.
 
-This rule does not override a security rule. A simple design that is not
+This section does not override a security rule. A simple design that is not
 safe is not allowed.
 
 ## Layout
 
+- `cmd/`: the programs.
+- `internal/`: the code, with one package for each part.
+- `testdata/`: the test vectors and the other data of the tests.
 - `docs/design.md`: living doc. The protocol and the design, as they are now.
 - `docs/decisions/`: ADRs. They say why, and are not rewritten. A new ADR
   supersedes an old one. `README.md` there is the index with the status of
@@ -52,11 +55,11 @@ safe is not allowed.
   complete and open source.** The runner, the approval UI and `couldyou`
   build and run with no closed-source code. If pasteless.dev is down,
   everything on the same host must keep working.
-- **From host to host, the preferred way for a client to talk to a server
-  is through the protocol in `docs/design.md`.** pasteless.dev is the
-  preferred server. The client never links, imports or builds against
-  closed code. If the client needs something that the protocol does not
-  say, write it in the protocol first, then raise it. Do not depend on
+- **From host to host, a client must talk to a server through the
+  protocol in `docs/design.md`.** pasteless.dev is the preferred server.
+  The client never links, imports or builds against closed code. If the
+  client needs something that the protocol does not say, write it in the
+  protocol first, then raise it in the conversation. Do not depend on
   server internals.
 - **The server is not hard-coded.** The client assumes one server domain
   name, held in one place. It does not assume that the name is
