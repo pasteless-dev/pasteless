@@ -98,7 +98,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | A passphrase for the device key; the OS keyring and hardware keys | [ADR 0010](decisions/0010-key-and-state-storage.md) | later |
 | Other systems than Linux; file locks on network file systems | ADR 0010 | later |
 | Confirmation before the UI signs a join; invites on disk; names; a shorter secret; the invite of a member | ADR 0011 | v1 |
-| Requester names: rename a requester later; names that look alike (case) | [ADR 0043](decisions/0043-invite-names-requester.md) (Open questions) | v1 |
+| Requester names: rename a requester later; names that look alike (case); a join with no terminal | [ADR 0043](decisions/0043-user-confirms-requester-name.md) (Open questions) | v1 |
 | `hello` has no answer, so a client cannot learn the version | ADR 0012, ADR 0008 | v1 |
 | The approval UI gets the runner key from `public.json`, not through the relay | ADR 0012 | v1 |
 | Large outputs: several blobs, or a limit from the policy | ADR 0012 | later |
