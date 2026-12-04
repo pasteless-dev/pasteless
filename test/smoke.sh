@@ -46,7 +46,8 @@ wait_screen "Nothing is waiting on"
 pgrep -f "pasteless serve --data-dir $data" >/dev/null || fail "no runner process"
 
 # A requester joins with an invite, and asks for one command.
-"$bin/pasteless" invite --data-dir "$data" >"$tmp/invite" 2>&1 &
+# The answer to the question about the name: enter takes the name that couldyou suggests.
+printf '\n' | "$bin/pasteless" invite --data-dir "$data" >"$tmp/invite" 2>&1 &
 i=0
 until grep -q 'pasteless-invite-v1' "$tmp/invite"; do
 	i=$((i + 1))

@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
@@ -108,6 +109,10 @@ type tuiModel struct {
 	// on the screen.
 	asks []ask
 
+	// The questions about the name of a requester, when an invite is used (design 5.8). The
+	// first one is on the screen.
+	namings []*naming
+
 	notice   string
 	noticeAt time.Time
 	err      error // the reason why the UI stops, if it is not the user
@@ -126,6 +131,74 @@ type (
 		err  error
 	}
 )
+
+// naming is the question about the name of a requester. The input starts empty: enter accepts
+// the suggestion of the joiner, which is in acc.Join.Name.
+type naming struct {
+	acc   *invite.Accepted
+	input string
+	err   string
+}
+
+// editInput changes the text of a one-line input with a key. It returns false for a key that
+// does not edit.
+func editInput(s *string, k tea.KeyMsg) bool {
+	switch k.Type {
+	case tea.KeyBackspace:
+		if r := []rune(*s); len(r) > 0 {
+			*s = string(r[:len(r)-1])
+		}
+	case tea.KeyRunes, tea.KeySpace:
+		*s += string(k.Runes)
+	default:
+		return false
+	}
+	return true
+}
+
+// nameKey handles the keys of the question about a name. enter adds the requester with the
+// name, and esc does not add it.
+func (m *tuiModel) nameKey(k tea.KeyMsg) {
+	n := m.namings[0]
+	switch k.Type {
+	case tea.KeyEsc:
+		m.namings = m.namings[1:]
+		m.setNotice("I did not add the requester.")
+	case tea.KeyEnter:
+		name := strings.TrimSpace(n.input)
+		if name == "" {
+			name = n.acc.Join.Name
+		}
+		if err := m.u.requesterNameError(name); err != nil {
+			n.err = err.Error()
+			return
+		}
+		m.namings = m.namings[1:]
+		n.acc.Join.Name = name
+		if m.u.addJoined(n.acc) && m.overlay == overlayInvite {
+			m.overlay = overlayNone
+		}
+	default:
+		if editInput(&n.input, k) {
+			n.err = ""
+		}
+	}
+}
+
+func (n *naming) lines() []string {
+	l := []string{styleBold.Render("Your invitation was used."),
+		fmt.Sprintf("The requester wants to join as \"%s\".", safe(n.acc.Join.Name)),
+		styleDim.Render("The sandbox chose this name: Pasteless does not check it."), ""}
+	shown := n.input
+	if shown == "" {
+		shown = n.acc.Join.Name
+	}
+	l = append(l, "  Name: "+safe(shown)+"█")
+	if n.err != "" {
+		l = append(l, "", styleBad.Render("  "+n.err))
+	}
+	return append(l, "", styleDim.Render("  enter adds the requester with this name, esc does not add it"))
+}
 
 // ask is a question with the answers y and n. `replace` is the second question
 // about a runner: its name is taken.
@@ -235,7 +308,12 @@ func (m *tuiModel) pullNotices() {
 func (m *tuiModel) onFrame(f *protocol.Frame) {
 	switch {
 	case f.Join != nil:
-		if m.u.onJoin(f.Join) && m.overlay == overlayInvite {
+		acc := m.u.acceptJoin(f.Join)
+		switch {
+		case acc == nil:
+		case acc.Invite.Kind == invite.KindRequester:
+			m.namings = append(m.namings, &naming{acc: acc}) // the user decides the name
+		case m.u.addJoined(acc) && m.overlay == overlayInvite:
 			m.overlay = overlayNone
 		}
 	case f.Error != nil:
@@ -529,6 +607,10 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 		m.answer(key)
 		return false, nil
 	}
+	if len(m.namings) > 0 {
+		m.nameKey(k)
+		return false, nil
+	}
 	switch m.overlay {
 	case overlayHelp:
 		m.overlay = overlayNone
@@ -687,12 +769,8 @@ func (m *tuiModel) inviteKey(k tea.KeyMsg) tea.Cmd {
 			m.inv.stage, m.inv.input, m.inv.err = invPick, "", ""
 		case tea.KeyEnter:
 			m.makeInvite(strings.TrimSpace(m.inv.input))
-		case tea.KeyBackspace:
-			if r := []rune(m.inv.input); len(r) > 0 {
-				m.inv.input = string(r[:len(r)-1])
-			}
-		case tea.KeyRunes, tea.KeySpace:
-			m.inv.input += string(k.Runes)
+		default:
+			editInput(&m.inv.input, k)
 		}
 	case invShown:
 		switch key {
@@ -1025,6 +1103,13 @@ func (m *tuiModel) bodyLines() []string {
 	if len(m.asks) > 0 {
 		return append(wrap(m.asks[0].text(), w, "  "), "", "  Press y for yes, n for no.")
 	}
+	if len(m.namings) > 0 {
+		var out []string
+		for _, line := range m.namings[0].lines() {
+			out = append(out, wrap(line, w, "")...)
+		}
+		return out
+	}
 	switch m.overlay {
 	case overlayHelp:
 		return helpLines()
@@ -1180,6 +1265,9 @@ func (m *tuiModel) lastText(d lastDecision) string {
 func (m *tuiModel) keysLine() string {
 	if len(m.asks) > 0 {
 		return " y yes   n no   q quit"
+	}
+	if len(m.namings) > 0 {
+		return " enter add the requester   esc do not add it"
 	}
 	var k []string
 	if r := m.current(); m.overlay == overlayNone && r != nil {

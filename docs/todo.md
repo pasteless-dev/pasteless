@@ -97,7 +97,8 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Separation of duties; one policy for all environments; names of services (the matching of `always_ask` is in ADR 0014) | ADR 0009 | v1 |
 | A passphrase for the device key; the OS keyring and hardware keys | [ADR 0010](decisions/0010-key-and-state-storage.md) | later |
 | Other systems than Linux; file locks on network file systems | ADR 0010 | later |
-| Confirmation before the UI signs a join; invites on disk; names; a shorter secret; the invite of a member | ADR 0011 | v1 |
+| Confirmation before the UI signs a join (only the name of a requester is confirmed, design 5.8); invites on disk; a shorter secret; the invite of a member | ADR 0011 | v1 |
+| Requester names: rename a requester later; names that look alike (case); a join with no user | [design 7.21](design.md#721-names-of-requesters-later) | later |
 | `hello` has no answer, so a client cannot learn the version | ADR 0012, ADR 0008 | v1 |
 | The approval UI gets the runner key from `public.json`, not through the relay | ADR 0012 | v1 |
 | Large outputs: several blobs, or a limit from the policy | ADR 0012 | later |

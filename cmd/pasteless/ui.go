@@ -77,7 +77,7 @@ func runInvite(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o := approval.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true, In: strings.NewReader(""), Out: os.Stdout}
+	o := approval.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true, In: os.Stdin, Out: os.Stdout}
 	err := approval.RunInvite(ctx, o, approval.InviteOptions{Kind: kind, Env: *env, Replace: *replace, Life: *life})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)

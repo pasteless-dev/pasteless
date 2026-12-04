@@ -234,7 +234,7 @@ func (e *e2e) joinRequester() {
 		e.t.Fatal(err)
 	}
 	e.publish(e.id.User.Pin(), e.id.User.Version(), []protocol.Envelope{v})
-	rf, err := store.NewRequesterFile(e.id.User.Pin(), e.name, "sandbox")
+	rf, err := store.NewRequesterFile(e.id.User.Pin(), e.name)
 	if err != nil {
 		e.t.Fatal(err)
 	}

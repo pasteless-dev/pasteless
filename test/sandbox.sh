@@ -59,7 +59,8 @@ echo envrc >"$tmp/plt-wt/.envrc"
 sandbox() { sh "$src/examples/sandbox/sandbox.sh" "$@"; }
 
 # A container joins with an invite.
-"$bin/pasteless" invite --data-dir "$data" >"$tmp/invite" 2>&1 &
+# The answer to the question about the name: enter takes the name that the container suggests.
+printf '\n' | "$bin/pasteless" invite --data-dir "$data" >"$tmp/invite" 2>&1 &
 i=0
 until grep -q 'pasteless-invite-v1' "$tmp/invite"; do
 	i=$((i + 1))
@@ -68,6 +69,14 @@ until grep -q 'pasteless-invite-v1' "$tmp/invite"; do
 done
 str=$(grep -o 'pasteless-invite-v1[^ ]*' "$tmp/invite" | head -1)
 sandbox couldyou --join "$str" >"$tmp/join" 2>&1 || { cat "$tmp/join"; fail "couldyou --join in the container"; }
+
+# The container suggested the name of the project, and not a name that it made up.
+i=0
+until grep -q 'Added the requester "plt-proj"' "$tmp/invite"; do
+	i=$((i + 1))
+	[ "$i" -le 100 ] || fail "the requester was not added with the name of the project: $(cat "$tmp/invite")"
+	sleep 0.1
+done
 
 # A new container of the same project has the key, and a command that the user approves runs.
 sandbox couldyou --why "sandbox test" echo hello-from-container >"$tmp/out" 2>&1 &

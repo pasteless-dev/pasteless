@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -124,19 +125,88 @@ func (u *UI) exists(k protocol.SigKey) bool {
 	return false
 }
 
-// onJoin handles a `join` frame (ADR 0011, ADR 0015). A join that is not valid
-// gets no answer: the UI writes it on the terminal, and does nothing else. It
-// returns true when it added a key to a keyring.
-func (u *UI) onJoin(jf *protocol.JoinFrame) bool {
+// onJoin handles a `join` frame in a program that reads the answers from its input
+// (ADR 0011, ADR 0015). It returns true when it added a key to a keyring. It returns an
+// error when the user gives no answer to the question about a name.
+func (u *UI) onJoin(jf *protocol.JoinFrame) (bool, error) {
+	acc := u.acceptJoin(jf)
+	if acc == nil {
+		return false, nil
+	}
+	if acc.Invite.Kind == invite.KindRequester {
+		name, err := u.askName(acc.Join.Name)
+		if err != nil {
+			return false, err
+		}
+		acc.Join.Name = name
+	}
+	return u.addJoined(acc), nil
+}
+
+// acceptJoin checks a `join` frame against the invites of this program. A join that is not
+// valid gets no answer: the UI writes it on the terminal, and does nothing else. It returns
+// nil for a join that it does not accept.
+func (u *UI) acceptJoin(jf *protocol.JoinFrame) *invite.Accepted {
 	u.reload() // another program can have signed a version
 	acc, err := u.inv.Handle(jf, u.exists)
 	if errors.Is(err, invite.ErrUnknownInvite) {
-		return false // an invite of another program: it answers
+		return nil // an invite of another program: it answers
 	}
 	if err != nil {
 		u.printf("\nI ignored a join: %v\n", err)
-		return false
+		return nil
 	}
+	return acc
+}
+
+// requesterNameError says why a name of a requester is not valid, or returns nil. A
+// requester that has not expired must not have the name: an old requester can keep its name
+// in the keyring, and its sandbox must be able to join again (design 5.8).
+func (u *UI) requesterNameError(name string) error {
+	if invite.CheckName(name) != nil {
+		return fmt.Errorf("the name has 1 to %d characters, and no control character", invite.MaxName)
+	}
+	now := u.now()
+	for _, r := range u.id.User.Latest().Requesters {
+		if r.Name == name && now.Before(r.Expires) {
+			return fmt.Errorf("a requester has the name \"%s\" already", safe(name))
+		}
+	}
+	return nil
+}
+
+// askName asks the user for the name of a requester, on the output and the input of the
+// program. Enter accepts the suggestion of the joiner. It asks again for a name that is not
+// valid. With no answer (the end of the input), it returns an error.
+func (u *UI) askName(suggestion string) (string, error) {
+	if u.in == nil {
+		u.in = bufio.NewReader(u.o.In)
+	}
+	u.printf("\nYour invitation was used. The requester wants to join as \"%s\".\n", safe(suggestion))
+	u.printf("The sandbox chose this name: Pasteless does not check it.\n")
+	for {
+		u.printf("Name: [%s] ", safe(suggestion))
+		line, err := u.in.ReadString('\n')
+		if line == "" && err != nil {
+			return "", errors.New("no answer to the question about the name: I did not add the requester")
+		}
+		name := strings.TrimSpace(line)
+		if name == "" {
+			name = suggestion
+		}
+		if e := u.requesterNameError(name); e != nil {
+			u.printf("%v\n", e)
+			if err != nil {
+				return "", errors.New("no answer to the question about the name: I did not add the requester")
+			}
+			continue
+		}
+		return name, nil
+	}
+}
+
+// addJoined adds the key of an accepted join to a keyring.
+func (u *UI) addJoined(acc *invite.Accepted) bool {
 	switch acc.Invite.Kind {
 	case invite.KindRequester, invite.KindDevice:
 		return u.joinUserKey(acc)
@@ -245,7 +315,14 @@ func RunInvite(ctx context.Context, o Options, opt InviteOptions) error {
 			if !ok {
 				return errors.New("the connection to the relay closed")
 			}
-			if f.Join != nil && u.onJoin(f.Join) {
+			if f.Join == nil {
+				continue
+			}
+			added, err := u.onJoin(f.Join)
+			if err != nil {
+				return err
+			}
+			if added {
 				return nil
 			}
 		case <-time.After(time.Second):

@@ -93,6 +93,10 @@ func checkText(what, s string, max int) error {
 	return nil
 }
 
+// CheckName checks the name of a requester: 1 to MaxName characters, no control character. The
+// approval UI checks the name that the user gives (design 5.8).
+func CheckName(s string) error { return checkText("name", s, MaxName) }
+
 // Validate checks the invite as a structure. It does not look at the time.
 func (iv *Invite) Validate() error {
 	if !iv.Pin.Valid() {
