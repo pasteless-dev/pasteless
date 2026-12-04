@@ -33,7 +33,7 @@ func TestRequesterFile(t *testing.T) {
 	if _, err := ReadRequester(dir); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("no file: %v", err)
 	}
-	rf, err := NewRequesterFile(pin("a"), "prod", "laptop sandbox")
+	rf, err := NewRequesterFile(pin("a"), "prod")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestRequesterFile(t *testing.T) {
 		t.Fatalf("round trip: %+v, %v", got, err)
 	}
 	// A new write replaces the file.
-	rf2, _ := NewRequesterFile(pin("b"), "dev", "other")
+	rf2, _ := NewRequesterFile(pin("b"), "dev")
 	if err := WriteRequester(dir, rf2); err != nil {
 		t.Fatal(err)
 	}
@@ -59,15 +59,14 @@ func TestRequesterFile(t *testing.T) {
 }
 
 func TestRequesterFileRefusals(t *testing.T) {
-	good := `{"format":"couldyou-v1","pin":"` + string(pin("a")) + `","env":"prod","name":"x"}`
+	good := `{"format":"couldyou-v1","pin":"` + string(pin("a")) + `","env":"prod"}`
 	cases := map[string]string{
 		"another format": strings.Replace(good, "couldyou-v1", "couldyou-v2", 1),
-		"unknown field":  strings.Replace(good, `"name":"x"`, `"name":"x","extra":1`, 1),
+		"unknown field":  strings.Replace(good, `"env":"prod"`, `"env":"prod","extra":1`, 1),
+		"a name":         strings.Replace(good, `"env":"prod"`, `"env":"prod","name":"x"`, 1),
 		"duplicate":      strings.Replace(good, `"env":"prod"`, `"env":"prod","env":"dev"`, 1),
 		"bad pin":        strings.Replace(good, string(pin("a")), "sha256:zz", 1),
 		"empty env":      strings.Replace(good, `"env":"prod"`, `"env":""`, 1),
-		"control char":   strings.Replace(good, `"name":"x"`, `"name":"a\u0007b"`, 1),
-		"long name":      strings.Replace(good, `"name":"x"`, `"name":"`+strings.Repeat("n", 65)+`"`, 1),
 		"not json":       "nope",
 	}
 	for name, content := range cases {
@@ -89,7 +88,7 @@ func TestRequesterFileRefusals(t *testing.T) {
 }
 
 func FuzzReadRequester(f *testing.F) {
-	f.Add([]byte(`{"format":"couldyou-v1","pin":"sha256:` + strings.Repeat("a", 64) + `","env":"prod","name":"x"}`))
+	f.Add([]byte(`{"format":"couldyou-v1","pin":"sha256:` + strings.Repeat("a", 64) + `","env":"prod"}`))
 	f.Add([]byte(`{`))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		dir := privateDir(t)

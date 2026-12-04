@@ -15,8 +15,9 @@
 #
 #   sh sandbox.sh couldyou --join STRING
 #
-# The requester is called couldyou@NAME in your keyring, because the container has the name of
-# the project as its host name. `--name TEXT` of couldyou gives another name.
+# The container suggests the name of the project as the name of the requester, because it
+# has that name as its host name. `pasteless` asks you to confirm the name when the
+# invite is used. Use `--name claude@NAME` to suggest another name.
 #
 # Environment:
 #   IMAGE            an image to use, and not the one of this file. It needs the

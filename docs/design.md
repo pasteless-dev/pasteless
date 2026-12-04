@@ -1169,8 +1169,9 @@ Name: [claude@myproject]
   keyring must not have the name: the program says why it refuses a name, and asks
   again. The comparison is exact.
 - The program shows the text of the sandbox as safe text (section 4.11).
-- `pasteless invite` needs a terminal for the prompt. Without a terminal, it
-  stops with an error when the invite is used, and it adds no requester.
+- `pasteless invite` reads the answer from its input. A user types it, and a script
+  can pipe it. When the input ends with no answer, it stops with an error when the
+  invite is used, and it adds no requester.
 - A device, a runner and a member keep the names that their joiners give or that
   the keyring sets (ADR 0038).
 
@@ -1362,7 +1363,8 @@ does nothing: the user must press `a` or `d`. `w` shows who is in the
 keyrings, and `i` makes an invite. `+` and `-` change how far the UI
 follows a strong advice (section 6.11). The approval UI needs a terminal. Outside
 a terminal, `pasteless` stops with the error `pasteless needs a terminal`.
-The commands `pasteless invite`, `join` and `label` need no terminal.
+The commands `pasteless join` and `label` need no terminal. `pasteless invite` needs
+an input for the answer about the name of a requester (section 5.8).
 
 ### 6.2 Order: one queue for each user
 
@@ -2182,8 +2184,8 @@ Three points are open:
 - **Rename a requester.** The user can set the name only at the join. A later change
   needs a keyring change, as `set label` of ADR 0038.
 - **Names that look alike.** The check is exact, so `Sandbox` and `sandbox` can both exist.
-- **A join with no terminal.** A script that makes the invite, for example in the setup
-  of a hosted sandbox (section 7.4), cannot answer the prompt. An option that accepts the
+- **A join with no user.** A script that makes the invite, for example in the setup
+  of a hosted sandbox (section 7.4), must pipe an answer. An option that accepts the
   suggestion may be needed.
 
 ## 8. Alternatives considered

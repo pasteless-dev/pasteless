@@ -29,7 +29,6 @@ type RequesterFile struct {
 	Format string        `json:"format"`
 	Pin    protocol.Hash `json:"pin"`
 	Env    string        `json:"env"`
-	Name   string        `json:"name"`
 }
 
 func plainText(what, s string, maxRunes int) error {
@@ -52,15 +51,12 @@ func (r *RequesterFile) Validate() error {
 	if !r.Pin.Valid() {
 		return errors.New("requester.json: bad pin")
 	}
-	if err := plainText("requester.json: env", r.Env, protocol.MaxEnv); err != nil {
-		return err
-	}
-	return plainText("requester.json: name", r.Name, 64)
+	return plainText("requester.json: env", r.Env, protocol.MaxEnv)
 }
 
 // NewRequesterFile makes a valid file content.
-func NewRequesterFile(pin protocol.Hash, env, name string) (*RequesterFile, error) {
-	r := &RequesterFile{Format: requesterFormat, Pin: pin, Env: env, Name: name}
+func NewRequesterFile(pin protocol.Hash, env string) (*RequesterFile, error) {
+	r := &RequesterFile{Format: requesterFormat, Pin: pin, Env: env}
 	return r, r.Validate()
 }
 

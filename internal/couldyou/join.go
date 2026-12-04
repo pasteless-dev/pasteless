@@ -30,13 +30,14 @@ A command that uses credentials fails until you name the files with
 --unhide. "couldyou --help" has the details.
 `
 
-// DefaultName is the name of a requester when the user gives none.
+// DefaultName is the name that a requester suggests when the user gives none: the host name. The user
+// decides the name when the invite is used (design 5.8).
 func DefaultName() string {
 	host, err := os.Hostname()
 	if err != nil || host == "" {
 		host = "unknown"
 	}
-	name := "couldyou@" + host
+	name := host
 	for utf8.RuneCountInString(name) > 64 {
 		_, n := utf8.DecodeLastRuneInString(name)
 		name = name[:len(name)-n]
@@ -85,7 +86,7 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 		switch {
 		case err == nil:
 			if invite.InUserChain(ch, iv, k.SigKey(), c.now()) {
-				rf, err := store.NewRequesterFile(iv.Pin, *iv.Env, name)
+				rf, err := store.NewRequesterFile(iv.Pin, *iv.Env)
 				if err != nil {
 					return fail("%v", err)
 				}

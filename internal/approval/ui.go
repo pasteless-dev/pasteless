@@ -55,6 +55,7 @@ type UI struct {
 
 	stops []func()
 	inv   *invite.Inviter // the invites that this UI made: in memory only (ADR 0011)
+	in    *bufio.Reader   // the input of a program with no TUI, for the name of a requester
 }
 
 func (u *UI) now() time.Time {

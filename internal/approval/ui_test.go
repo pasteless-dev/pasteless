@@ -255,18 +255,43 @@ func (l *lab) invite(o InviteOptions) (string, string) {
 }
 
 // join makes the requester of couldyou join, with an invite of the UI and
-// `couldyou --join`, as a user does. It returns the invite string.
+// `couldyou --join`, as a user does: the sandbox suggests "test sandbox", and the user
+// presses enter. It returns the invite string.
 func (l *lab) join() string {
 	l.t.Helper()
+	return l.joinAs("test sandbox", func() { l.key("enter") }, "test sandbox")
+}
+
+// joinAs is join with a suggestion of the sandbox, and the keys of the user: answer presses them.
+// It waits for the UI to add the requester with the name `want`.
+func (l *lab) joinAs(suggestion string, answer func(), want string) string {
+	l.t.Helper()
 	_, str := l.invite(InviteOptions{})
-	var out, errb bytes.Buffer
-	code := couldyou.Execute([]string{"--join", str, "--name", "test sandbox"}, &out, &errb,
-		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
-	if code != 0 || !strings.Contains(out.String(), "couldyou --resume ID") {
-		l.t.Fatalf("join: exit %d\nstdout: %s\nstderr: %s", code, out.String(), errb.String())
+	type result struct {
+		code      int
+		out, errb string
+	}
+	done := make(chan result, 1)
+	go func() {
+		var out, errb bytes.Buffer
+		code := couldyou.Execute([]string{"--join", str, "--name", suggestion}, &out, &errb,
+			couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
+		done <- result{code, out.String(), errb.String()}
+	}()
+	waitFor(l.t, "the question about the name", func() bool {
+		return strings.Contains(l.screen(), "Your invitation was used")
+	})
+	answer()
+	select {
+	case r := <-done:
+		if r.code != 0 || !strings.Contains(r.out, "couldyou --resume ID") {
+			l.t.Fatalf("join: exit %d\nstdout: %s\nstderr: %s", r.code, r.out, r.errb)
+		}
+	case <-time.After(30 * time.Second):
+		l.t.Fatal("join: no end")
 	}
 	waitFor(l.t, "the UI to say it added the requester", func() bool {
-		return strings.Contains(l.screen(), `Added the requester "test sandbox"`)
+		return strings.Contains(l.screen(), `Added the requester "`+want+`"`)
 	})
 	return str
 }
@@ -471,6 +496,7 @@ func TestRunInvite(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := l.options()
+	o.In = strings.NewReader("\n") // enter: the name that the sandbox suggests
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
