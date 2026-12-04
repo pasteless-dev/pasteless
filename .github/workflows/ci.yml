@@ -64,6 +64,8 @@ jobs:
 
   # The sandbox with several versions of bwrap (ADR 0032). Each version is built from its tag. The
   # layer of mode read needs bwrap 0.11.0 or newer: `layer` says what the tests must find.
+  # Three versions: the oldest, and the two around the limit of the layer. The other jobs use the
+  # bwrap of Ubuntu. Each version costs the minutes of a build and of the tests.
   bwrap:
     runs-on: ubuntu-latest
     strategy:
@@ -71,10 +73,8 @@ jobs:
       matrix:
         include:
           - {version: "0.6.1", layer: "no"}
-          - {version: "0.8.0", layer: "no"}
           - {version: "0.10.0", layer: "no"}
           - {version: "0.11.0", layer: "yes"}
-          - {version: "0.12.0", layer: "yes"}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
