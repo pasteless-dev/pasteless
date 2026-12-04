@@ -61,3 +61,5 @@ release, and it says that the first channel is for Debian.
   repository, or a second key.
 
 Docs updated: none. `docs/design.md` has no section about installation yet.
+
+Note (2026-12-04): Each package also has the example `examples/sandbox/sandbox.sh` in `/usr/share/doc/pasteless/examples/`. It is not executable (design 3.5).

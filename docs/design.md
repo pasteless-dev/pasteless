@@ -470,17 +470,24 @@ installs `couldyou` in it. Pasteless is safe only if the sandbox does
 these things:
 
 - It mounts the directory of `requesters.sock`
-  (`$XDG_RUNTIME_DIR/pasteless/couldyou/`) read-only, at
+  (`$XDG_RUNTIME_DIR/pasteless/requesters/`) read-only, at
   `/run/pasteless/` by default (section 4.11). Otherwise the agent can
   replace the socket with its own. It never mounts `runners.sock`,
   `ui.sock` or `advisors.sock`.
 - It gives no other way to the host: no container runtime socket, no
   host process namespace, no SSH agent.
-- It mounts read-only the files that the host runs without review:
-  `.git/config`, `.git/hooks`, editor tasks, `.envrc`, the
-  configuration of the agent, `.devcontainer/`.
+- It protects the files that the host runs without review, when the user
+  also works in the project directory on the host: `.git/config`,
+  `.git/hooks`, editor tasks, `.envrc`, the configuration of the agent,
+  `.devcontainer/`. The sandbox mounts them read-only, or the agent works
+  in a separate clone. Many sandboxes, for example a devcontainer, do not
+  do this by default. The agent can then write a file that the host runs
+  later, for example in `git commit`, with no approval. If the user never
+  uses the directory on the host, this risk does not exist.
 
-The documentation gives examples for common sandboxes.
+The documentation gives examples for common sandboxes. The package has one
+example, `examples/sandbox/sandbox.sh`, for podman and docker. It is a file to
+read and to change. It is not executable, and Pasteless does not run it.
 
 ## 4. Protocol
 

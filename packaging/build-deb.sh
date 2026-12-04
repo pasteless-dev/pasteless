@@ -43,6 +43,9 @@ done
 } >"$doc/copyright"
 chmod 644 "$doc/copyright"
 
+# An example, and not a program: it is not executable (design 3.5).
+install -D -m 644 examples/sandbox/sandbox.sh "$doc/examples/sandbox.sh"
+
 cat >"$pkg/DEBIAN/control" <<EOT
 Package: pasteless
 Version: $version

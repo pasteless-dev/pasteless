@@ -24,8 +24,10 @@ UI) and couldyou (the client, for the sandbox of the agent).
 install -D -m 755 %{srcdir}/pasteless %{buildroot}%{_bindir}/pasteless
 install -D -m 755 %{srcdir}/couldyou %{buildroot}%{_bindir}/couldyou
 install -D -m 644 %{srcdir}/copyright %{buildroot}%{_docdir}/pasteless/copyright
+install -D -m 644 %{srcdir}/sandbox.sh %{buildroot}%{_docdir}/pasteless/examples/sandbox.sh
 
 %files
 %{_bindir}/pasteless
 %{_bindir}/couldyou
 %{_docdir}/pasteless/copyright
+%{_docdir}/pasteless/examples/sandbox.sh
