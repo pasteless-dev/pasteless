@@ -3,37 +3,10 @@
 Public, open source. Contains the `pasteless` CLI (runner and approval UI)
 and the `couldyou` client. The protocol and its test vectors live here.
 
-## Layout
+## Simplicity, clarity, frugality
 
-- `docs/design.md`: living doc. The protocol and the design, as they are now.
-- `docs/decisions/`: ADRs. They say why, and are not rewritten. A new ADR
-  supersedes an old one. `README.md` there is the index with the status of
-  each ADR.
-- `docs/todo.md`: the index of everything that is open. It has one row for
-  each item, with a link to the place that explains it.
-- `packaging/`: the scripts that build the `.deb` and `.rpm` files (ADR 0033, 0040).
-- `test/smoke.sh`: a test in a real terminal (tmux). CI runs it.
-- `examples/`: small programs that show how to use the protocol, for example
-  an advice command.
-
-## Rules
-
-- **This repository depends on no closed-source code.** If this code seems
-  to need something from outside this repository, the boundary is wrong:
-  raise it instead of working around it.
-- **Nothing private goes into this repository:** server internals,
-  business reasons, links to private repositories, secrets.
-- **A decision that changes what clients must verify or trust is recorded
-  here**, in an ADR, even when it is about the server. This means a
-  format, a message, a key or a policy. Do not put private details in it.
-- **A choice about how the UI looks or works is not an ADR.** This
-  includes the text, the keys, the order of the questions and the layout.
-  Write it in `docs/design.md`.
-
-## Be suckless: simple, clear, frugal
-
-This project follows the suckless philosophy. When you make a choice, pick
-the simpler option. Less code is better code.
+Follow the suckless philosophy. When you make a choice, pick the simpler
+option. Less code is better code.
 
 - **Simplicity.** Solve the problem that exists now. Do not add a feature,
   an option, a config key or a layer for a future need that nobody has
@@ -59,6 +32,43 @@ the simpler option. Less code is better code.
 
 This rule does not override a security rule. A simple design that is not
 safe is not allowed.
+
+## Layout
+
+- `docs/design.md`: living doc. The protocol and the design, as they are now.
+- `docs/decisions/`: ADRs. They say why, and are not rewritten. A new ADR
+  supersedes an old one. `README.md` there is the index with the status of
+  each ADR.
+- `docs/todo.md`: the index of everything that is open. It has one row for
+  each item, with a link to the place that explains it.
+- `packaging/`: the scripts that build the `.deb` and `.rpm` files (ADR 0033, 0040).
+- `test/smoke.sh`: a test in a real terminal (tmux). CI runs it.
+- `examples/`: small programs that show how to use the protocol, for example
+  an advice command.
+
+## Rules
+
+- **For everything that happens on a single host, this repository must be
+  complete and open source.** The runner, the approval UI and `couldyou`
+  build and run with no closed-source code. If pasteless.dev is down,
+  everything on the same host must keep working.
+- **From host to host, the preferred way for a client to talk to a server
+  is through the protocol in `docs/design.md`.** pasteless.dev is the
+  preferred server. The client never links, imports or builds against
+  closed code. If the client needs something that the protocol does not
+  say, write it in the protocol first, then raise it. Do not depend on
+  server internals.
+- **The server is not hard-coded.** The client assumes one server domain
+  name, held in one place. It does not assume that the name is
+  pasteless.dev. Self-hosting is not planned, but it must stay possible.
+- **Nothing private goes into this repository:** server internals,
+  business reasons, links to private repositories, secrets.
+- **A decision that changes what clients must verify or trust is recorded
+  here**, in an ADR, even when it is about the server. This means a
+  format, a message, a key or a policy. Do not put private details in it.
+- **A choice about how the UI looks or works is not an ADR.** This
+  includes the text, the keys, the order of the questions and the layout.
+  Write it in `docs/design.md`.
 
 ## Record decisions in the same piece of work
 
