@@ -328,7 +328,22 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 		defer os.Remove(n)
 		s.Notice = n
 	}
-	cmd := exec.CommandContext(ctx, b.program(), Args(s)...)
+	// The options go through a pipe (--args 3), and not in the command line: PID 1 of the
+	// sandbox is bwrap, and a command reads /proc/1/cmdline. The options name the paths
+	// that the sandbox hides. bwrap takes the command from its command line, not from the pipe.
+	all := Args(s)
+	opts, command := all[:len(all)-4], all[len(all)-4:] // the end is: -- bash -c COMMAND
+	argsR, argsW, err := os.Pipe()
+	if err != nil {
+		return nil, fmt.Errorf("sandbox: %w", err)
+	}
+	defer argsR.Close()
+	go func() {
+		defer argsW.Close()
+		argsW.Write([]byte(strings.Join(opts, "\x00") + "\x00")) // a write error: bwrap did not start
+	}()
+	cmd := exec.CommandContext(ctx, b.program(), append([]string{"--args", "3"}, command...)...)
+	cmd.ExtraFiles = []*os.File{argsR}
 	cmd.Env = s.Env
 	if cmd.Env == nil {
 		cmd.Env = os.Environ()
@@ -351,7 +366,7 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 	var out, errc capture
 	cmd.Stdout, cmd.Stderr = &out, &errc
 
-	err := cmd.Run()
+	err = cmd.Run()
 	res := &Result{}
 	var timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
 	switch {
