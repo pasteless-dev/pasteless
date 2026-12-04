@@ -68,7 +68,7 @@ until grep -q 'pasteless-invite-v1' "$tmp/invite"; do
 	sleep 0.1
 done
 str=$(grep -o 'pasteless-invite-v1[^ ]*' "$tmp/invite" | head -1)
-sandbox couldyou --join "$str" >"$tmp/join" 2>&1 || { cat "$tmp/join"; fail "couldyou --join in the container"; }
+INVITE=$str AGENT=true sandbox >"$tmp/join" 2>&1 || { cat "$tmp/join"; fail "couldyou --join in the container"; }
 
 # The container suggested the name of the project, and not a name that it made up.
 i=0
@@ -79,7 +79,7 @@ until grep -q 'Added the requester "plt-proj"' "$tmp/invite"; do
 done
 
 # A new container of the same project has the key, and a command that the user approves runs.
-sandbox couldyou --why "sandbox test" echo hello-from-container >"$tmp/out" 2>&1 &
+AGENT=couldyou sandbox --why "sandbox test" echo hello-from-container >"$tmp/out" 2>&1 &
 wait_screen "echo hello-from-container"
 tmux -L "$sock" send-keys -t t a
 i=0
@@ -94,7 +94,7 @@ wait_screen "Nothing is waiting on"
 # home directory has: new the first time, and mark after.
 check() {
 	cd "$1"
-	out=$(sandbox sh -c '
+	out=$(AGENT=sh sandbox -c '
 		git --version
 		echo "envrc=$(touch .envrc 2>/dev/null && echo writable || echo read-only)"
 		gd=$(git rev-parse --path-format=absolute --git-common-dir)

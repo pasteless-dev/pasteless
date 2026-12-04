@@ -2,7 +2,10 @@
 # that follows design section 3.5. Pasteless does not ship a sandbox.
 # This file is not executable on purpose. Read it, change it, and run it with sh.
 #
-# Usage: sh sandbox.sh [COMMAND [ARG...]]   (the default command is bash)
+# Usage: sh sandbox.sh [ARG...]
+#
+# The arguments go to the agent: `sh sandbox.sh --resume` runs `AGENT --resume`. The agent is
+# the command in the variable AGENT (below). The default is bash, so that you can look around.
 #
 # The image comes from the Dockerfile in this file: Debian and git. Add your agent to
 # it. The builder keeps the layers, so only the first run is slow.
@@ -11,15 +14,20 @@
 # directory, /home/agent, is a volume of the runtime. There are the login and the
 # settings of the agent, and the key of the requester. Each project has its own volume,
 # pasteless-NAME-HASH, with the name and a hash of the path of the project. The first time,
-# join from inside the container:
+# make an invite with `pasteless invite` or the key i of `pasteless`, and join and start the
+# agent in one step:
 #
-#   sh sandbox.sh couldyou --join STRING
+#   INVITE=STRING sh sandbox.sh
 #
 # The container suggests the name of the project as the name of the requester, because it
 # has that name as its host name. `pasteless` asks you to confirm the name when the
 # invite is used. Use `--name claude@NAME` to suggest another name.
 #
 # Environment:
+#   AGENT            the command of the agent and its options, separated by spaces. For
+#                    Claude Code in a container that is the sandbox, use
+#                    AGENT="claude --dangerously-skip-permissions". The default is bash
+#   INVITE           an invite string: the container joins with it before it starts the agent
 #   IMAGE            an image to use, and not the one of this file. It needs the
 #                    directory /home/agent with the mode 777, as the Dockerfile below has
 #   RUNTIME          podman or docker. The default is the first one that is installed
@@ -29,7 +37,7 @@
 #                    `.envrc`, `.vscode` and `.devcontainer`. Add the files of your agent.
 #
 # To use this with an agent (Claude Code, opencode, Antigravity):
-#   1. Install the agent in the Dockerfile below. Claude Code and opencode are npm
+#   1. Install the agent in the Dockerfile below, and put its command in the line `agent=` below. Claude Code and opencode are npm
 #      packages, so add `nodejs npm` to the apt line:
 #        RUN npm install -g @anthropic-ai/claude-code    (Claude Code)
 #        RUN npm install -g opencode-ai                  (opencode)
@@ -97,8 +105,13 @@ RUN apt-get update \
 EOT
 fi
 
-[ $# -gt 0 ] || set -- bash
-set -- "$image" "$@"
+# The agent: edit this line, or set AGENT. It has no quotes inside: a space separates the words.
+agent=${AGENT:-bash}
+
+# In the container, a shell joins if there is an invite, and then it runs the agent. The
+# agent does not need the invite: it is not in its environment.
+set -- "$image" sh -c 'if [ -n "${INVITE:-}" ]; then couldyou --join "$INVITE" || exit; unset INVITE; fi; exec "$@"' sh $agent "$@"
+[ -z "${INVITE:-}" ] || set -- --env INVITE "$@"
 
 # The image and the command are in "$@". Each `set --` puts options before them, so
 # the options that come later in the list are set first: a mount that is read-only must
