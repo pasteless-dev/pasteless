@@ -449,7 +449,7 @@ func (m *tuiModel) enter() {
 }
 
 func (m *tuiModel) bodyHeight() int {
-	if h := m.height - 6; h > 1 {
+	if h := m.height - 5; h > 1 {
 		return h
 	}
 	return 1
@@ -1229,21 +1229,24 @@ func (m *tuiModel) View() string {
 	for len(shown) < bh {
 		shown = append(shown, "")
 	}
+	// The rule under the header says when the review goes on above or below the screen.
 	rule := strings.Repeat("─", w)
+	var tags string
+	if start > 0 {
+		tags += " top is above (pgup) "
+	}
 	if len(lines) > end {
-		tag := " more below (pgdn) "
-		rule = strings.Repeat("─", max(0, w-lipgloss.Width(tag)-2)) + tag + "──"
-	} else if start > 0 {
-		tag := " top is above (pgup) "
-		rule = strings.Repeat("─", max(0, w-lipgloss.Width(tag)-2)) + tag + "──"
+		tags += " more below (pgdn) "
+	}
+	if tags != "" {
+		rule = strings.Repeat("─", max(0, w-lipgloss.Width(tags)-2)) + tags + "──"
 	}
 	var b strings.Builder
 	b.WriteString(m.header() + "\n")
-	b.WriteString(strings.Repeat("─", w) + "\n")
+	b.WriteString(rule + "\n")
 	for _, l := range shown {
 		b.WriteString(ansi.Truncate(" "+l, w, "") + "\n")
 	}
-	b.WriteString(rule + "\n")
 	b.WriteString(m.settingsLine() + "\n")
 	b.WriteString(ansi.Truncate(m.keysLine(), w, "") + "\n")
 	b.WriteString(ansi.Truncate(" "+m.notice, w, "…"))
