@@ -148,7 +148,10 @@ func (v *Verifier) reject(req *protocol.Request, roles []string) string {
 		return reasonOf(err)
 	}
 	rules := v.Keys.Rules()
-	if rules == nil || !rules.AllowsRequest(roles, req.Mode, nil) {
+	if rules == nil {
+		return "no policy" // ADR 0009
+	}
+	if !rules.AllowsRequest(roles, req.Mode, nil) {
 		return "mode not allowed"
 	}
 	if !rules.AllowsRequest(roles, req.Mode, req.Expose) {

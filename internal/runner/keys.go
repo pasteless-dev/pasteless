@@ -248,7 +248,10 @@ func (k *ChainKeys) Rules() *policy.Rules {
 	if p == nil {
 		k.Reload() // the chain and the policy can have come to the store since the last reload
 		if p = k.signed(); p == nil {
-			return nil
+			k.RefreshOrg() // or to the relay, after the runner connected
+			if p = k.signed(); p == nil {
+				return nil
+			}
 		}
 	}
 	return policy.Narrow(&p.Rules, k.local)

@@ -100,3 +100,49 @@ func TestRulesLooksForAPolicyThatCameLate(t *testing.T) {
 		t.Error("the runner did not find the policy that was written after its last reload")
 	}
 }
+
+// A runner that has no policy asks the relay when a request comes: the runner can be online
+// before the policy has come to it, and "no policy" is then a wrong answer.
+func TestRulesAsksTheRelayForAPolicyThatCameLate(t *testing.T) {
+	ui, err := store.Open(privateDir(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.FirstStart(ui, "alice", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := newKey(t)
+	pub, x := k.PublicKeys()
+	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+		t.Fatal(err)
+	}
+	env, version, err := ui.LoadPolicy(id.Org.Pin(), "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The store of the runner has the chain, and no policy.
+	st, err := store.Open(privateDir(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveUserChain(id.User); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveOrgChain(id.Org); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := NewChainKeys(st, id.Org.Pin(), "dev", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys.Rules() != nil {
+		t.Fatal("rules with no policy and no network")
+	}
+	keys.SetFetch(func(protocol.Hash, int) ([]protocol.Envelope, []protocol.PolicyFrame, error) {
+		return nil, []protocol.PolicyFrame{{Env: "dev", Org: id.Org.Pin(), Version: version, Envelope: env}}, nil
+	})
+	if keys.Rules() == nil || keys.PolicyVersion() == 0 {
+		t.Error("the runner did not ask the relay for the policy")
+	}
+}
