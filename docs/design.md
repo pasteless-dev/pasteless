@@ -1329,8 +1329,8 @@ runner, and `n` to the next review that waits. `enter` does what
 the advice says: it approves on `accept` and declines on `reject`. With no
 advice, and for a request that the agent declares `irreversible`, `enter`
 does nothing: the user must press `a` or `d`. `w` shows who is in the
-keyrings, and `i` makes an invite. `0` to `3` set how far the UI follows
-a strong advice (section 6.11). The approval UI needs a terminal. Outside
+keyrings, and `i` makes an invite. `+` and `-` change how far the UI
+follows a strong advice (section 6.11). The approval UI needs a terminal. Outside
 a terminal, `pasteless` stops with the error `pasteless needs a terminal`.
 The commands `pasteless invite`, `join` and `label` need no terminal.
 
@@ -1746,24 +1746,27 @@ The runner applies a decision like this:
 - The approval UI can decide a review by itself. It follows a **strong**
   advice, and only a strong one. A weak advice, or no advice, always waits
   for the user. The level is a setting for each runner, and the TUI shows it
-  on the line under the header (ADR 0027):
-  - **0, off:** every review waits for the user.
-  - **1, deny:** it declines a review when the advice is a strong `reject`,
+  on the line above the line of the keys (ADR 0027). The line reads
+  `Auto-follow advice: LEVEL   cycle with +/-`. There are four
+  levels, from the lowest:
+  - **off:** every review waits for the user.
+  - **strong reject:** it declines a review when the advice is a strong `reject`,
     or when it judges the declared mode wrong with a strong judgment
     (section 6.3). Any mode.
-  - **2, deny and accept read-only:** it also approves a `read` review when
+  - **strong reject, strong accept (read-only commands):** it also approves a `read` review when
     the advice is a strong `accept`, the advice judges the mode correct
     with no doubt, and the review says `Auto-accept: possible` (section
     6.8).
-  - **3, deny and accept read and write:** it also approves a `write`
+  - **strong reject, strong accept (reversible commands):** it also approves a `write`
     review in the same way.
-  - A request declared `irreversible` is never approved by the UI.
-- The start level of each runner is 1. A level stays for the whole run of
+  - A request declared `irreversible` is never approved by the UI. A
+    reversible command is a `read` or a `write`.
+- The start level of each runner is strong reject. A level stays for the whole run of
   the UI, and it is not kept between two runs.
-- The keys `0`, `1`, `2` and `3` set the level of the runner on the screen. A
-  lower level is one key from any level. `3` shows a warning, because a
+- The keys `+` and `-` move the level of the runner on the screen one step up
+  or down. They stop at the ends. The highest level shows a warning, because a
   version with no diff cannot show what a write changes.
-- Before an approval, the UI waits 3 seconds. The line under the header says
+- Before an approval, the UI waits 3 seconds. The line of the level shows
   `Approving ID in N s — press space to decide yourself (any key works)`. Any
   key stops it, and the user decides the review. A decline has no pause: it
   cannot make a command run.

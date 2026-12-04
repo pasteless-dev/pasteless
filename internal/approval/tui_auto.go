@@ -11,8 +11,8 @@ import (
 )
 
 // Follow strong advice (ADR 0027). The approval UI can decide a review by itself, when
-// the advice is strong. The level is a setting of each runner. The keys 0 to 3 set it,
-// and the line under the header always shows it.
+// the advice is strong. The level is a setting of each runner. The keys + and - change it,
+// and the line above the keys always shows it.
 
 // autoLevel is how far the UI follows a strong advice for one runner.
 type autoLevel int
@@ -34,20 +34,18 @@ const (
 	autoLogMax = 200
 )
 
+// words says what the UI follows at a level. The line of the settings says it after
+// "Auto-follow advice:".
 func (l autoLevel) words() string {
 	switch l {
 	case autoOff:
 		return "off"
 	case autoDeny:
-		return "deny always"
+		return "strong reject"
 	case autoAcceptRead:
-		return "deny always, accept read-only"
+		return "strong reject, strong accept (read-only commands)"
 	}
-	return "deny always, accept read and write"
-}
-
-func (l autoLevel) short() string {
-	return [...]string{"off", "deny", "deny+read", "deny+write"}[l]
+	return "strong reject, strong accept (reversible commands)"
 }
 
 type autoAct int
@@ -77,7 +75,7 @@ func autoDecision(r *Review, lvl autoLevel, now time.Time) (autoAct, string) {
 		if lvl >= autoDeny {
 			return autoDecline, ""
 		}
-		return autoWait, "following strong advice is off for " + safe(rv.Env) + " (press 1 to deny)"
+		return autoWait, "following advice is off for " + safe(rv.Env) + " (press + to turn it on)"
 	}
 	if a.Strength != "strong" {
 		return autoWait, "the advice is weak"
@@ -86,15 +84,15 @@ func autoDecision(r *Review, lvl autoLevel, now time.Time) (autoAct, string) {
 		if lvl >= autoDeny {
 			return autoDecline, ""
 		}
-		return autoWait, "following strong advice is off for " + safe(rv.Env) + " (press 1 to deny)"
+		return autoWait, "following advice is off for " + safe(rv.Env) + " (press + to turn it on)"
 	}
 	switch {
 	case rv.Mode == protocol.ModeIrreversible:
 		return autoWait, "the request is irreversible"
 	case lvl < autoAcceptRead:
-		return autoWait, "accepting is off for " + safe(rv.Env) + " (press 2)"
+		return autoWait, "following strong accepts is off for " + safe(rv.Env) + " (press +)"
 	case rv.Mode == protocol.ModeWrite && lvl < autoAcceptWrite:
-		return autoWait, "accepting writes is off for " + safe(rv.Env) + " (press 3)"
+		return autoWait, "following strong accepts on writes is off for " + safe(rv.Env) + " (press +)"
 	case !a.ModeCorrect || a.ModeStrength != "strong":
 		return autoWait, "the advice does not judge the mode correct with no doubt"
 	case !rv.AutoAcceptable:
@@ -120,10 +118,21 @@ func (m *tuiModel) levelOf(env string) autoLevel {
 	return defaultAutoLevel
 }
 
-// focusEnv is the runner that the keys 0 to 3 change: the runner on the screen.
+// focusEnv is the runner that the keys + and - change: the runner on the screen.
 func (m *tuiModel) focusEnv() string { return m.activeEnv() }
 
-// setLevel changes the level of the runner on the screen. Each level is one key press.
+// stepLevel moves the level of the runner on the screen one step up (+) or down (-). It
+// stops at the ends, so that a press of - on "nothing" never gives the highest level.
+func (m *tuiModel) stepLevel(step int) {
+	env := m.focusEnv()
+	if env == "" {
+		m.setNotice("No runner is online: there is nothing to set.")
+		return
+	}
+	m.setLevel(min(max(m.levelOf(env)+autoLevel(step), autoOff), autoAcceptWrite))
+}
+
+// setLevel changes the level of the runner on the screen.
 func (m *tuiModel) setLevel(l autoLevel) {
 	env := m.focusEnv()
 	if env == "" {
@@ -134,16 +143,15 @@ func (m *tuiModel) setLevel(l autoLevel) {
 		m.levels = map[string]autoLevel{}
 	}
 	if m.levelOf(env) == l {
-		m.setNotice("Follow strong advice on " + safe(env) + ": " + l.words())
 		return
 	}
 	m.levels[env] = l
-	m.setNotice("Follow strong advice on " + safe(env) + ": " + l.words())
+	// The line above the keys shows the new level, so the notice does not repeat it.
+	m.setNotice("Automatic advice changed on " + safe(env) + ".")
 	if l == autoAcceptWrite {
 		// A warning, not a gate: this version has no diff, and the pause before each approval
 		// is the second chance.
-		m.setNotice("Follow strong advice on " + safe(env) + ": " + l.words() +
-			". There is no diff in this version: the advice cannot see what a write changes.")
+		m.setNotice("There is no diff in this version: the advice cannot see what a write changes.")
 	}
 	m.autoEvaluate()
 }
@@ -218,7 +226,7 @@ func autoTick() tea.Cmd {
 	return tea.Tick(250*time.Millisecond, func(t time.Time) tea.Msg { return autoTickMsg(t) })
 }
 
-// settingsLine is the line under the header. It is always there.
+// settingsLine is the line above the keys. It is always there.
 func (m *tuiModel) settingsLine() string {
 	if len(m.pending) > 0 {
 		// The countdown replaces the settings, so that no one can miss it.
@@ -237,11 +245,11 @@ func (m *tuiModel) settingsLine() string {
 	}
 	env := m.focusEnv()
 	if env == "" {
-		return styleDim.Render(" Follow strong advice: no runner is online")
+		return styleDim.Render(" Auto-follow advice: no runner is online")
 	}
 	l := m.levelOf(env)
-	text := " Follow strong advice: " + l.words()
-	hint := "   [0 off  1 deny  2 +read  3 +write]"
+	text := " Auto-follow advice: " + l.words()
+	hint := "   cycle with +/-"
 	switch {
 	case l >= autoAcceptRead:
 		return styleHead.Render(text) + hint

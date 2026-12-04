@@ -42,7 +42,7 @@ func TestAutoStartsOnDenyAlways(t *testing.T) {
 	h := newTUIHarness(t)
 	delete(h.m.levels, "dev") // the default of the UI
 	h.frames()
-	h.mustContain("runner dev", "Follow strong advice: deny always", "[0 off  1 deny  2 +read  3 +write]")
+	h.mustContain("runner dev", "Auto-follow advice: strong reject", "cycle with +/-")
 	h.frames()
 	// A strong reject is declined at once, in any mode, and a weak one is not.
 	h.review(func(rv *protocol.Review) {
@@ -69,19 +69,19 @@ func TestAutoOffWaitsForTheUser(t *testing.T) {
 	h.frames()
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
 	h.frames()
-	h.mustContain("Follow strong advice: off")
+	h.mustContain("Auto-follow advice: off")
 	h.review(advice("reject", "strong", true, "strong"))
 	if ds := h.decisions(); len(ds) != 0 {
 		t.Fatalf("decided with the level off: %+v", ds)
 	}
-	h.mustContain("Auto: waits for you — following strong advice is off for dev (press 1 to deny)")
-	// 1 turns deny on, and the review that waits is declined at once.
-	h.key("1")
+	h.mustContain("Auto: waits for you — following advice is off for dev (press + to turn it on)")
+	// + turns strong reject on, and the review that waits is declined at once.
+	h.key("+")
 	ds := h.decisions()
 	if len(ds) != 1 || ds[0].Decline == nil {
-		t.Fatalf("1 did not decline the review that waits: %+v", ds)
+		t.Fatalf("+ did not decline the review that waits: %+v", ds)
 	}
-	h.mustContain("Follow strong advice: deny always", "Nothing is waiting on dev")
+	h.mustContain("Auto-follow advice: strong reject", "Nothing is waiting on dev")
 }
 
 func TestAutoApprovalWaitsThePauseAndThenApproves(t *testing.T) {
@@ -143,21 +143,21 @@ func TestAnyKeyStopsTheApproval(t *testing.T) {
 	}
 }
 
-func TestZeroStopsEverythingAtOnce(t *testing.T) {
+func TestMinusStopsAnApprovalAtOnce(t *testing.T) {
 	h := newTUIHarness(t)
 	h.level("dev", autoAcceptRead)
 	h.frames()
 	h.review(func(rv *protocol.Review) { advice("accept", "strong", true, "strong")(rv); allowed(rv) })
-	h.key("0")
-	h.mustContain("Follow strong advice: off")
+	h.key("-")
+	h.mustContain("Auto-follow advice: strong reject")
 	h.mustNotContain("Approving dev")
 	h.advance(10 * time.Second)
 	if ds := h.decisions(); len(ds) != 0 {
-		t.Fatalf("approved after 0: %+v", ds)
+		t.Fatalf("approved after -: %+v", ds)
 	}
 }
 
-func TestAutoWriteIsOneKeyAndWarns(t *testing.T) {
+func TestAutoWriteIsOneStepAndWarns(t *testing.T) {
 	h := newTUIHarness(t)
 	h.level("dev", autoAcceptRead)
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
@@ -167,13 +167,12 @@ func TestAutoWriteIsOneKeyAndWarns(t *testing.T) {
 		allowed(rv)
 		rv.Mode = protocol.ModeWrite
 	})
-	h.mustContain("Auto: waits for you — accepting writes is off for dev (press 3)")
+	h.mustContain("Auto: waits for you — following strong accepts on writes is off for dev (press +)")
 	// One press turns it on, with a warning, and the pause starts.
-	h.key("3")
-	h.mustContain("Follow strong advice on dev: deny always, accept read and write",
-		"There is no diff in this version", "Approving dev:1 in 3 s")
+	h.key("+")
+	h.mustContain("There is no diff in this version", "Approving dev:1 in 3 s")
 	if h.m.levelOf("dev") != autoAcceptWrite {
-		t.Fatal("one press of 3 did not set level 3")
+		t.Fatal("one press of + did not set the highest level")
 	}
 	if ds := h.decisions(); len(ds) != 0 {
 		t.Fatalf("approved before the pause: %+v", ds)
@@ -196,8 +195,19 @@ func TestAutoWriteIsOneKeyAndWarns(t *testing.T) {
 		t.Fatalf("the write was not approved: %+v", ds)
 	}
 	// Going down is one key too.
-	h.key("2")
-	h.mustContain("Follow strong advice on dev: deny always, accept read-only")
+	h.key("-")
+	h.mustContain("Automatic advice changed on dev.", "strong accept (read-only commands)")
+	// The ends stop: + at the highest level, and - at "nothing", change nothing.
+	h.key("+")
+	h.key("+")
+	if h.m.levelOf("dev") != autoAcceptWrite {
+		t.Error("+ went past the highest level")
+	}
+	h.level("dev", autoOff)
+	h.key("-")
+	if h.m.levelOf("dev") != autoOff {
+		t.Error("- from nothing changed the level")
+	}
 }
 
 func TestAutoNeverApprovesIrreversibleOrWhatTheFactsBlock(t *testing.T) {
@@ -261,7 +271,7 @@ func TestAutoLevelsAreForEachRunner(t *testing.T) {
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev", "prod"}}}})
 	h.frames()
 	// The screen shows dev, and the status line is about dev only.
-	h.mustContain("runner dev, 1 of 2", "Follow strong advice: deny always, accept read-only")
+	h.mustContain("runner dev, 1 of 2", "Auto-follow advice: strong reject, strong accept (read-only commands)")
 	h.mustNotContain("prod accepts")
 	// A strong accept on prod waits: prod has the default level.
 	s := h.w.review(prod, "prod", []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
@@ -277,11 +287,11 @@ func TestAutoLevelsAreForEachRunner(t *testing.T) {
 	}
 	// On prod, the status line is about prod, and the header says that dev accepts.
 	h.key("n")
-	h.mustContain("runner prod, 2 of 2", "ON PROD", "Follow strong advice: deny always   [0 off",
-		"dev accepts reads", "Auto: waits for you — accepting is off for prod (press 2)")
-	// 2 changes prod, and not dev.
-	h.key("2")
-	h.mustContain("Follow strong advice on prod: deny always, accept read-only", "Approving prod:1", "dev accepts reads")
+	h.mustContain("runner prod, 2 of 2", "ON PROD", "Auto-follow advice: strong reject   cycle with +/-",
+		"dev accepts reads", "Auto: waits for you — following strong accepts is off for prod (press +)")
+	// + changes prod, and not dev.
+	h.key("+")
+	h.mustContain("Approving prod:1", "dev accepts reads")
 	if h.m.levelOf("dev") != autoAcceptRead {
 		t.Error("dev changed")
 	}
@@ -293,22 +303,23 @@ func TestAutoLevelsAreForEachRunner(t *testing.T) {
 	h.mustContain("Nothing is waiting on prod.", "Last: prod:1 approved by advice")
 	h.key("tab")
 	h.mustContain("runner dev, 1 of 2", "prod accepts reads")
-	h.key("0")
+	h.key("-")
+	h.key("-")
 	if h.m.levelOf("dev") != autoOff || h.m.levelOf("prod") != autoAcceptRead {
-		t.Errorf("0 changed the wrong runner: %v", h.m.levels)
+		t.Errorf("- changed the wrong runner: %v", h.m.levels)
 	}
-	h.mustContain("Follow strong advice: off", "prod accepts reads")
+	h.mustContain("Auto-follow advice: off", "prod accepts reads")
 }
 
-func TestDigitsAreTextInAPrompt(t *testing.T) {
+func TestAutoKeysAreTextInAPrompt(t *testing.T) {
 	h := newTUIHarness(t)
 	h.level("dev", autoOff)
 	h.key("i")
 	h.key("n")
-	h.typeText("web2")
-	h.mustContain("> web2")
+	h.typeText("web2+-")
+	h.mustContain("> web2+-")
 	if h.m.levelOf("dev") != autoOff {
-		t.Error("a digit in a prompt changed the level")
+		t.Error("a key of the level changed it in a prompt")
 	}
 }
 
@@ -317,17 +328,17 @@ func TestSettingsLineAtEachLevel(t *testing.T) {
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
 	h.frames()
 	for lvl, want := range map[autoLevel]string{
-		autoOff:         "Follow strong advice: off",
-		autoDeny:        "Follow strong advice: deny always  ",
-		autoAcceptRead:  "Follow strong advice: deny always, accept read-only",
-		autoAcceptWrite: "Follow strong advice: deny always, accept read and write",
+		autoOff:         "Auto-follow advice: off",
+		autoDeny:        "Auto-follow advice: strong reject  ",
+		autoAcceptRead:  "Auto-follow advice: strong reject, strong accept (read-only commands)",
+		autoAcceptWrite: "Auto-follow advice: strong reject, strong accept (reversible commands)",
 	} {
 		h.level("dev", lvl)
 		h.mustContain(want)
 	}
-	// The second line of the screen is always this line.
-	if lines := strings.Split(h.view(), "\n"); !strings.Contains(lines[1], "Follow strong advice") {
-		t.Errorf("the settings line is not under the header:\n%s", h.view())
+	// The line above the keys is always this line.
+	if lines := strings.Split(h.view(), "\n"); !strings.Contains(lines[len(lines)-3], "Auto-follow advice") {
+		t.Errorf("the settings line is not above the keys:\n%s", h.view())
 	}
 }
 
@@ -348,5 +359,5 @@ func TestAutoDeclinesAStrongWrongMode(t *testing.T) {
 	// With the level off, it waits, and the line says why.
 	h = newTUIHarness(t)
 	h.review(func(rv *protocol.Review) { advice("accept", "weak", false, "strong")(rv) })
-	h.mustContain("Auto: waits for you — following strong advice is off for dev (press 1 to deny)")
+	h.mustContain("Auto: waits for you — following advice is off for dev (press + to turn it on)")
 }

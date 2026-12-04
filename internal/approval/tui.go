@@ -555,8 +555,10 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 	switch key {
 	case "q":
 		return true, nil
-	case "0", "1", "2", "3":
-		m.setLevel(autoLevel(key[0] - '0'))
+	case "+":
+		m.stepLevel(1)
+	case "-":
+		m.stepLevel(-1)
 	case "l":
 		m.overlay, m.scroll = overlayLog, 0
 	case "tab", "right":
@@ -961,8 +963,10 @@ func helpLines() []string {
 		"  tab          the next runner (shift+tab: the previous one)",
 		"  n            the next review that waits, of any runner (p: the previous one)",
 		"  up, down     scroll the review (also j, k, pgup, pgdn, home, end)",
-		"  0 1 2 3      follow strong advice on this runner: 0 off, 1 deny always,",
-		"               2 also accept read-only, 3 also accept writes",
+		"  + -          change what the UI follows on this runner, one step at a time:",
+		"               off, strong reject, also strong accept of read-only commands,",
+		"               also strong accept of reversible commands (read or write,",
+		"               never irreversible)",
 		"  space        stops an approval that the UI is about to make (any key does)",
 		"  s            start a runner in the current directory, when no runner is online",
 		"  l            the decisions that the UI made by advice",
@@ -1198,7 +1202,7 @@ func (m *tuiModel) keysLine() string {
 	}
 	switch m.overlay {
 	case overlayNone:
-		k = append(k, "? help", "q quit", "0-3 follow advice", "l log", "w who", "i invite")
+		k = append(k, "? help", "q quit", "+/- follow advice", "l log", "w who", "i invite")
 	case overlayWho, overlayLog:
 		k = append(k, "up/down scroll", "esc back")
 	case overlayInvite:
@@ -1232,12 +1236,12 @@ func (m *tuiModel) View() string {
 	}
 	var b strings.Builder
 	b.WriteString(m.header() + "\n")
-	b.WriteString(ansi.Truncate(m.settingsLine(), w, "") + "\n")
 	b.WriteString(strings.Repeat("─", w) + "\n")
 	for _, l := range shown {
 		b.WriteString(ansi.Truncate(" "+l, w, "") + "\n")
 	}
 	b.WriteString(rule + "\n")
+	b.WriteString(ansi.Truncate(m.settingsLine(), w, "") + "\n")
 	b.WriteString(ansi.Truncate(m.keysLine(), w, "") + "\n")
 	b.WriteString(ansi.Truncate(" "+m.notice, w, "…"))
 	return b.String()
