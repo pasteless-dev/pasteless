@@ -180,7 +180,9 @@ func fakeBwrap(t *testing.T, edit string) Bwrap {
 		t.Skip(err)
 	}
 	p := filepath.Join(t.TempDir(), "bwrap")
-	script := "#!/bin/bash\n" + strings.ReplaceAll(edit, "REAL", path)
+	// The options come in the file descriptor 3 (--args 3). The script puts them back in "$@".
+	prelude := `if [ "$1" = --args ]; then mapfile -d '' -t pre <&3; shift 2; set -- "${pre[@]}" "$@"; fi` + "\n"
+	script := "#!/bin/bash\n" + prelude + strings.ReplaceAll(edit, "REAL", path)
 	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

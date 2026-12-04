@@ -480,3 +480,22 @@ func TestHiddenDirectoryShowsTheNoticeAtTheNamesOfItsEntries(t *testing.T) {
 		t.Errorf("entries shown: %q %q", r.Stdout, r.Stderr)
 	}
 }
+
+// The names of the hidden paths are not in the command line of bwrap: PID 1 of the sandbox, and
+// a command reads it in /proc/1/cmdline.
+func TestHiddenNamesAreNotInTheCommandLine(t *testing.T) {
+	b := needBwrap(t)
+	d := work(t)
+	secret := filepath.Join(d, "private-folder-name")
+	if err := os.Mkdir(secret, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := run(t, b, Spec{Command: "tr '\\0' ' ' </proc/1/cmdline; echo; ls -d private-f*", Dir: d, Hide: []string{secret}})
+	if r.Exit != 0 {
+		t.Fatalf("exit %d: %s", r.Exit, r.Stderr)
+	}
+	cmdline, _, _ := strings.Cut(string(r.Stdout), "\n")
+	if strings.Contains(cmdline, "private-folder-name") || strings.Contains(cmdline, "--tmpfs") {
+		t.Errorf("the command line of PID 1 shows the arguments: %q", cmdline)
+	}
+}

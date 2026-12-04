@@ -1331,6 +1331,9 @@ the runner: a denial of service.
   - keep the device key in the OS keyring or in a hardware key;
   - run the runner as another unix user.
 - The exact list of the paths that the sandbox hides is in ADR 0010.
+- The names of the hidden paths are private too. The runner gives the options to bwrap in a
+  file descriptor (`--args`), so that a command cannot read them in `/proc/1/cmdline`.
+  A test checks this.
 - If bwrap does not work on the host, the runner does not start.
 
 ## 6. The review
