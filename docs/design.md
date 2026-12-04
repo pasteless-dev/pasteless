@@ -1746,18 +1746,22 @@ The runner applies a decision like this:
 - The approval UI can decide a review by itself. It follows a **strong**
   advice, and only a strong one. A weak advice, or no advice, always waits
   for the user. The level is a setting for each runner, and the TUI shows it
-  on the line above the line of the keys (ADR 0027). The line reads
-  `Auto-follow advice: LEVEL   cycle with +/-`. There are four
-  levels, from the lowest:
+  on the bar above the line of the keys (ADR 0027). The line reads
+  `RUNNER · Auto-follow advice: LEVEL   cycle with +/-`. There are four
+  levels, from the lowest. RUNNER is the label and the ID of the runner on
+  the screen. The line is a bar that fills the width of the terminal. The bar
+  is gray at `off` and blue at `strong reject`. It is green at `readonly` and
+  yellow at `reversible`, the colors of the banners of the modes. The hint is
+  at the right end of the bar, and it goes first on a narrow terminal:
   - **off:** every review waits for the user.
   - **strong reject:** it declines a review when the advice is a strong `reject`,
     or when it judges the declared mode wrong with a strong judgment
     (section 6.3). Any mode.
-  - **strong reject, strong accept (read-only commands):** it also approves a `read` review when
+  - **strong reject, strong accept on readonly commands:** it also approves a `read` review when
     the advice is a strong `accept`, the advice judges the mode correct
     with no doubt, and the review says `Auto-accept: possible` (section
     6.8).
-  - **strong reject, strong accept (reversible commands):** it also approves a `write`
+  - **strong reject, strong accept on reversible commands:** it also approves a `write`
     review in the same way.
   - A request declared `irreversible` is never approved by the UI. A
     reversible command is a `read` or a `write`.
@@ -1766,7 +1770,7 @@ The runner applies a decision like this:
 - The keys `+` and `-` move the level of the runner on the screen one step up
   or down. They stop at the ends. The highest level shows a warning, because a
   version with no diff cannot show what a write changes.
-- Before an approval, the UI waits 3 seconds. The line of the level shows
+- Before an approval, the UI waits 3 seconds. The bar shows, in red,
   `Approving ID in N s — press space to decide yourself (any key works)`. Any
   key stops it, and the user decides the review. A decline has no pause: it
   cannot make a command run.

@@ -380,7 +380,7 @@ func TestTUIAReviewThatIsNotValidIsIgnored(t *testing.T) {
 
 func TestTUIScrollsAReviewThatIsLongerThanTheScreen(t *testing.T) {
 	h := newTUIHarness(t)
-	h.m.height = 14 // 9 lines for the review
+	h.m.height = 14 // 8 lines for the review
 	h.review(func(rv *protocol.Review) { adviceOf("accept", "strong")(rv) })
 	h.mustContain("more below (pgdn)", "ON DEV — READ")
 	h.mustNotContain("Valid until")

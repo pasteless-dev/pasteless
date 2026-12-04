@@ -6,6 +6,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
@@ -43,9 +45,9 @@ func (l autoLevel) words() string {
 	case autoDeny:
 		return "strong reject"
 	case autoAcceptRead:
-		return "strong reject, strong accept (read-only commands)"
+		return "strong reject, strong accept on readonly commands"
 	}
-	return "strong reject, strong accept (reversible commands)"
+	return "strong reject, strong accept on reversible commands"
 }
 
 type autoAct int
@@ -226,7 +228,8 @@ func autoTick() tea.Cmd {
 	return tea.Tick(250*time.Millisecond, func(t time.Time) tea.Msg { return autoTickMsg(t) })
 }
 
-// settingsLine is the line above the keys. It is always there.
+// settingsLine is the bar above the line of the keys. It is always there, it fills the width
+// of the terminal, and its color shows how far the UI goes by itself.
 func (m *tuiModel) settingsLine() string {
 	if len(m.pending) > 0 {
 		// The countdown replaces the settings, so that no one can miss it.
@@ -241,22 +244,34 @@ func (m *tuiModel) settingsLine() string {
 		if secs < 0 {
 			secs = 0
 		}
-		return styleHead.Render(fmt.Sprintf(" Approving %s in %d s — press space to decide yourself (any key works) ", safe(id), secs))
+		return bar(styleIrrev, fmt.Sprintf(" Approving %s in %d s — press space to decide yourself (any key works)", safe(id), secs), "", m.width)
 	}
 	env := m.focusEnv()
 	if env == "" {
-		return styleDim.Render(" Auto-follow advice: no runner is online")
+		return bar(styleBarOff, " Auto-follow advice: no runner is online", "", m.width)
 	}
 	l := m.levelOf(env)
-	text := " Auto-follow advice: " + l.words()
-	hint := "   cycle with +/-"
-	switch {
-	case l >= autoAcceptRead:
-		return styleHead.Render(text) + hint
-	case l == autoOff:
-		return styleDim.Render(text + hint)
+	text := " " + m.titleOf(env) + " · Auto-follow advice: " + l.words()
+	// The colors of the two levels that approve are the colors of the banners of the modes.
+	style := [...]lipgloss.Style{styleBarOff, styleBarReject, styleRead, styleWrite}[l]
+	return bar(style, text, "cycle with +/-", m.width)
+}
+
+// bar is a line of width columns in one style: the text at the left and the hint at the
+// right. On a narrow terminal the hint goes first, then the end of the text.
+func bar(style lipgloss.Style, text, hint string, width int) string {
+	if lipgloss.Width(text)+lipgloss.Width(hint)+3 > width {
+		hint = ""
 	}
-	return styleBold.Render(text) + hint
+	pad := max(0, width-lipgloss.Width(text)-lipgloss.Width(hint)-1)
+	if hint == "" {
+		pad = max(0, width-lipgloss.Width(text))
+	}
+	line := text + strings.Repeat(" ", pad) + hint
+	if hint != "" {
+		line += " "
+	}
+	return style.Render(ansi.Truncate(line, width, ""))
 }
 
 // autoLineFor is the line "Auto: ..." in a review: what the UI does with it, or why it
