@@ -39,6 +39,8 @@ func main() {
 		runJoin(os.Args[2:])
 	case "label":
 		runLabel(os.Args[2:])
+	case "advisor":
+		runAdvisor(os.Args[2:])
 	default:
 		usage()
 	}
@@ -52,9 +54,10 @@ const usageText = `usage: pasteless [--data-dir DIR] [--dir DIR]
 With no command, pasteless is the approval UI. Press ? in it for the keys.
 
 Commands (pasteless COMMAND --help lists the flags of a command):
-  invite   make an invite for a requester, a device or a runner, and wait for the join
+  invite   make an invite for a requester, a device, a runner or an advisor, and wait for the join
   join     join this machine to your keyring, with an invite string
   serve    run a runner for an environment
+  advisor  run an advisor: it gives advice on the requests of the runners of your organization
   label    set the label of a runner, or remove it
   relay    run the relay that connects the programs of this machine
 `
@@ -92,7 +95,7 @@ func runRelay(args []string) {
 		log.Fatalf("pasteless: %v", err)
 	}
 	p := r.Paths()
-	log.Printf("relay: listening on %s, %s and %s", p.Requesters, p.Runners, p.UI)
+	log.Printf("relay: listening on %s, %s, %s and %s", p.Requesters, p.Runners, p.UI, p.Advisors)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := r.Serve(ctx); err != nil {

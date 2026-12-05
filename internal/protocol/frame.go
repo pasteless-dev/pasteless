@@ -332,7 +332,7 @@ func (f *Frame) MaySend(role Role) bool {
 	allowed := map[Role][]string{
 		RoleRequester: {KindJoin, KindWait, KindGet, KindKeyring, KindEnvironments},
 		RoleRunner:    {KindKeyrings, KindPolicy, KindKeyring, KindError},
-		RoleAdvisor:   {KindReady, KindError},
+		RoleAdvisor:   {KindReady, KindKeyring, KindError},
 		RoleDevice: {KindDecision, KindJoin, KindKeyrings, KindPolicy, KindWait, KindGet,
 			KindKeyring, KindWatch, KindEnvironments},
 	}

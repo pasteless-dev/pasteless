@@ -808,7 +808,7 @@ exact lines.
 | `couldyou` to the relay | `requesters.sock` | None: the sandbox reaches the socket | Requests, `join`, questions |
 | Runner to the relay | `runners.sock` | None: only processes of the user reach the socket | All |
 | Approval UI to the relay | `ui.sock` | None: only processes of the user reach the socket | All |
-| Advisor to the relay | `advisors.sock` | None: only processes of the user reach the socket | `ready`, advice |
+| Advisor to the relay | `advisors.sock` | None: only processes of the user reach the socket | `ready`, advice, the question `keyring` |
 | `couldyou` to pasteless.dev | HTTPS | A signature of the requester key over a challenge | All |
 | Runner to pasteless.dev | WebSocket over HTTPS, opened by the runner | A signature of the runner key over a challenge | All |
 | Approval UI to pasteless.dev | WebSocket over HTTPS | A signature of the device key over a challenge | All |
@@ -1675,9 +1675,9 @@ Advice comes only from the advisors of the organization (ADR 0017, ADR 0044).
 - The advice reads text that the agent wrote: the command, the diff, the
   reason (`why`). The agent can try to steer it. This is why the rule of
   section 6.8 for auto-accept uses facts only.
-- **Not built yet.** The relay role, the keyring list of advisors, the job and
-  `pasteless advisor` do not exist. Until they do, every review has no advice
-  (`no_advisor`).
+- **Not built yet.** The runner does not make or send the job yet. Until it
+  does, every review has no advice (`no_advisor`). The relay role, the keyring
+  list of advisors and `pasteless advisor` exist.
 
 ### 6.8 The auto-accept check
 

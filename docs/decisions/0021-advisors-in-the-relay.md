@@ -117,3 +117,7 @@ The two codes join the table of ADR 0007.
   long, because a job takes one advisor. Check this with more runners.
 
 Docs updated: `docs/design.md` sections 2.4, 3.3, 3.5, 4.4, 4.6, 4.9, 5.14 and 8.
+
+Note (2026-12-05): an advisor can also send the question `keyring`. It needs it to
+refresh the organization keyring when a runner is new (ADR 0017: at most once in 30 seconds).
+The relay answers it as it answers a runner.
