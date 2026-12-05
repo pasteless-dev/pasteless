@@ -174,7 +174,7 @@ func settle() { time.Sleep(200 * time.Millisecond) }
 
 func TestSocketsAndPermissions(t *testing.T) {
 	_, p := start(t)
-	for _, path := range []string{p.Requesters, p.Runners, p.UI} {
+	for _, path := range []string{p.Requesters, p.Runners, p.UI, p.Advisors} {
 		st, err := os.Stat(path)
 		if err != nil || st.Mode().Perm() != 0o600 || st.Mode()&os.ModeSocket == 0 {
 			t.Errorf("%s: %v %v", path, st, err)
