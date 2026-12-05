@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/couldyou"
+	"github.com/pasteless-dev/pasteless/internal/keyring"
+	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
@@ -177,5 +179,54 @@ func TestRunInviteAsksForTheName(t *testing.T) {
 	out = runInviteJoin(t, l, "", "third")
 	if got := requesterNames(t, l); len(got) != 2 {
 		t.Errorf("a requester was added with no answer: %q", got)
+	}
+}
+
+// Only an admin of the organization can invite an advisor (ADR 0044). Alice is an admin, and she makes
+// Bob the only admin: then her own device must refuse.
+func TestOnlyAnAdminInvitesAnAdvisor(t *testing.T) {
+	l := newInviteLab(t)
+	st, _ := store.Open(l.dataDir, true)
+	id, err := store.LoadIdentity(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() error {
+		o := l.options()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- RunInvite(ctx, o, InviteOptions{Kind: "advisor"}) }()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(time.Second):
+			return nil // it made an invite and waits for the join
+		}
+	}
+	if err := run(); err != nil {
+		t.Fatalf("an admin: %v", err)
+	}
+	bob := protocol.Hash("sha256:" + strings.Repeat("b", 64))
+	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(),
+		keyring.OrgChange{Add: "member", User: bob, Name: "bob", Roles: []string{"admin"}},
+		keyring.OrgChange{Set: "roles", User: id.User.Pin(), Roles: []string{"sre"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(p protocol.Hash, version int) (*keyring.UserState, error) {
+		if s := id.User.State(version); s != nil && p == id.User.Pin() {
+			return s, nil
+		}
+		return nil, keyring.ErrUnknownUser
+	}
+	if err := id.Org.Append(v, lookup); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveOrgChain(id.Org); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err == nil || !strings.Contains(err.Error(), "only an admin") {
+		t.Errorf("a member who is not an admin: %v", err)
 	}
 }
