@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // children reads the table of processes and returns the parent of each one.
@@ -40,19 +41,45 @@ func parents() map[int]int {
 	return out
 }
 
-// killDescendants sends SIGKILL to every descendant of pid. It looks again
-// until it finds none, so that a process that forks while we kill is found.
-func killDescendants(pid int) {
-	for round := 0; round < 10; round++ {
+// ownChildren gives the processes whose parent is this process.
+func ownChildren() map[int]bool {
+	out := map[int]bool{}
+	me := os.Getpid()
+	for p, pp := range parents() {
+		if pp == me {
+			out[p] = true
+		}
+	}
+	return out
+}
+
+// killLeft sends SIGKILL to the process root, and to every process that a command left: the
+// descendants of root, and the descendants of each child of this process that is not in keep.
+// A child that is not in keep started after the command did. A runner runs one command at a
+// time, so it belongs to the command. killLeft removes the zombies of these children. It looks
+// again until it finds none, so that a process that forks while we kill is found.
+func killLeft(root int, keep map[int]bool) {
+	me := os.Getpid()
+	for round := 0; round < 50; round++ {
 		par := parents()
+		set := map[int]bool{}
 		var found []int
-		set := map[int]bool{pid: true}
+		add := func(p int) {
+			if !set[p] {
+				set[p] = true
+				found = append(found, p)
+			}
+		}
+		for p, pp := range par {
+			if pp == me && (p == root || !keep[p]) {
+				add(p)
+			}
+		}
 		for changed := true; changed; {
 			changed = false
 			for p, pp := range par {
 				if !set[p] && set[pp] {
-					set[p] = true
-					found = append(found, p)
+					add(p)
 					changed = true
 				}
 			}
@@ -63,5 +90,11 @@ func killDescendants(pid int) {
 		for _, p := range found {
 			syscall.Kill(p, syscall.SIGKILL)
 		}
+		for _, p := range found {
+			if par[p] == me && p != root { // exec.Cmd waits for root
+				syscall.Wait4(p, nil, syscall.WNOHANG, nil)
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

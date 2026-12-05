@@ -355,12 +355,18 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 	// this ends the first process of the sandbox, and the kernel then ends every
 	// other process in it. Killing a process group does not work here:
 	// --new-session applies to the process inside bwrap. With the exposure
-	// `processes` there is no pid namespace: Cancel also kills every
-	// descendant that it finds first (a process that was already cut from its
-	// parent escapes: see ADR 0013, open question on the sub-reaper).
+	// `processes` there is no pid namespace, so the kernel ends nothing else. The runner is the
+	// sub-reaper (ADR 0013): killLeft ends every process that the command left, also a
+	// process whose parent already ended. It runs at the timeout, and when the command ends.
+	exposed := slices.Contains(s.Expose, "processes")
+	var keep map[int]bool
+	if exposed {
+		becomeSubreaper()
+		keep = ownChildren()
+	}
 	cmd.Cancel = func() error {
-		if slices.Contains(s.Expose, "processes") {
-			killDescendants(cmd.Process.Pid)
+		if exposed {
+			killLeft(cmd.Process.Pid, keep)
 		}
 		return cmd.Process.Kill()
 	}
@@ -370,6 +376,9 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 	cmd.Stdout, cmd.Stderr = &out, &errc
 
 	err = cmd.Run()
+	if exposed {
+		killLeft(cmd.Process.Pid, keep)
+	}
 	res := &Result{}
 	var timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
 	switch {

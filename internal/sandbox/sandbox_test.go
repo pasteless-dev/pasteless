@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -390,6 +391,50 @@ func TestExposeProcessesTimeoutKillsTheTree(t *testing.T) {
 	}
 	noProcessLeft(t, "sleep 6011")
 	noProcessLeft(t, "sleep 6012")
+}
+
+// A process that its parent left becomes a child of the runner (the sub-reaper). The runner must
+// end it, and remove its zombie, at the end of the command and at the timeout (ADR 0013).
+func TestExposeProcessesEndsAProcessWhoseParentEnded(t *testing.T) {
+	b := needBwrap(t)
+	before := ownChildren()
+	// The subshell ends at once: sleep has no parent in the sandbox.
+	r := run(t, b, Spec{Expose: []string{"processes"}, Command: "(sleep 6021 >/dev/null 2>&1 &); echo ok"})
+	if string(r.Stdout) != "ok\n" || r.Exit != 0 {
+		t.Fatalf("%+v", r)
+	}
+	noProcessLeft(t, "sleep 6021")
+	if left := ownChildren(); len(left) != len(before) {
+		t.Errorf("children of the runner: %v, before: %v", left, before)
+	}
+
+	start := time.Now()
+	r = run(t, b, Spec{Expose: []string{"processes"}, Timeout: 500 * time.Millisecond,
+		Command: "(sleep 6022 >/dev/null 2>&1 &); (sleep 6023 >/dev/null 2>&1 &); sleep 6024"})
+	if !r.TimedOut || time.Since(start) > 1500*time.Millisecond {
+		t.Fatalf("%+v after %v", r, time.Since(start))
+	}
+	for _, c := range []string{"sleep 6022", "sleep 6023", "sleep 6024"} {
+		noProcessLeft(t, c)
+	}
+	if left := ownChildren(); len(left) != len(before) {
+		t.Errorf("children of the runner: %v, before: %v", left, before)
+	}
+}
+
+// Another child of the runner, that started before the command, stays.
+func TestExposeProcessesLeavesOtherChildren(t *testing.T) {
+	b := needBwrap(t)
+	other := exec.Command("sleep", "6025")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { other.Process.Kill(); other.Wait() }()
+	run(t, b, Spec{Expose: []string{"processes"}, Command: "(sleep 6026 >/dev/null 2>&1 &); true"})
+	if err := syscall.Kill(other.Process.Pid, 0); err != nil {
+		t.Errorf("the other child was killed: %v", err)
+	}
+	noProcessLeft(t, "sleep 6026")
 }
 
 func TestExposeDevice(t *testing.T) {
