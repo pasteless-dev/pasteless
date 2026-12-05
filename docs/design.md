@@ -1545,12 +1545,13 @@ runner):
 - **Sockets of container runtimes:** `/var/run/docker.sock`, `/run/podman/podman.sock`,
   `/run/containerd/containerd.sock`, `$XDG_RUNTIME_DIR/docker.sock` and
   `$XDG_RUNTIME_DIR/podman/podman.sock`. A network namespace does not hide a socket that is a
-  file, and a runtime socket gives control of the host. We tested the socket of rootless
-  podman (2026-12-05): a command in the sandbox without this rule reached its API. With the rule,
-  the connection is refused. The runner does not hide a socket that its unix user cannot write to
+  file, and a runtime socket gives control of the host. We tested two sockets on 2026-12-05,
+  rootless podman 5.4.2 and `/var/run/docker.sock` of Docker 26.1.5 (the user was in the group
+  `docker`): a command in the sandbox without this rule reached the API. With the rule, the
+  connection is refused. The runner does not hide a socket that its unix user cannot write to
   (for example the socket of Docker when the user is not in the group `docker`): a command cannot
-  connect to it, and `bwrap` cannot bind a file over it. [unverified: the paths of the sockets of Docker and containerd,
-  not tested on a host with them, checked 2026-12-05] A request can show one with `--unhide`
+  connect to it, and `bwrap` cannot bind a file over it. [unverified: the paths `/run/containerd/containerd.sock` and
+  `$XDG_RUNTIME_DIR/docker.sock` (rootless Docker), not tested with a connection, checked 2026-12-05] A request can show one with `--unhide`
   (below).
 - **In the working directory and the directories below it:** `.env`,
   `.env.*`, `.envrc`, `*.tfvars`, `*.tfvars.json` and `terraform.tfstate*`.

@@ -144,6 +144,6 @@ when the fact is checked.
 | Paths on macOS (`~/Library/Application Support`) | [ADR 0010](decisions/0010-key-and-state-storage.md) | check |
 | The programs on macOS: do they run, and should the runner refuse to start with no sandbox? | [ADR 0028](decisions/0028-go-version-and-build.md) (Open questions) | check |
 | Unprivileged `bwrap` on a plain Debian with the default settings of the kernel (`kernel.unprivileged_userns_clone`) | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | check |
-| The paths of the sockets of Docker and containerd in the default list of hidden files (tested only with rootless podman) | [design 6.4](design.md#64-secrets) | check |
+| The paths of the sockets of containerd and of rootless Docker in the default list of hidden files (podman and Docker are tested) | [design 6.4](design.md#64-secrets) | check |
 | Practicality of attested GPU inference for the claims of an advisor operator | [ADR 0017](decisions/0017-advisors.md) | check |
 | Terms of the subscription providers for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |
