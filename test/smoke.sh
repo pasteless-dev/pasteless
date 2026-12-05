@@ -1,19 +1,21 @@
 #!/bin/sh
 # A test of the programs in a real terminal (tmux). It starts `pasteless`, starts a
-# runner with the key s, joins a requester, approves one command, and quits.
+# runner with the key s, joins an advisor and a requester, approves one command that has
+# advice, and quits.
 # Usage: test/smoke.sh DIR   (DIR has the programs pasteless and couldyou)
 set -eu
 
 bin=$(cd "$1" && pwd)
 tmp=$(mktemp -d /tmp/pl.XXXXXX)
-run=$tmp/run data=$tmp/data req=$tmp/req work=$tmp/work
-mkdir -m 700 "$run" "$data" "$req" "$work"
+run=$tmp/run data=$tmp/data req=$tmp/req work=$tmp/work adv=$tmp/adv
+mkdir -m 700 "$run" "$data" "$req" "$work" "$adv"
 sock=pl-smoke-$$
 export XDG_RUNTIME_DIR=$run
 
 cleanup() {
 	tmux -L "$sock" kill-server 2>/dev/null || true
 	pkill -f "pasteless relay --dir $run" 2>/dev/null || true
+	pkill -f "pasteless advisor --data-dir $adv" 2>/dev/null || true
 	rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -21,6 +23,7 @@ trap cleanup EXIT
 screen() { tmux -L "$sock" capture-pane -t t -p; }
 fail() {
 	echo "FAIL: $1"
+	echo "--- advisor.log"; cat "$tmp/advisor.log" 2>/dev/null
 	echo "--- screen"
 	screen || true
 	exit 1
@@ -45,6 +48,23 @@ wait_screen "Started the runner"
 wait_screen "Nothing is waiting on"
 pgrep -f "pasteless serve --data-dir $data" >/dev/null || fail "no runner process"
 
+# An advisor joins with an invite of the admin, and gives advice on the command below.
+"$bin/pasteless" invite --advisor --data-dir "$data" >"$tmp/advinvite" 2>&1 &
+i=0
+until grep -q 'pasteless-invite-v1' "$tmp/advinvite"; do
+	i=$((i + 1))
+	[ "$i" -le 200 ] || fail "no advisor invite"
+	sleep 0.1
+done
+astr=$(grep -o 'pasteless-invite-v1[^ ]*' "$tmp/advinvite" | head -1)
+"$bin/pasteless" join --data-dir "$adv" --name smoke-advisor "$astr" >/dev/null || fail "pasteless join as an advisor"
+cat >"$tmp/advice.sh" <<'EOF'
+cat >/dev/null
+echo '{"name":"smoke","recommendation":"accept","strength":"strong","mode_correct":true,"mode_strength":"strong","explanation":"smoke advice"}'
+EOF
+"$bin/pasteless" advisor --data-dir "$adv" --advice-command "sh $tmp/advice.sh" >"$tmp/advisor.log" 2>&1 &
+sleep 1
+
 # A requester joins with an invite, and asks for one command.
 # The answer to the question about the name: enter takes the name that couldyou suggests.
 printf '\n' | "$bin/pasteless" invite --data-dir "$data" >"$tmp/invite" 2>&1 &
@@ -58,6 +78,8 @@ str=$(grep -o 'pasteless-invite-v1[^ ]*' "$tmp/invite" | head -1)
 HOME=$req XDG_CONFIG_HOME=$req "$bin/couldyou" --join "$str" --name smoke >/dev/null || fail "couldyou --join"
 HOME=$req XDG_CONFIG_HOME=$req "$bin/couldyou" --why "smoke test" echo hello-from-tmux >"$tmp/out" 2>&1 &
 wait_screen "echo hello-from-tmux"
+wait_screen 'From the advisor "smoke-advisor"'
+wait_screen "smoke advice"
 tmux -L "$sock" send-keys -t t a
 i=0
 until grep -q '^hello-from-tmux$' "$tmp/out" 2>/dev/null; do
