@@ -120,16 +120,24 @@ func TestVerifyReview(t *testing.T) {
 func TestReviewTextShowsWhereTheAdviceComes(t *testing.T) {
 	w := newReviewWorld(t)
 	me := []protocol.KeyID{w.id.Device.KeyID()}
+	adv, err := store.NewKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, x := adv.PublicKeys()
+	if err := w.id.AddLocalAdvisor("gpu-box", pub, x); err != nil {
+		t.Fatal(err)
+	}
 	r, err := VerifyReview(w.review(w.runner, "dev", me, func(rv *protocol.Review) {
 		rv.Advice = &protocol.Advice{Name: "qwen3-8b", Recommendation: "accept", Strength: "strong", ModeCorrect: true,
 			ModeStrength: "strong", Explanation: "reads only"}
-		rv.Origin = protocol.OriginCommand
+		rv.Origin, rv.Advisor = protocol.OriginAdvisor, adv.KeyID()
 	}), w.id.Device, w.id.Org)
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := reviewText(r, time.Now())
-	for _, want := range []string{"From the advice command of the runner", "The name is not verified", "qwen3-8b: accept (strong)", "reads only"} {
+	for _, want := range []string{`From the advisor "gpu-box"`, "qwen3-8b: accept (strong)", "reads only"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}

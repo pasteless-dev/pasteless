@@ -895,7 +895,7 @@ func reviewLines(r *Review, now time.Time, width int, auto string) []string {
 
 	l = append(l, "")
 	if a := rv.Advice; a != nil {
-		l = append(l, styleBold.Render("Advice")+styleDim.Render(" — an opinion, not a fact. "+adviceSource(rv.Origin)))
+		l = append(l, styleBold.Render("Advice")+styleDim.Render(" — an opinion, not a fact. "+adviceSource(r)))
 		rec := styleGood.Render("accept")
 		if a.Recommendation != "accept" {
 			rec = styleBad.Render("reject")
@@ -953,14 +953,11 @@ func agentSays(why string, width int, style func(string) string) []string {
 	return out
 }
 
-func adviceSource(origin string) string {
-	switch origin {
-	case protocol.OriginCommand:
-		return "From the advice command of the runner. The name is not verified."
-	case "advisor":
-		return "From an advisor of the organization."
+func adviceSource(r *Review) string {
+	if r.Advisor == "" {
+		return "From an advisor that your keyring does not list."
 	}
-	return ""
+	return "From the advisor \"" + safe(r.Advisor) + "\"."
 }
 
 func shortKey(k protocol.SigKey) string { return shortID(string(k.ID())) }

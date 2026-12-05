@@ -139,7 +139,7 @@ func adviceOf(rec, strength string) func(*protocol.Review) {
 	return func(rv *protocol.Review) {
 		rv.Advice = &protocol.Advice{Name: "model", Recommendation: rec, Strength: strength, ModeCorrect: true,
 			ModeStrength: "strong", Explanation: "It reads only."}
-		rv.Origin = protocol.OriginCommand
+		rv.Origin, rv.Advisor = protocol.OriginAdvisor, protocol.KeyID("mldsa44:"+strings.Repeat("a", 64))
 	}
 }
 
@@ -213,7 +213,7 @@ func TestTUIEnterDoesWhatTheAdviceSays(t *testing.T) {
 		h := newTUIHarness(t)
 		h.review(adviceOf(tc.rec, "weak")) // also a weak advice
 		h.mustContain("model: "+tc.rec+" (weak)", "the declared mode looks correct (strong)", "It reads only.",
-			"From the advice command of the runner")
+			"From an advisor that your keyring does not list")
 		want := "enter approve (as advised)"
 		if !tc.approve {
 			want = "enter decline (as advised)"

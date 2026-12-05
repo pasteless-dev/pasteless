@@ -34,7 +34,7 @@ func advice(rec, strength string, modeCorrect bool, modeStrength string) func(*p
 	return func(rv *protocol.Review) {
 		rv.Advice = &protocol.Advice{Name: "model", Recommendation: rec, Strength: strength, ModeCorrect: modeCorrect,
 			ModeStrength: modeStrength, Explanation: "x"}
-		rv.Origin = protocol.OriginCommand
+		rv.Origin, rv.Advisor = protocol.OriginAdvisor, protocol.KeyID("mldsa44:"+strings.Repeat("a", 64))
 	}
 }
 
@@ -231,7 +231,7 @@ func TestAutoNeverApprovesIrreversibleOrWhatTheFactsBlock(t *testing.T) {
 		},
 		"mode in doubt": func(rv *protocol.Review) { advice("accept", "strong", true, "weak")(rv) },
 		"weak accept":   func(rv *protocol.Review) { advice("accept", "weak", true, "strong")(rv) },
-		"no advice":     func(rv *protocol.Review) { rv.Advice, rv.Origin = nil, "" },
+		"no advice":     func(rv *protocol.Review) { rv.Advice, rv.Origin, rv.Advisor = nil, "", "" },
 		"expired":       func(rv *protocol.Review) { rv.Expires = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC) },
 	}
 	for name, mutate := range cases {

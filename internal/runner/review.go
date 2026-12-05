@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"crypto/hpke"
 	"errors"
 	"fmt"
@@ -36,6 +37,9 @@ type Item struct {
 	Decided map[protocol.Hash]Approval // by the pin of the user: a user counts once
 	Ready   bool                       // the approvals are complete
 	Running bool
+
+	advising bool               // the runner waits for advice for this item: the lock is free
+	cancel   context.CancelFunc // stops the wait when the item ends
 }
 
 // Approval is one approval of a review: a user counts once.
@@ -63,7 +67,7 @@ func (rs *ReviewState) recordAdvice() (*protocol.RecordAdvice, string) {
 		return nil, rs.NoAdvice
 	}
 	return &protocol.RecordAdvice{Name: a.Name, Recommendation: a.Recommendation, Strength: a.Strength,
-		ModeCorrect: a.ModeCorrect, ModeStrength: a.ModeStrength, Origin: rs.Msg.Origin}, ""
+		ModeCorrect: a.ModeCorrect, ModeStrength: a.ModeStrength, Origin: rs.Msg.Origin, Advisor: rs.Msg.Advisor}, ""
 }
 
 // errNoApprover and errTooManyApprovers make the status `rejected`.
@@ -306,7 +310,7 @@ func (c *Core) prepare(it *Item) *prepared {
 // makeReview signs a review of the request, with the advice if there is some
 // (else noAdvice says why), and seals it for the approvers. It returns
 // errNoApprover or errTooManyApprovers when nobody can approve.
-func (c *Core) makeReview(it *Item, p *prepared, advice *protocol.Advice, noAdvice string) (*ReviewState, error) {
+func (c *Core) makeReview(it *Item, p *prepared, advice *protocol.Advice, advisor protocol.KeyID, noAdvice string) (*ReviewState, error) {
 	devs, err := c.approvers(it)
 	if err != nil {
 		return nil, err
@@ -336,7 +340,7 @@ func (c *Core) makeReview(it *Item, p *prepared, advice *protocol.Advice, noAdvi
 		AfterRecord: p.afterRecord, Expires: expires, Advice: advice,
 	}
 	if advice != nil {
-		rv.Origin = protocol.OriginCommand
+		rv.Origin, rv.Advisor = protocol.OriginAdvisor, advisor
 	}
 	if rv.Expose == nil {
 		rv.Expose = []string{}
