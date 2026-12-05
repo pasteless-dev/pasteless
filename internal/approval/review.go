@@ -20,6 +20,9 @@ type Review struct {
 	Msg   protocol.Review
 	Hash  protocol.Hash // the hash of the review message: the approval names it
 	Label string        // the label of the runner in the keyring (ADR 0038). "": none
+	// Advisor is the name of the advisor that gave the advice, from the keyring. "": the advice has
+	// none, or the keyring of this device does not list the advisor.
+	Advisor string
 }
 
 // VerifyReview opens a sealed review with the device key and checks it
@@ -66,7 +69,11 @@ func VerifyReview(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain)
 	if err != nil {
 		return nil, err
 	}
-	return &Review{Msg: rv, Hash: h, Label: runner.Label}, nil
+	r := &Review{Msg: rv, Hash: h, Label: runner.Label}
+	if a, ok := org.Latest().AdvisorKey(rv.Advisor); ok {
+		r.Advisor = a.Name
+	}
+	return r, nil
 }
 
 // title is how the UI shows a runner: the label and the ID, or the ID alone

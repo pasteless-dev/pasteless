@@ -29,9 +29,11 @@ type ServeOptions struct {
 	StartRelay  bool          // start a relay when none runs
 	LocalPolicy string        // the path of a local policy file that narrows the policy
 	RunTimeout  time.Duration // the time limit of a command
-	AuditLog    string        // where the audit log goes (ADR 0030): "" (syslog, or stderr), syslog, stderr, file:PATH or off
-	Exec        sandbox.Executor
-	Logf        func(format string, args ...any)
+	// AdviceTimeout is how long the runner waits for advice. 0: DefaultAdviceTimeout.
+	AdviceTimeout time.Duration
+	AuditLog      string // where the audit log goes (ADR 0030): "" (syslog, or stderr), syslog, stderr, file:PATH or off
+	Exec          sandbox.Executor
+	Logf          func(format string, args ...any)
 	// KeyPoll is the time between two looks for the key of the runner in the
 	// keyring, while the runner waits. 0: 1 second.
 	KeyPoll time.Duration
@@ -244,7 +246,7 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		uname = u.Username
 	}
 	home, _ := os.UserHomeDir()
-	core := &Core{Env: o.Name, Key: key, State: state, Keys: keys,
+	core := &Core{Env: o.Name, Key: key, State: state, Keys: keys, AdviceTimeout: o.AdviceTimeout,
 		Place: Place{Host: host, User: uname, Dir: wd}, Exec: o.Exec,
 		Run: RunConfig{Dir: wd, Env: processEnv(), Timeout: o.RunTimeout, Home: home,
 			Always: sandbox.StatePaths(dataDir), Hide: sandbox.DefaultSecrets(home)}}

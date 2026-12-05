@@ -45,7 +45,7 @@ func TestRoundTrips(t *testing.T) {
 		&Record{Env: "prod", Seq: 1042, ID: "prod:42", Request: h("5"), Review: &approve, Why: "check the pods",
 			Command: "ls", Mode: ModeRead, Unhide: []string{}, Requester: kid("req"), User: h("a"),
 			DecidedBy: []KeyID{kid("dev")}, Status: StatusDone, Exit: &exit,
-			Advice:      &RecordAdvice{Name: "m", Recommendation: "accept", Strength: "strong", ModeCorrect: true, ModeStrength: "strong", Origin: OriginCommand},
+			Advice:      &RecordAdvice{Name: "m", Recommendation: "accept", Strength: "strong", ModeCorrect: true, ModeStrength: "strong", Origin: OriginAdvisor, Advisor: kid("adv")},
 			OutputBytes: 12, Org: ref()},
 	} {
 		env, err := SignMessage(m, k)
@@ -153,7 +153,7 @@ func TestReviewRefusals(t *testing.T) {
 			r.Advice = &Advice{Name: "m", Recommendation: "accept", Strength: "strong", ModeStrength: "weak"}
 			r.Origin = "worker"
 		},
-		"origin without advice": func(r *Review) { r.Advice, r.Origin = nil, OriginCommand },
+		"origin without advice": func(r *Review) { r.Advice, r.Origin = nil, OriginAdvisor },
 	}
 	for name, mutate := range cases {
 		r := goodReview()
@@ -173,13 +173,13 @@ func TestReviewRefusals(t *testing.T) {
 func TestReviewWithAdvice(t *testing.T) {
 	r := goodReview()
 	r.Advice = &Advice{Name: "qwen3-8b", Recommendation: "accept", Strength: "strong", ModeCorrect: true, ModeStrength: "strong", Explanation: "reads"}
-	r.Origin = OriginCommand
+	r.Origin, r.Advisor = OriginAdvisor, kid("adv")
 	b, err := Marshal(r)
-	if err != nil || !strings.Contains(string(b), `"origin":"command"`) {
+	if err != nil || !strings.Contains(string(b), `"origin":"advisor"`) {
 		t.Fatalf("%v %s", err, b)
 	}
 	var back Review
-	if err := Unmarshal(b, &back); err != nil || back.Origin != OriginCommand || back.Advice == nil {
+	if err := Unmarshal(b, &back); err != nil || back.Origin != OriginAdvisor || back.Advice == nil {
 		t.Errorf("%v %+v", err, back)
 	}
 	r2 := goodReview()
@@ -424,7 +424,7 @@ func TestRecordAdviceRules(t *testing.T) {
 		}
 	}
 	advice := func() *RecordAdvice {
-		return &RecordAdvice{Name: "m", Recommendation: "reject", Strength: "weak", ModeStrength: "strong", Origin: OriginCommand}
+		return &RecordAdvice{Name: "m", Recommendation: "reject", Strength: "weak", ModeStrength: "strong", Origin: OriginAdvisor, Advisor: kid("adv")}
 	}
 	cases := map[string]func(*Record){
 		"why too long":       func(r *Record) { r.Why = strings.Repeat("a", MaxWhy+1) },

@@ -68,6 +68,7 @@ func (l *Loop) Run(ctx context.Context) error {
 	defer func() {
 		cancel()
 		l.Keys.SetFetch(nil)
+		l.Core.SetAdvisors(nil)
 		s.stopWaiters()
 		nc.Close()
 	}()
@@ -88,6 +89,7 @@ func (l *Loop) Run(ctx context.Context) error {
 		}
 	}
 	l.Keys.SetFetch(s.fetch)
+	l.Core.SetAdvisors(s)
 	go s.worker()
 	s.kickWorker() // a request that waited for a restart
 
@@ -137,7 +139,7 @@ func (s *session) errorReply(to *protocol.Frame, code, text string) {
 func (s *session) dispatch(f *protocol.Frame) error {
 	// An answer to a question of ours has no `conn`: the relay sets `conn` on
 	// every frame that it forwards from another client.
-	if f.Conn == nil && f.Ref != nil && (f.Keyrings != nil || f.Error != nil) {
+	if f.Conn == nil && f.Ref != nil && (f.Keyrings != nil || f.Error != nil || (f.Sealed != nil && f.Sealed.Type == protocol.SealedAdvice)) {
 		if s.deliverPending(f) {
 			return nil
 		}
@@ -411,5 +413,39 @@ func (s *session) fetch(pin protocol.Hash, after int) ([]protocol.Envelope, []pr
 		case <-s.ctx.Done():
 			return nil, nil, s.ctx.Err()
 		}
+	}
+}
+
+// Ask sends a job to the relay, and waits for the advice or for an error (ADR 0021).
+func (s *session) Ask(ctx context.Context, job *protocol.Sealed) (*protocol.Sealed, error) {
+	s.mu.Lock()
+	s.nextRef++
+	ref := s.nextRef
+	ch := make(chan *protocol.Frame, 4)
+	s.pending[ref] = ch
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.pending, ref)
+		s.mu.Unlock()
+	}()
+	if err := s.send(&protocol.Frame{Ref: &ref, Sealed: job}); err != nil {
+		return nil, err
+	}
+	select {
+	case f := <-ch:
+		switch {
+		case f.Error != nil && f.Error.Code == protocol.ErrNoAdvisor:
+			return nil, ErrNoAdvisor
+		case f.Error != nil && f.Error.Code == protocol.ErrBusy:
+			return nil, ErrBusy
+		case f.Error != nil:
+			return nil, fmt.Errorf("%s: %s", f.Error.Code, f.Error.Text)
+		}
+		return f.Sealed, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.ctx.Done():
+		return nil, s.ctx.Err()
 	}
 }

@@ -672,7 +672,7 @@ package, with test vectors.
  "diff": {"snapshot": "4b825dc…", "base": "9a1f…", "blob": "sha256:…", "bytes": 4210},
  "advice": {"name": "qwen3-8b, prompt v4", "recommendation": "accept", "strength": "strong",
             "mode_correct": true, "mode_strength": "strong", "explanation": "…"},
- "origin": "command",
+ "origin": "advisor", "advisor": "mldsa44:…",
  "history": {"blob": "sha256:…"},
  "policy": 7, "org": {"pin": "sha256:…", "version": 31},
  "after_record": 1042,
@@ -691,8 +691,7 @@ package, with test vectors.
   advisor of the organization signed it (ADR 0017, ADR 0044). The review also
   has the key of that advisor in `advisor`, and the approval UI shows the name
   that the keyring gives, not the name in the advice. It is present only
-  with `advice`. The code still accepts only the old value `"command"` until
-  the pool of advisors is built (`docs/todo.md`, "Advisors").
+  with `advice`.
 - `auto_acceptable` and `blockers`: whether an approval UI may auto-accept
   this review, and the facts that block it (section 6.8). `blockers` is
   empty when `auto_acceptable` is true, and it has at least one fact when
@@ -751,7 +750,8 @@ or
  "unhide": [], "expose": [], "requester": "mldsa44:7c21…", "user": "sha256:<pin>",
  "decided_by": ["mldsa44:aa01…"],
  "advice": {"name": "qwen3-8b, prompt v4", "recommendation": "accept", "strength": "strong",
-            "mode_correct": true, "mode_strength": "strong", "origin": "command"},
+            "mode_correct": true, "mode_strength": "strong", "origin": "advisor",
+            "advisor": "mldsa44:…"},
  "no_advice": "",
  "status": "done", "exit": 0, "output_bytes": 1234,
  "org": {"pin": "sha256:…", "version": 31}}
@@ -1675,9 +1675,10 @@ Advice comes only from the advisors of the organization (ADR 0017, ADR 0044).
 - The advice reads text that the agent wrote: the command, the diff, the
   reason (`why`). The agent can try to steer it. This is why the rule of
   section 6.8 for auto-accept uses facts only.
-- **Not built yet.** The runner does not make or send the job yet. Until it
-  does, every review has no advice (`no_advisor`). The relay role, the keyring
-  list of advisors and `pasteless advisor` exist.
+- The runner waits for advice for 30 seconds by default (`--advice-timeout`).
+  It sends the job again after `busy`, at most 5 times, with 1 second between
+  the sends. It asks for a newer organization keyring at most once in 30
+  seconds, so that a new advisor is known after 30 seconds at most.
 
 ### 6.8 The auto-accept check
 

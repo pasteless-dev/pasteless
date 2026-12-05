@@ -227,9 +227,9 @@ type Advice struct {
 	Explanation    string `json:"explanation"`
 }
 
-// OriginCommand says that the command of the runner gave the advice, and that
-// the runner did not verify its name (ADR 0016).
-const OriginCommand = "command"
+// OriginAdvisor says that an advisor of the organization signed the advice, and that the runner
+// verified the signature and the key in the keyring (ADR 0017, ADR 0044).
+const OriginAdvisor = "advisor"
 
 // The reasons why a record has no advice (ADR 0020).
 const (
@@ -262,6 +262,7 @@ type RecordAdvice struct {
 	ModeCorrect    bool   `json:"mode_correct"`
 	ModeStrength   string `json:"mode_strength"`
 	Origin         string `json:"origin"`
+	Advisor        KeyID  `json:"advisor"` // the key of the advisor that signed the advice
 }
 
 // HistoryRef names the blob with the history that the advice command got.
@@ -283,9 +284,10 @@ type Review struct {
 	Facts          []Fact          `json:"facts"`
 	AutoAcceptable bool            `json:"auto_acceptable"`
 	Blockers       []string        `json:"blockers"`
-	Diff           *Diff           `json:"diff"`             // null: no git repository
-	Advice         *Advice         `json:"advice"`           // null: no advice
-	Origin         string          `json:"origin,omitempty"` // with Advice only: where the advice comes from
+	Diff           *Diff           `json:"diff"`              // null: no git repository
+	Advice         *Advice         `json:"advice"`            // null: no advice
+	Origin         string          `json:"origin,omitempty"`  // with Advice only: where the advice comes from
+	Advisor        KeyID           `json:"advisor,omitempty"` // with Advice only: the key of the advisor that signed it
 	History        *HistoryRef     `json:"history"`
 	Policy         int             `json:"policy"`
 	Org            KeyringRef      `json:"org"`
@@ -381,11 +383,14 @@ func (r *Review) Validate() error {
 		if err := a.Validate(); err != nil {
 			return fmt.Errorf("review: %w", err)
 		}
-		if r.Origin != OriginCommand {
-			return errors.New("review: advice needs origin \"command\"")
+		if r.Origin != OriginAdvisor {
+			return errors.New("review: advice needs origin \"advisor\"")
 		}
-	} else if r.Origin != "" {
-		return errors.New("review: origin without advice")
+		if err := r.Advisor.Validate(); err != nil {
+			return fmt.Errorf("review: advisor: %w", err)
+		}
+	} else if r.Origin != "" || r.Advisor != "" {
+		return errors.New("review: origin or advisor without advice")
 	}
 	if h := r.History; h != nil && !h.Blob.valid() {
 		return errors.New("review: bad history blob")
@@ -571,7 +576,7 @@ func (r *Record) Validate() error {
 			return errors.New("record: advice and no_advice")
 		}
 		if !oneOf(a.Recommendation, "accept", "reject") || !oneOf(a.Strength, "strong", "weak") ||
-			!oneOf(a.ModeStrength, "strong", "weak") || a.Origin != OriginCommand {
+			!oneOf(a.ModeStrength, "strong", "weak") || a.Origin != OriginAdvisor || a.Advisor.Validate() != nil {
 			return errors.New("record: bad advice")
 		}
 		if err := checkText("record: advice name", a.Name, MaxName, true); err != nil {

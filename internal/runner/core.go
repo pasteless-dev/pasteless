@@ -36,10 +36,16 @@ type Core struct {
 	Run RunConfig
 	// Audit is the audit log (design 6.12, ADR 0030). nil: no log.
 	Audit *slog.Logger
+	// AdviceTimeout is how long the runner waits for advice. 0: DefaultAdviceTimeout.
+	AdviceTimeout time.Duration
 
 	mu      sync.Mutex
 	running bool                      // a command runs: one at a time
 	queues  map[protocol.Hash][]*Item // by the pin of the user, in arrival order
+
+	advMu    sync.Mutex // the connection to the advisors, and the time of the last question for the keyring
+	advisors Advisors
+	orgAsked time.Time
 }
 
 // Answer is one frame for the asker of a request.
@@ -256,11 +262,14 @@ func (c *Core) advance(user protocol.Hash, eff *Effects) error {
 			return nil
 		}
 		head := q[0]
-		if head.Review != nil {
-			return nil
+		if head.Review != nil || head.advising {
+			return nil // it has a review, or another caller waits for its advice
 		}
-		p, advice, noAdvice := c.advise(head)
-		rs, err := c.makeReview(head, p, advice, noAdvice)
+		p, advice, advisor, noAdvice, ok := c.advise(head)
+		if !ok { // the item ended while the runner waited for the advice
+			continue
+		}
+		rs, err := c.makeReview(head, p, advice, advisor, noAdvice)
 		switch {
 		case errors.Is(err, errNoApprover), errors.Is(err, errTooManyApprovers):
 			if err := c.drop(head, rejected(err.Error()), settle{}, eff); err != nil {
@@ -277,18 +286,11 @@ func (c *Core) advance(user protocol.Hash, eff *Effects) error {
 	}
 }
 
-// advise gives the advice for the head of a queue. No advisor exists yet (ADR 0044, ADR 0017), so
-// there is no advice, and the record says no_advisor. A request that nobody can approve gets
-// no_review: makeReview gives the error. See the row "Advisors" in `docs/todo.md`.
-func (c *Core) advise(head *Item) (p *prepared, advice *protocol.Advice, noAdvice string) {
-	if _, err := c.approvers(head); err != nil {
-		return nil, nil, protocol.NoAdviceNoReview
-	}
-	return c.prepare(head), nil, protocol.NoAdviceNoAdvisor
-}
-
 // drop gives an item its final status and takes it out of its queue.
 func (c *Core) drop(it *Item, st protocol.Status, info settle, eff *Effects) error {
+	if it.cancel != nil {
+		it.cancel() // stop the wait for its advice
+	}
 	if _, _, err := c.finish(it.Entry, st, info); err != nil {
 		return err
 	}
