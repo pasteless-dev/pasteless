@@ -48,7 +48,11 @@ The decision is: version 0 does not build the diff. Design 6.5 stays as the plan
 
 Docs updated: `docs/design.md` sections 3.3, 3.4 and 6.5.
 
-Note (2026-11-30): Version 0 still offers auto-accept of `write` requests
-(design 6.11), also without a diff. Version 0 is a demonstration, and its users
-are testers. They are told not to switch the approval UI to `write`. No code
-prevents it. A later version can decide again, when the diff exists.
+Note (2026-11-30): Version 0 offers auto-accept of `write` requests (design
+6.11), also without a diff. Version 0 was a demonstration, and its users were
+testers. They were told not to switch the approval UI to `write`.
+
+Note (2026-12-06): The warning is gone. The diff shows the change since the last approval, so
+it never showed what a write changes. A script is never auto-acceptable, with or without a
+diff (ADR 0014). The advisor judges a write from the command alone, and a person can stop each
+approval during the pause of 3 seconds.
