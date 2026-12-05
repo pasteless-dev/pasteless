@@ -315,10 +315,51 @@ func TestHiddenLists(t *testing.T) {
 	}
 	s := DefaultSecrets("/home/u")
 	for _, want := range []string{"/home/u/.ssh", "/home/u/.aws", "/home/u/.kube", "/home/u/.netrc",
-		"/home/u/.config/gh", "/home/u/.docker/config.json", "/home/u/.zsh_history", "/run/user/1000/agent.sock"} {
+		"/home/u/.config/gh", "/home/u/.docker/config.json", "/home/u/.zsh_history", "/run/user/1000/agent.sock",
+		"/var/run/docker.sock", "/run/podman/podman.sock", "/run/containerd/containerd.sock",
+		"/run/user/1000/docker.sock", "/run/user/1000/podman/podman.sock"} {
 		if !slices.Contains(s, want) {
 			t.Errorf("DefaultSecrets misses %s", want)
 		}
+	}
+}
+
+// A network namespace does not hide a socket that is a file. A hidden socket refuses the
+// connection. The socket is in a directory that is not in /tmp: the command sees /tmp empty.
+func TestHiddenSocketRefusesTheConnection(t *testing.T) {
+	b := needBwrap(t)
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("no python3")
+	}
+	dir, err := os.MkdirTemp(".", "sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	dir, _ = filepath.Abs(dir)
+	sock := filepath.Join(dir, "podman.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Skip(err) // the path is too long for a socket
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Write([]byte("pong"))
+			c.Close()
+		}
+	}()
+	connect := `python3 -c "import socket; s=socket.socket(socket.AF_UNIX); s.connect('` + sock + `'); print(s.recv(10).decode())"`
+	if r := run(t, b, Spec{Command: connect}); string(r.Stdout) != "pong\n" {
+		t.Fatalf("a command cannot reach the socket (the test is wrong): %q %q", r.Stdout, r.Stderr)
+	}
+	r := run(t, b, Spec{Command: connect, Hide: []string{sock}})
+	if r.Exit == 0 || !strings.Contains(string(r.Stderr), "refused") {
+		t.Errorf("the hidden socket accepted: exit %d %q %q", r.Exit, r.Stdout, r.Stderr)
 	}
 }
 

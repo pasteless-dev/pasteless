@@ -49,9 +49,17 @@ var defaultHome = []string{
 	".psql_history", ".mysql_history",
 }
 
+// runtimeSockets are the sockets of the container runtimes (design 6.4). A network namespace
+// does not hide a socket that is a file, and a runtime socket gives control of the host. The
+// paths with no slash at the start are below $XDG_RUNTIME_DIR.
+var runtimeSockets = []string{
+	"/var/run/docker.sock", "/run/docker.sock", "/run/podman/podman.sock", "/run/containerd/containerd.sock",
+	"docker.sock", "podman/podman.sock",
+}
+
 // DefaultSecrets returns the secret files and directories of the default list
-// (design 6.4), and the sockets of the agents of the keys. The owner of the
-// host can add more. Files in the working directory are found by the runner
+// (design 6.4), the sockets of the agents of the keys, and the sockets of the container
+// runtimes. The owner of the host can add more. Files in the working directory are found by the runner
 // (IsProjectSecret).
 func DefaultSecrets(home string) []string {
 	var p []string
@@ -61,8 +69,17 @@ func DefaultSecrets(home string) []string {
 	if s := os.Getenv("SSH_AUTH_SOCK"); s != "" {
 		p = append(p, s)
 	}
-	if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
+	rt := os.Getenv("XDG_RUNTIME_DIR")
+	if rt != "" {
 		p = append(p, filepath.Join(rt, "gnupg"), filepath.Join(rt, "keyring"))
+	}
+	for _, s := range runtimeSockets {
+		switch {
+		case filepath.IsAbs(s):
+			p = append(p, s)
+		case rt != "":
+			p = append(p, filepath.Join(rt, s))
+		}
 	}
 	return p
 }

@@ -1542,6 +1542,14 @@ runner):
 - **Histories,** because people paste secrets into commands:
   `~/.bash_history`, `~/.zsh_history`, `~/.local/share/fish/fish_history`,
   `~/.psql_history`, `~/.mysql_history`.
+- **Sockets of container runtimes:** `/var/run/docker.sock`, `/run/podman/podman.sock`,
+  `/run/containerd/containerd.sock`, `$XDG_RUNTIME_DIR/docker.sock` and
+  `$XDG_RUNTIME_DIR/podman/podman.sock`. A network namespace does not hide a socket that is a
+  file, and a runtime socket gives control of the host. We tested the socket of rootless
+  podman (2026-12-05): a command in the sandbox without this rule reached its API. With the rule,
+  the connection is refused. [unverified: the paths of the sockets of Docker and containerd,
+  not tested on a host with them, checked 2026-12-05] A request can show one with `--unhide`
+  (below).
 - **In the working directory and the directories below it:** `.env`,
   `.env.*`, `.envrc`, `*.tfvars`, `*.tfvars.json` and `terraform.tfstate*`.
   The names `.env.example`, `.env.sample`, `.env.template`, `.env.dist` and
@@ -2211,18 +2219,6 @@ Three points are open:
 - **A join with no user.** A script that makes the invite, for example in the setup
   of a hosted sandbox (section 7.4), must pipe an answer. An option that accepts the
   suggestion may be needed.
-
-### 7.22 Sockets that are files (later)
-
-The sandbox does not hide a socket that is a file. A network namespace does not hide it either.
-We tested on 2026-12-05, with bubblewrap 0.12.0 and `--unshare-net`: a command connected to a
-socket in a directory of the host. So a command can reach a service through any socket that the
-unix user of the runner can open, for example the socket of a container runtime.
-The sockets of the runner and of the approval UI are hidden (section 6.3).
-
-- Should the sandbox hide the sockets of container runtimes (`/var/run/docker.sock`, the socket
-  of rootless podman)? A runtime socket gives control of the host.
-- [unverified: a real runtime socket, checked 2026-12-05] The host of the test had none.
 
 ## 8. Alternatives considered
 
