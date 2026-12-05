@@ -2191,6 +2191,18 @@ Three points are open:
   of a hosted sandbox (section 7.4), must pipe an answer. An option that accepts the
   suggestion may be needed.
 
+### 7.22 Sockets that are files (later)
+
+The sandbox does not hide a socket that is a file. A network namespace does not hide it either.
+We tested on 2026-12-05, with bubblewrap 0.12.0 and `--unshare-net`: a command connected to a
+socket in a directory of the host. So a command can reach a service through any socket that the
+unix user of the runner can open, for example the socket of a container runtime.
+The sockets of the runner and of the approval UI are hidden (section 6.3).
+
+- Should the sandbox hide the sockets of container runtimes (`/var/run/docker.sock`, the socket
+  of rootless podman)? A runtime socket gives control of the host.
+- [unverified: a real runtime socket, checked 2026-12-05] The host of the test had none.
+
 ## 8. Alternatives considered
 
 Each entry names an alternative, and says why this design does not use
