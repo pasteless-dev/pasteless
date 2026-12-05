@@ -131,6 +131,8 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | Sub-reaper or cgroup to end a command with no pid namespace: today a process that was cut from its parent escapes the kill | [ADR 0013](decisions/0013-exposures.md) | next |
 | More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |
+| Network exposure (proposed ADR): the user accepts or changes it, then the code and the docs | [ADR 0043](decisions/0043-network-exposure.md) | next |
+| Network exposure: a line from the runner for a network error; hide the sockets of container runtimes; a host that cannot make a network namespace | [ADR 0043](decisions/0043-network-exposure.md) | later |
 
 ## Facts to check
 
