@@ -4,7 +4,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 )
 
 // children reads the table of processes and returns the parent of each one.
@@ -40,19 +42,58 @@ func parents() map[int]int {
 	return out
 }
 
-// killDescendants sends SIGKILL to every descendant of pid. It looks again
-// until it finds none, so that a process that forks while we kill is found.
-func killDescendants(pid int) {
-	for round := 0; round < 10; round++ {
+// prSetChildSubreaper is the option of prctl(2) that makes the process the sub-reaper of its
+// descendants: a process whose parent ends becomes a child of the runner, and not of process 1.
+const prSetChildSubreaper = 36
+
+var subreaperOnce sync.Once
+
+// becomeSubreaper makes this process the sub-reaper of its descendants (ADR 0013). A command with
+// no pid namespace can leave a process that its parent no longer holds. With a sub-reaper, that
+// process is still a descendant of the runner, and killLeft finds it.
+func becomeSubreaper() {
+	subreaperOnce.Do(func() { syscall.RawSyscall(syscall.SYS_PRCTL, prSetChildSubreaper, 1, 0) })
+}
+
+// ownChildren gives the processes whose parent is this process.
+func ownChildren() map[int]bool {
+	out := map[int]bool{}
+	me := os.Getpid()
+	for p, pp := range parents() {
+		if pp == me {
+			out[p] = true
+		}
+	}
+	return out
+}
+
+// killLeft sends SIGKILL to the process root, and to every process that a command left: the
+// descendants of root, and the descendants of each child of this process that is not in keep.
+// A child that is not in keep started after the command did. A runner runs one command at a
+// time, so it belongs to the command. killLeft removes the zombies of these children. It looks
+// again until it finds none, so that a process that forks while we kill is found.
+func killLeft(root int, keep map[int]bool) {
+	me := os.Getpid()
+	for round := 0; round < 50; round++ {
 		par := parents()
+		set := map[int]bool{}
 		var found []int
-		set := map[int]bool{pid: true}
+		add := func(p int) {
+			if !set[p] {
+				set[p] = true
+				found = append(found, p)
+			}
+		}
+		for p, pp := range par {
+			if pp == me && (p == root || !keep[p]) {
+				add(p)
+			}
+		}
 		for changed := true; changed; {
 			changed = false
 			for p, pp := range par {
 				if !set[p] && set[pp] {
-					set[p] = true
-					found = append(found, p)
+					add(p)
 					changed = true
 				}
 			}
@@ -63,5 +104,11 @@ func killDescendants(pid int) {
 		for _, p := range found {
 			syscall.Kill(p, syscall.SIGKILL)
 		}
+		for _, p := range found {
+			if par[p] == me && p != root { // exec.Cmd waits for root
+				syscall.Wait4(p, nil, syscall.WNOHANG, nil)
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

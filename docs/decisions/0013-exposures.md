@@ -159,9 +159,12 @@ command of the runner. We reject it:
   `tgkill` and `pidfd_send_signal` for a `read` request would close the gap
   that the verb rules leave (a command that hides its verbs). It also stops
   `timeout 5 cmd` from killing its child. Is the gap serious enough?
-- **Sub-reaper.** Is scanning `/proc` for descendants fast and safe enough?
-  The alternative is a cgroup, which needs a delegated cgroup that a user
-  does not always have.
+- **Sub-reaper (closed 2026-12-05).** The scan of `/proc` is enough, and a
+  cgroup is not needed. The runner sets `PR_SET_CHILD_SUBREAPER` when a command
+  has the exposure `processes`. At the timeout and at the end of the command,
+  it kills the descendants of the sandbox and every child that started after the
+  command did, and removes their zombies. This is right because a runner runs
+  one command at a time.
 - **More exposures.** Candidates: the network namespace of the host (already
   open), the journal of the system (works now), the sockets of a container
   runtime. Add each with its own review text.
