@@ -10,10 +10,11 @@ looks like, and as a start for your own command.
 
 ## Run it
 
-`pasteless advisor` is not built yet (`docs/todo.md`, "Advisors"). Until it
-exists, you can run a command by hand, as the next section shows. When the
-program exists, the flag `--advice-command` of `pasteless advisor` names the
-command:
+The machine must have joined as an advisor first: an admin runs
+`pasteless invite --advisor`, and you run `pasteless join --name NAME STRING`.
+The runner does not send jobs yet (`docs/todo.md`, "Advisors"), so you can also
+run a command by hand, as the next section shows. The flag `--advice-command`
+of `pasteless advisor` names the command:
 
 ```
 pasteless advisor --advice-command ./examples/advice-command/advice.py

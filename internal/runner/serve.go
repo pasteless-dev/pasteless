@@ -83,13 +83,9 @@ const orgFormat = "runner-org-v1"
 // orgPin finds the organization that a runner serves: runners/NAME/org.json,
 // or else the personal organization of the user (ADR 0012).
 func orgPin(st *store.Store, rd *store.RunnerDir) (protocol.Hash, error) {
-	b, err := store.ReadSmall(filepath.Join(rd.Path, "org.json"), 4096)
+	pin, err := ReadOrgFile(rd.Path)
 	if err == nil {
-		var f orgFile
-		if err := protocol.Decode(b, &f); err != nil || f.Format != orgFormat || !f.Pin.Valid() {
-			return "", fmt.Errorf("runner: %s/org.json is not valid", rd.Path)
-		}
-		return f.Pin, nil
+		return pin, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return "", err
@@ -99,6 +95,20 @@ func orgPin(st *store.Store, rd *store.RunnerDir) (protocol.Hash, error) {
 		return "", fmt.Errorf("runner: no organization for this runner: there is no org.json, and no personal keyring in %s (start `pasteless` first)", st.Dir())
 	}
 	return self.PersonalOrg, nil
+}
+
+// ReadOrgFile reads the pin in `org.json` of a runner directory, or of the directory of an
+// advisor. The error wraps os.ErrNotExist when there is no file.
+func ReadOrgFile(dir string) (protocol.Hash, error) {
+	b, err := store.ReadSmall(filepath.Join(dir, "org.json"), 4096)
+	if err != nil {
+		return "", err
+	}
+	var f orgFile
+	if err := protocol.Decode(b, &f); err != nil || f.Format != orgFormat || !f.Pin.Valid() {
+		return "", fmt.Errorf("%s/org.json is not valid", dir)
+	}
+	return f.Pin, nil
 }
 
 // WriteOrgFile writes `org.json` in the directory of a runner: the pin of the

@@ -159,6 +159,7 @@ func TestMaySend(t *testing.T) {
 		{RoleAdvisor, req, false},
 		{RoleAdvisor, review, false},
 		{RoleAdvisor, ready, true},
+		{RoleAdvisor, fs[KindKeyring], true}, // to refresh the organization keyring
 		{RoleAdvisor, fs[KindDecision], false},
 		{RoleAdvisor, fs[KindKeyrings], false},
 		{RoleAdvisor, hello(RoleAdvisor), true},
