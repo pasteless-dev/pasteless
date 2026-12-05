@@ -1675,6 +1675,7 @@ Advice comes only from the advisors of the organization (ADR 0017, ADR 0044).
 - The advice reads text that the agent wrote: the command, the diff, the
   reason (`why`). The agent can try to steer it. This is why the rule of
   section 6.8 for auto-accept uses facts only.
+- The runner answers `queued` before it waits for the advice.
 - The runner waits for advice for 30 seconds by default (`--advice-timeout`).
   It sends the job again after `busy`, at most 5 times, with 1 second between
   the sends. It asks for a newer organization keyring at most once in 30

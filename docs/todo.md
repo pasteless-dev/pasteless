@@ -121,7 +121,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Advisors in the relay, open questions: more than one job for an advisor (a `capacity` in `hello`), the size of a job against the 64 KiB frame, an advisor lost in the middle of a job, fairness between runners | [ADR 0021](decisions/0021-advisors-in-the-relay.md) (Open questions) | later |
 | Advice in the record, open questions: reviews that were renewed, and the outcome of a command | [ADR 0020](decisions/0020-advice-and-the-record.md) (Open questions) | later |
 | Advice command, open question: a review that shows before the advice | [ADR 0016](decisions/0016-advice-command.md) (Open questions) | later |
-| Advisors: the runner sends `queued` after the advice, up to the advice timeout: send it first | [ADR 0044](decisions/0044-advisors-are-the-only-advice.md) | later |
+| Advisors: a test vector in `keyring.json` for a non-admin who adds an advisor (the refusal exists for a runner) | [ADR 0017](decisions/0017-advisors.md) | next |
 | Advisors: a test that only an admin can invite an advisor (needs an organization with two members) | [ADR 0017](decisions/0017-advisors.md) | later |
 | Advisors only: the approval UI starts an advisor for an organization of one user | [ADR 0044](decisions/0044-advisors-are-the-only-advice.md) | later |
 | Advisors, open questions: the numbers and the jitter for retries when the pool is busy, a deadline in the job, the size of a job, per-task trust, several advisors for one job, rotation of the key of an advisor, the brief and the index of the organization, subscriptions, latency of a model | [ADR 0017](decisions/0017-advisors.md) (Open questions) | later |
