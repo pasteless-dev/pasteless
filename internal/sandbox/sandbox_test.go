@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -497,5 +498,34 @@ func TestHiddenNamesAreNotInTheCommandLine(t *testing.T) {
 	cmdline, _, _ := strings.Cut(string(r.Stdout), "\n")
 	if strings.Contains(cmdline, "private-folder-name") || strings.Contains(cmdline, "--tmpfs") {
 		t.Errorf("the command line of PID 1 shows the arguments: %q", cmdline)
+	}
+}
+
+// A command has no network, unless the request exposes it (ADR 0043): not even the loopback of the
+// host.
+func TestNoNetworkUnlessExposed(t *testing.T) {
+	b := needBwrap(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	port := l.Addr().(*net.TCPAddr).Port
+	cmd := fmt.Sprintf("exec 3<>/dev/tcp/127.0.0.1/%d", port) // a connection to the host
+	d := work(t)
+	if r := run(t, b, Spec{Command: cmd, Dir: d}); r.Exit == 0 {
+		t.Error("a command with no exposure reached the loopback of the host")
+	}
+	if r := run(t, b, Spec{Command: cmd, Dir: d, Expose: []string{"network"}}); r.Exit != 0 {
+		t.Errorf("a command with the exposure network did not reach the host: exit %d: %s", r.Exit, r.Stderr)
 	}
 }

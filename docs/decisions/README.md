@@ -52,3 +52,4 @@ wins.
 | [0040](0040-distribution-rpm.md) | Distribution: an .rpm file on the release | accepted |
 | [0041](0041-dnf-repository.md) | A dnf repository on GitHub Pages | accepted |
 | [0042](0042-post-quantum-algorithms.md) | Post-quantum algorithms: ML-KEM for encryption, ML-DSA for signatures | accepted |
+| [0043](0043-network-exposure.md) | Network exposure: a command has no network by default | accepted |

@@ -27,7 +27,7 @@ type Spec struct {
 	Dir      string        // the working directory. "": the current directory
 	Env      []string      // the process environment. nil: the environment of this process
 	Hide     []string      // paths that the command must not see
-	Expose   []string      // `processes` and `device:PATH` (ADR 0013)
+	Expose   []string      // `network`, `processes` and `device:PATH` (ADR 0013, ADR 0043)
 	Timeout  time.Duration // 0: no limit
 	// Discard (mode read only): the writes to the working directory go to a layer that the sandbox
 	// throws away when the command ends (ADR 0032). Run sets it, when the probe worked.
@@ -170,6 +170,9 @@ func hidePath(p string) (kind, real string) {
 func Args(s Spec) []string {
 	hostProcesses := slices.Contains(s.Expose, "processes")
 	a := []string{"--die-with-parent", "--new-session"}
+	if !slices.Contains(s.Expose, "network") {
+		a = append(a, "--unshare-net") // no network, not even the loopback of the host (ADR 0043)
+	}
 	if !hostProcesses {
 		a = append(a, "--unshare-pid")
 	}

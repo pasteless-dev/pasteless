@@ -27,7 +27,8 @@ default is --read. If couldyou prints "pending ID", run
 "couldyou --resume ID". Do not send the request again. Couldyou does not
 read stdin: put the data in the command, for example with a here-document.
 A command that uses credentials fails until you name the files with
---unhide. "couldyou --help" has the details.
+--unhide. A command has no network until you add --expose network.
+"couldyou --help" has the details.
 `
 
 // DefaultName is the name that a requester suggests when the user gives none: the host name. The user

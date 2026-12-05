@@ -690,14 +690,17 @@ func (r KeyringRef) Check() error { return r.validate("keyring ref") }
 
 // The exposures that a request can name. A device is "device:" and the path.
 const (
+	ExposeNetwork    = "network"
 	ExposeProcesses  = "processes"
 	ExposeDevicePref = "device:"
 )
 
 // ExposeKind returns the kind of an exposure, as the policy names it:
-// "processes" or "devices". It returns "" for a text that is not an exposure.
+// "network", "processes" or "devices". It returns "" for a text that is not an exposure.
 func ExposeKind(e string) string {
 	switch {
+	case e == ExposeNetwork:
+		return "network"
 	case e == ExposeProcesses:
 		return "processes"
 	case strings.HasPrefix(e, ExposeDevicePref):
@@ -713,14 +716,14 @@ func ExposeDevice(e string) (string, bool) {
 }
 
 // CheckExpose checks a list of exposures: at most MaxExpose entries, sorted,
-// with no duplicate, each one `processes` or `device:/dev/...`.
+// with no duplicate, each one `network`, `processes` or `device:/dev/...`.
 func CheckExpose(what string, l []string) error {
 	if len(l) > MaxExpose {
 		return fmt.Errorf("%s: too many exposures", what)
 	}
 	for i, e := range l {
 		switch {
-		case e == ExposeProcesses:
+		case e == ExposeNetwork, e == ExposeProcesses:
 		case strings.HasPrefix(e, ExposeDevicePref):
 			if err := checkDevicePath(strings.TrimPrefix(e, ExposeDevicePref)); err != nil {
 				return fmt.Errorf("%s: %w", what, err)

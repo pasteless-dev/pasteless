@@ -96,6 +96,9 @@ func safe(s string) string {
 }
 
 func exposureText(e string) string {
+	if e == protocol.ExposeNetwork {
+		return "network (the command can reach every service that the machine of the runner reaches, and can send data to any host)"
+	}
 	if e == protocol.ExposeProcesses {
 		return "host processes (the command can see all processes, and can send signals to all processes of the runner's user)"
 	}
