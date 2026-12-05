@@ -585,6 +585,8 @@ recipients:
 | `review` | Runner | The devices of the members who may approve, and the devices of the user of the requester | "This is request ID, with these facts, this diff and this advice." |
 | `decision` | Device | Not encrypted | "Approve this review", or "decline this request". |
 | `status` | Runner | The requester | "This is what happened to request ID." |
+| `job` | Runner | The advisors of the keyring | "Give advice on request ID." The relay sends it to one advisor. |
+| `advice` | Advisor | The runner | "This is my advice on the job with this hash." |
 | `blob` | Not signed: a signed message names its hash | As the message that names it | A part of an output or of a diff. |
 | `record` | Runner | The readers that the policy lists | "Request ID was settled like this." The history record. |
 | `user-keyring` | A device of the user | Not encrypted | "This is version N of the user keyring of this user." |
@@ -1050,7 +1052,8 @@ The state that the changes give:
   has no roles. It cannot sign a keyring version, a policy or a
   decision, and it cannot approve. It can only sign advice. The
   advisors that an organization invites are the advisors that can read
-  its reviews.
+  its reviews. The name of an advisor is unique in the organization. A key
+  is a runner or an advisor, not both.
 - One version can contain many changes. An admin signs a set of
   changes with one gesture.
 - `excluded` is the list of keys of this member that the organization

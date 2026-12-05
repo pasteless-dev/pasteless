@@ -474,3 +474,57 @@ func TestWhyIsOptional(t *testing.T) {
 		t.Error("a review with a control character in why")
 	}
 }
+
+func goodJob() *Job {
+	return &Job{ID: "prod:42", Request: h("5"), Env: "prod", Org: ref(), Nonce: strings.Repeat("c2", 16),
+		Command: "ls", Mode: ModeRead, Unhide: []string{}, Expose: []string{}, Why: "look",
+		Facts: []Fact{{"rules", "classified", "yes"}}}
+}
+
+// The runner signs a job and an advisor signs the answer. Each is read strictly, and a bad value is refused.
+func TestJobAndAdviceAnswer(t *testing.T) {
+	k := testKey("signer")
+	job := goodJob()
+	env, err := SignMessage(job, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Job
+	if _, err := env.Open(&got, lookupFor(k)); err != nil {
+		t.Fatal(err)
+	}
+	jh, err := env.Hash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ans := &AdviceAnswer{Job: jh, Advice: Advice{Name: "m", Recommendation: "accept", Strength: "strong", ModeCorrect: true, ModeStrength: "weak"}}
+	aenv, err := SignMessage(ans, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := aenv.Open(&AdviceAnswer{}, lookupFor(k)); err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*Job){
+		"id of another env": func(j *Job) { j.ID = "dev:42" },
+		"bad nonce":         func(j *Job) { j.Nonce = "x" },
+		"bad mode":          func(j *Job) { j.Mode = "none" },
+		"empty command":     func(j *Job) { j.Command = "" },
+		"bad request hash":  func(j *Job) { j.Request = "sha256:zz" },
+		"empty fact name":   func(j *Job) { j.Facts = []Fact{{"g", "", "v"}} },
+	} {
+		j := goodJob()
+		mutate(j)
+		if _, err := Marshal(j); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := Marshal(&AdviceAnswer{Job: "sha256:zz", Advice: ans.Advice}); err == nil {
+		t.Error("bad job hash accepted")
+	}
+	bad := ans.Advice
+	bad.Recommendation = "maybe"
+	if _, err := Marshal(&AdviceAnswer{Job: jh, Advice: bad}); err == nil {
+		t.Error("bad advice accepted")
+	}
+}

@@ -55,6 +55,9 @@ const (
 	SealedStatus  = "status"
 	SealedBlob    = "blob"
 	SealedRecord  = "record"
+	// A job for an advisor, and the advice that answers it (ADR 0017, ADR 0021).
+	SealedAdviceRequest = "advice_request"
+	SealedAdvice        = "advice"
 )
 
 // Sealed is the sealed envelope as it goes on the wire. Type, Env, To and
@@ -69,7 +72,7 @@ type Sealed struct {
 
 // Validate checks the structure, not the encryption.
 func (s *Sealed) Validate() error {
-	if !oneOf(s.Type, SealedRequest, SealedReview, SealedStatus, SealedBlob, SealedRecord) {
+	if !oneOf(s.Type, SealedRequest, SealedReview, SealedStatus, SealedBlob, SealedRecord, SealedAdviceRequest, SealedAdvice) {
 		return fmt.Errorf("sealed: bad type %q", s.Type)
 	}
 	if err := checkName("sealed: env", s.Env, MaxEnv); err != nil {
@@ -196,7 +199,7 @@ func Seal(kind, env string, to []hpke.PublicKey, message []byte) (*Sealed, error
 }
 
 func checkSealHeader(s *Sealed) error {
-	if !oneOf(s.Type, SealedRequest, SealedReview, SealedStatus, SealedBlob, SealedRecord) {
+	if !oneOf(s.Type, SealedRequest, SealedReview, SealedStatus, SealedBlob, SealedRecord, SealedAdviceRequest, SealedAdvice) {
 		return fmt.Errorf("protocol: bad sealed type %q", s.Type)
 	}
 	if err := checkName("protocol: env", s.Env, MaxEnv); err != nil {

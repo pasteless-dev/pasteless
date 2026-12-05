@@ -128,14 +128,15 @@ func vectorCases(t *testing.T) []vectorCase {
 	}
 	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
 		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}},
-		OrgChange{Add: "runner", Key: kid("prod-runner"), Enc: xid("prod-runner"), Env: "prod"})), w.lookup))
+		OrgChange{Add: "runner", Key: kid("prod-runner"), Enc: xid("prod-runner"), Env: "prod"},
+		OrgChange{Add: "advisor", Key: kid("night-advisor"), Enc: xid("night-advisor"), Name: "night advisor"})), w.lookup))
 	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
 		OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"admin", "sre"}})), w.lookup))
 	must0(org.Append(must(org.Propose(ed("bob-laptop"), ref(bob),
 		OrgChange{Add: "exclusion", User: aliceUser1.Pin(), Key: kid("stolen")})), w.lookup))
 	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
 		OrgChange{Set: "label", Key: kid("prod-runner"), Label: "production, Europe"})), w.lookup))
-	cases = append(cases, vectorCase{Name: "org chain, 5 versions, signed by two admins, a runner with a label", Kind: "org", Users: users,
+	cases = append(cases, vectorCase{Name: "org chain, 5 versions, signed by two admins, a runner with a label, an advisor", Kind: "org", Users: users,
 		Chain: org.Envelopes(), Expect: "ok", Pin: org.Pin(), Version: org.Version(), StateHash: org.Latest().Hash()})
 
 	craftOrg := func(signer string, user protocol.KeyringRef, mutate func(*OrgVersion), changes ...OrgChange) protocol.Envelope {
@@ -191,6 +192,12 @@ func vectorCases(t *testing.T) []vectorCase {
 	bad("org: a label equal to the label of a runner", "org", users,
 		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
 			OrgChange{Add: "runner", Key: kid("r5"), Enc: xid("r5"), Env: "staging", Label: "production, Europe"})))
+	bad("org: two advisors with one name", "org", users,
+		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
+			OrgChange{Add: "advisor", Key: kid("a2"), Enc: xid("a2"), Name: "night advisor"})))
+	bad("org: the key of a runner as an advisor", "org", users,
+		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
+			OrgChange{Add: "advisor", Key: kid("prod-runner"), Enc: xid("prod-runner"), Name: "other"})))
 	bad("org: signer's user keyring version is not known", "org", users,
 		with(craftOrg("alice-laptop", protocol.KeyringRef{Pin: aliceUser1.Pin(), Version: 2}, nil, addRunner)))
 	return cases

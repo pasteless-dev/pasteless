@@ -21,6 +21,8 @@ const (
 	TypeDecision = "application/vnd.pasteless.decision.v1+json"
 	TypeStatus   = "application/vnd.pasteless.status.v1+json"
 	TypeRecord   = "application/vnd.pasteless.record.v1+json"
+	TypeJob      = "application/vnd.pasteless.job.v1+json"
+	TypeAdvice   = "application/vnd.pasteless.advice.v1+json"
 )
 
 // Limits (design 4.7). Each reader enforces them.
@@ -749,4 +751,97 @@ func checkDevicePath(p string) error {
 		return errors.New("a device path must be clean: no .., no //, no final /")
 	}
 	return nil
+}
+
+// ---- Job and AdviceAnswer (ADR 0017, ADR 0044) ----
+
+// Job: "give advice on this request". The runner signs it, so that an advisor
+// serves only the runners of its organization. It has the input of ADR 0016.
+type Job struct {
+	ID      string     `json:"id"`      // the ID of the request
+	Request Hash       `json:"request"` // the hash of the request
+	Env     string     `json:"env"`
+	Org     KeyringRef `json:"org"`
+	Nonce   string     `json:"nonce"` // 32 lowercase hex digits, chosen by the runner
+	Command string     `json:"command"`
+	Mode    Mode       `json:"mode"`
+	Unhide  []string   `json:"unhide"`
+	Expose  []string   `json:"expose"`
+	Why     string     `json:"why"`
+	Facts   []Fact     `json:"facts"`
+}
+
+func (*Job) PayloadType() string { return TypeJob }
+
+func (j *Job) Validate() error {
+	if err := checkID("job", j.ID); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(j.ID, j.Env+":") {
+		return errors.New("job: id does not belong to env")
+	}
+	if !j.Request.valid() {
+		return errors.New("job: bad request hash")
+	}
+	if err := checkName("job: env", j.Env, MaxEnv); err != nil {
+		return err
+	}
+	if !isHex(j.Nonce, 32) {
+		return errors.New("job: nonce must be 32 lowercase hex digits")
+	}
+	if err := j.Org.validate("job: org"); err != nil {
+		return err
+	}
+	if err := checkName("job: command", j.Command, MaxCommand); err != nil {
+		return err
+	}
+	if !j.Mode.valid() {
+		return fmt.Errorf("job: bad mode %q", string(j.Mode))
+	}
+	if len(j.Unhide) > MaxUnhide {
+		return errors.New("job: too many unhide names")
+	}
+	for _, u := range j.Unhide {
+		if err := checkName("job: unhide name", u, MaxUnhideName); err != nil {
+			return err
+		}
+	}
+	if err := CheckExpose("job", j.Expose); err != nil {
+		return err
+	}
+	if err := checkText("job: why", j.Why, MaxWhy, true); err != nil {
+		return err
+	}
+	if len(j.Facts) > MaxFacts {
+		return errors.New("job: too many facts")
+	}
+	for _, f := range j.Facts {
+		if err := checkName("job: fact group", f.Group, MaxName); err != nil {
+			return err
+		}
+		if err := checkName("job: fact name", f.Name, MaxName); err != nil {
+			return err
+		}
+		if err := checkText("job: fact value", f.Value, MaxText, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AdviceAnswer: "this is my advice on the job with this hash". The advisor
+// signs it. The hash is the hash of the envelope of the job, so that advice
+// cannot serve another job.
+type AdviceAnswer struct {
+	Job    Hash   `json:"job"`
+	Advice Advice `json:"advice"`
+}
+
+func (*AdviceAnswer) PayloadType() string { return TypeAdvice }
+
+func (a *AdviceAnswer) Validate() error {
+	if !a.Job.valid() {
+		return errors.New("advice: bad job hash")
+	}
+	return a.Advice.Validate()
 }

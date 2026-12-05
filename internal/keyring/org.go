@@ -30,12 +30,22 @@ type Runner struct {
 	Label string          `json:"label,omitempty"` // text for people, no authority (ADR 0038)
 }
 
+// Advisor is an advisor of the organization: a machine that gives advice on
+// requests (ADR 0017, ADR 0044). Its name is text for people, and the approval
+// UI shows it with the advice.
+type Advisor struct {
+	Key  protocol.SigKey `json:"key"`
+	Enc  protocol.EncKey `json:"enc"`
+	Name string          `json:"name"`
+}
+
 // OrgState is the state of an organization keyring after some version.
-// Members are sorted by user pin, and runners by key.
+// Members are sorted by user pin, and runners and advisors by key.
 type OrgState struct {
-	Name    string   `json:"name"`
-	Members []Member `json:"members"`
-	Runners []Runner `json:"runners"`
+	Name     string    `json:"name"`
+	Members  []Member  `json:"members"`
+	Runners  []Runner  `json:"runners"`
+	Advisors []Advisor `json:"advisors"`
 }
 
 // Hash is the hash of the state, as a version carries it.
@@ -62,6 +72,12 @@ func (s *OrgState) Hash() protocol.Hash {
 		e.str(string(r.Enc))
 		e.str(r.Env)
 		e.str(r.Label)
+	}
+	e.num(uint64(len(s.Advisors)))
+	for _, a := range s.Advisors {
+		e.str(string(a.Key))
+		e.str(string(a.Enc))
+		e.str(a.Name)
 	}
 	return e.hash()
 }
@@ -110,6 +126,16 @@ func (s *OrgState) RunnerKey(k protocol.KeyID) (Runner, bool) {
 	return Runner{}, false
 }
 
+// AdvisorKey returns the advisor with this key.
+func (s *OrgState) AdvisorKey(k protocol.KeyID) (Advisor, bool) {
+	for _, a := range s.Advisors {
+		if a.Key.ID() == k {
+			return a, true
+		}
+	}
+	return Advisor{}, false
+}
+
 // ---- a version and its changes ----
 
 // OrgChange is one change of an organization keyring. Exactly one of Add,
@@ -121,6 +147,8 @@ func (s *OrgState) RunnerKey(k protocol.KeyID) (Runner, bool) {
 //	add runner       key, enc, env, and optionally label
 //	set label        key, and optionally label (none removes it)
 //	remove runner    key
+//	add advisor      key, enc, name
+//	remove advisor   key
 //	add exclusion    user, key            (the organization refuses this key)
 //	set name         name
 type OrgChange struct {
@@ -199,6 +227,10 @@ func (c *OrgChange) kind() (verb, what string, want, opt int, err error) {
 		return "remove", "runner", oKey, 0, nil
 	case c.Set == "label":
 		return "set", "label", oKey, oLabel, nil
+	case c.Add == "advisor":
+		return "add", "advisor", oKey | oEnc | oName, 0, nil
+	case c.Remove == "advisor":
+		return "remove", "advisor", oKey, 0, nil
 	case c.Add == "exclusion":
 		return "add", "exclusion", oUser | oKey, 0, nil
 	case c.Set == "name":
@@ -274,15 +306,16 @@ func (v *OrgVersion) Validate() error {
 // ---- applying changes ----
 
 type orgWork struct {
-	name    string
-	members map[protocol.Hash]Member
-	runners map[protocol.SigKey]Runner
-	removed map[protocol.SigKey]bool // runner keys that were removed in the chain
+	name     string
+	members  map[protocol.Hash]Member
+	runners  map[protocol.SigKey]Runner
+	advisors map[protocol.SigKey]Advisor
+	removed  map[protocol.SigKey]bool // runner and advisor keys that were removed in the chain
 }
 
 func newOrgWork(s *OrgState, removed map[protocol.SigKey]bool) *orgWork {
 	w := &orgWork{name: s.Name, members: map[protocol.Hash]Member{},
-		runners: map[protocol.SigKey]Runner{}, removed: map[protocol.SigKey]bool{}}
+		runners: map[protocol.SigKey]Runner{}, advisors: map[protocol.SigKey]Advisor{}, removed: map[protocol.SigKey]bool{}}
 	for _, m := range s.Members {
 		m.Roles = slices.Clone(m.Roles)
 		m.Excluded = slices.Clone(m.Excluded)
@@ -290,6 +323,9 @@ func newOrgWork(s *OrgState, removed map[protocol.SigKey]bool) *orgWork {
 	}
 	for _, r := range s.Runners {
 		w.runners[r.Key] = r
+	}
+	for _, a := range s.Advisors {
+		w.advisors[a.Key] = a
 	}
 	for k := range removed {
 		w.removed[k] = true
@@ -327,7 +363,27 @@ func (w *orgWork) apply(c *OrgChange) error {
 		if _, ok := w.runners[c.Key]; ok {
 			return errors.New("keyring: runner already in the keyring")
 		}
+		if _, ok := w.advisors[c.Key]; ok {
+			return errors.New("keyring: the key is an advisor")
+		}
 		w.runners[c.Key] = Runner{c.Key, c.Enc, c.Env, c.Label}
+	case "add advisor":
+		if w.removed[c.Key] {
+			return errors.New("keyring: a removed key never comes back")
+		}
+		if _, ok := w.advisors[c.Key]; ok {
+			return errors.New("keyring: advisor already in the keyring")
+		}
+		if _, ok := w.runners[c.Key]; ok {
+			return errors.New("keyring: the key is a runner")
+		}
+		w.advisors[c.Key] = Advisor{c.Key, c.Enc, c.Name}
+	case "remove advisor":
+		if _, ok := w.advisors[c.Key]; !ok {
+			return errors.New("keyring: no such advisor")
+		}
+		delete(w.advisors, c.Key)
+		w.removed[c.Key] = true
 	case "remove runner":
 		if _, ok := w.runners[c.Key]; !ok {
 			return errors.New("keyring: no such runner")
@@ -359,7 +415,7 @@ func (w *orgWork) apply(c *OrgChange) error {
 }
 
 func (w *orgWork) state() (*OrgState, error) {
-	s := &OrgState{Name: w.name, Members: []Member{}, Runners: []Runner{}}
+	s := &OrgState{Name: w.name, Members: []Member{}, Runners: []Runner{}, Advisors: []Advisor{}}
 	admins := 0
 	for _, k := range sortedHashes(w.members) {
 		m := w.members[k]
@@ -388,6 +444,15 @@ func (w *orgWork) state() (*OrgState, error) {
 			labels[r.Label] = true
 		}
 		s.Runners = append(s.Runners, r)
+	}
+	names := map[string]bool{}
+	for _, k := range sortedKeys(w.advisors) {
+		a := w.advisors[k]
+		if names[a.Name] {
+			return nil, fmt.Errorf("keyring: two advisors have the name %q", a.Name)
+		}
+		names[a.Name] = true
+		s.Advisors = append(s.Advisors, a)
 	}
 	return s, nil
 }

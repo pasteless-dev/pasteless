@@ -64,6 +64,7 @@ const (
 	RoleRequester Role = "requester" // couldyou
 	RoleRunner    Role = "runner"
 	RoleDevice    Role = "device" // an approval UI
+	RoleAdvisor   Role = "advisor"
 )
 
 // Versions of the protocol that this code knows.
@@ -75,7 +76,7 @@ type Hello struct {
 	Protocol []int        `json:"protocol"`
 	Role     Role         `json:"role"`
 	Env      string       `json:"env,omitempty"`  // a runner: its environment
-	Keys     []EncID      `json:"keys,omitempty"` // a device: the ids of its encryption keys
+	Keys     []EncID      `json:"keys,omitempty"` // a device or an advisor: the ids of its encryption keys
 	Keyrings []KeyringRef `json:"keyrings"`       // what the sender knows
 }
 
@@ -93,15 +94,15 @@ func (h *Hello) Validate() error {
 		if err := checkName("hello: env", h.Env, MaxEnv); err != nil {
 			return err
 		}
-	case RoleDevice, RoleRequester:
+	case RoleDevice, RoleRequester, RoleAdvisor:
 		if h.Env != "" {
 			return errors.New("hello: only a runner names an environment")
 		}
 	default:
 		return fmt.Errorf("hello: bad role %q", string(h.Role))
 	}
-	if len(h.Keys) > 0 && h.Role != RoleDevice {
-		return errors.New("hello: only a device sends keys")
+	if len(h.Keys) > 0 && h.Role != RoleDevice && h.Role != RoleAdvisor {
+		return errors.New("hello: only a device or an advisor sends keys")
 	}
 	if len(h.Keys) > MaxApprover || len(h.Keyrings) > MaxApprover {
 		return errors.New("hello: too many entries")

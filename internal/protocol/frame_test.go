@@ -142,12 +142,34 @@ func TestMaySend(t *testing.T) {
 		}
 		return &Frame{Hello: x}
 	}
+	job, _ := Seal(SealedAdviceRequest, "prod", pubs(xkey("adv")), []byte("m"))
+	advice, _ := Seal(SealedAdvice, "prod", pubs(xkey("run")), []byte("m"))
+	jobFrame, adviceFrame, ready := &Frame{Sealed: job}, &Frame{Sealed: advice}, &Frame{Ready: &Empty{}}
 	type c struct {
 		who  Role
 		f    *Frame
 		want bool
 	}
 	for i, k := range []c{
+		// Advisors (ADR 0021): a runner sends jobs and an advisor sends advice, and nobody else sends either.
+		{RoleRunner, jobFrame, true},
+		{RoleRunner, adviceFrame, false},
+		{RoleAdvisor, adviceFrame, true},
+		{RoleAdvisor, jobFrame, false},
+		{RoleAdvisor, req, false},
+		{RoleAdvisor, review, false},
+		{RoleAdvisor, ready, true},
+		{RoleAdvisor, fs[KindDecision], false},
+		{RoleAdvisor, fs[KindKeyrings], false},
+		{RoleAdvisor, hello(RoleAdvisor), true},
+		{RoleAdvisor, hello(RoleDevice), false},
+		{RoleRequester, jobFrame, false},
+		{RoleRequester, adviceFrame, false},
+		{RoleRequester, ready, false},
+		{RoleDevice, jobFrame, false},
+		{RoleDevice, adviceFrame, false},
+		{RoleDevice, ready, false},
+		{RoleRunner, ready, false},
 		{RoleRequester, req, true},
 		{RoleRequester, review, false},
 		{RoleRequester, fs[KindJoin], true},
