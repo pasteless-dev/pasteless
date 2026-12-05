@@ -46,7 +46,7 @@ synonyms for these terms.
 | **Mode** | What a request declares that the command does: `read` (the default), `write` or `irreversible`. A declaration can only make the outcome stricter: a clearly wrong declaration gets the request denied. |
 | **Approval UI level** | The setting of an approval UI for one environment that says how far it follows a strong advice: off, deny, deny and accept read-only, or deny and accept read and write (section 6.11, ADR 0027). |
 | **Fact** | A statement about a request that the runner computes with code. A fact never comes from a model, and never comes from text of the agent. |
-| **Advice command** | The program that an advisor runs to get advice on a job (ADR 0044). The advisor program `pasteless advisor` starts it. The runner does not start it. It can call a model, or be a script. |
+| **Advice command** | The program that an advisor runs to get advice on a job (ADR 0044). The advisor program `pasteless advisor` starts it. The runner does not start it. It can call a model, or be a script. `pasteless advise` is one that calls a model on this machine through the OpenAI chat API. |
 | **Job** | The message that asks an advisor for advice on one request (ADR 0017). The advisor answers with advice. |
 | **Advisor** | A machine of the organization that gives advice (ADR 0017, ADR 0044). It is in the organization keyring, and only an admin can invite it. Its operator chooses the advice command and the model. It signs each piece of advice. |
 | **Advice** | What the advisor says about a request: a recommendation (accept or reject), a strength, a judgment of the declared mode, and an explanation. The advice is an opinion. A person or the auto-accept rule can follow it or ignore it, and the history record shows which. |
