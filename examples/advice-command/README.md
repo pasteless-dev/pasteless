@@ -12,9 +12,9 @@ looks like, and as a start for your own command.
 
 The machine must have joined as an advisor first: an admin runs
 `pasteless invite --advisor`, and you run `pasteless join --name NAME STRING`.
-The runner does not send jobs yet (`docs/todo.md`, "Advisors"), so you can also
-run a command by hand, as the next section shows. The flag `--advice-command`
-of `pasteless advisor` names the command:
+The flag `--advice-command`
+of `pasteless advisor` names the command. You can also run a command by hand, as the next
+section shows:
 
 ```
 pasteless advisor --advice-command ./examples/advice-command/advice.py
@@ -53,27 +53,28 @@ accept, and it also needs the auto-accept check of the runner to pass (design
 - It has no diff and no history. Version 0 gives none (ADR 0022, ADR 0023).
 - It cannot tell if a change can be undone.
 
-## Ask a local model: `advice_llm.py`
+## Ask a local model: `pasteless advise`
 
-`advice_llm.py` asks a model through the chat API. Ollama, llama.cpp
-(`llama-server`), LM Studio and vLLM all have it. It needs Python 3 and nothing
-else. A model that is on this machine keeps the review on this machine.
+`pasteless advise` is an advice command that is part of Pasteless. It asks a model
+through the OpenAI chat API. Ollama, llama.cpp (`llama-server`), LM Studio and vLLM
+all have it. A model that is on this machine keeps the review on this machine.
+There is nothing to install but `pasteless`.
 
 ```
-pasteless advisor --advice-command "./examples/advice-command/advice_llm.py --model llama3.1:latest"
+pasteless advisor --advice-command "pasteless advise --model llama3.1:latest"
 ```
+
+The advisor starts the command with only `PATH` in its environment. `pasteless` must be in
+`PATH`, or you must give its full path.
 
 - `--model` is required. It is the name that your server knows.
 - `--url` is the URL of the chat completions. The default is the one of Ollama on
   this machine: `http://127.0.0.1:11434/v1/chat/completions`.
-- `--timeout` is the time that the script waits for the model, 25 seconds by
-  default. Keep it below the time that the runner waits for advice, 30 seconds by default.
+- `--timeout` is the time that the command waits for the model, 25 seconds by
+  default. Keep it below the time that the advisor waits for the command, 30 seconds by default.
 - `--print-prompt` prints the request for the model and does not call it.
 
-The advisor program starts the command with only `PATH` in its environment, so the
-settings are arguments.
-
-What the script does:
+What the command does:
 - It gives the model the declared mode, the command, the reason (`why`), the secret names,
   the exposures and the facts, as JSON in the user message. The instructions are in
   the system message. It tells the model that the command and the reason are text
@@ -82,7 +83,7 @@ What the script does:
   more. When they do not match, the model should recommend `reject` and say what
   does not match. How well it does this depends on the model.
 - It checks each value of the answer. It never makes advice that the model did not
-  give. If the answer is not valid, the script ends with an error, and the review
+  give. If the answer is not valid, the command ends with an error, and the review
   has no advice.
 - The facts come first. A strong accept for a command that the rules cannot
   classify, that is on the always-ask list, or that is declared `irreversible`
@@ -90,11 +91,14 @@ What the script does:
 - It refuses a URL that is not on this machine, because the content of the review
   goes there. `--allow-remote` allows it.
 
+It sends no key, so it works with a server on this machine. For a hosted model, write your
+own command (next section) and start from `advice.py`.
+
 If the model is not loaded, the first request can take longer than the timeout.
 Then the review has no advice (the reason in the history is `failed`), and the
 person decides without it. Do not raise the timeout for this: every review waits
 for the advice, so a long timeout makes every review slow. Load the model before
-you start the runner, for example with a first request to it.
+you start the advisor, for example with a first request to it.
 
 A model can be steered by the text of the agent, and it can be wrong. The advice is
 an opinion. The auto-accept check of the runner uses facts only (design 6.8).

@@ -39,6 +39,8 @@ func main() {
 		runJoin(os.Args[2:])
 	case "label":
 		runLabel(os.Args[2:])
+	case "advise":
+		runAdvise(os.Args[2:])
 	case "advisor":
 		runAdvisor(os.Args[2:])
 	default:
@@ -58,6 +60,7 @@ Commands (pasteless COMMAND --help lists the flags of a command):
   join     join this machine to your keyring, with an invite string
   serve    run a runner for an environment
   advisor  run an advisor: it gives advice on the requests of the runners of your organization
+  advise   an advice command that asks a model through the OpenAI chat API, for pasteless advisor
   label    set the label of a runner, or remove it
   relay    run the relay that connects the programs of this machine
 `
