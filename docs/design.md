@@ -143,14 +143,20 @@ If a runner of another directory runs, `pasteless` starts no runner
 (rule 1, and the key `s` does nothing). The agent of the current directory then gets
 `pasteless is not running`.
 
-**The advisor of an organization of one user.** `pasteless --model NAME` adds the key `m`.
-The key is on only when the keyring has one member, and the UI has not started an advisor yet.
-It makes this machine an advisor of the organization with no invite, because the user is the
-admin. It then starts `pasteless advisor` as a child process, with `pasteless advise --model NAME`
-as the advice command. The flag `--url URL` sets the chat completions URL of the model server.
-The URL must be on this machine. The advisor writes its log to `advisor.log` in its directory, and
-stops when the UI stops. A runner knows a new advisor after 30 seconds at most (section 6.7).
-In a bigger organization, an admin invites the advisor.
+**The advisor of an organization of one user.** When the keyring has one member, the key `m` starts
+an advisor, and the key line shows it. The first time, the UI asks the model server for its models
+(`GET /v1/models`) and shows the list. The user chooses one with the arrow keys and `enter`. The UI
+keeps the name in `advisor/model` in the data directory. Later, `m` starts the advisor with that model,
+with no list. `M` shows the list again, to change the model. It restarts the advisor when one runs.
+The list has no type: it can hold models that give no chat, such as models for embeddings.
+
+Starting makes this machine an advisor of the organization with no invite, because the user is the
+admin. The UI then starts `pasteless advisor` as a child process, with `pasteless advise --model NAME`
+as the advice command. The server is Ollama on this machine. `pasteless --url URL` sets the chat
+completions URL of another server, which must be on this machine. When the server does not answer,
+the UI says so and names `--url`. The advisor writes its log to `advisor.log` in its directory, and
+stops when the UI stops. A runner knows a new advisor after 30 seconds at most (section 6.7). In a
+bigger organization, an admin invites the advisor.
 
 `pasteless serve [ID]` starts a runner that does not depend on an
 approval UI. When `$XDG_RUNTIME_DIR` exists, it connects to the relay,

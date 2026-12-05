@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -59,6 +60,7 @@ const (
 	overlayWho
 	overlayInvite
 	overlayLog
+	overlayModel
 )
 
 type inviteStage int
@@ -101,10 +103,14 @@ type tuiModel struct {
 	autoTicking bool
 
 	// Start a runner (the key s)
-	ctx       context.Context
-	offer     string // the runner that started last in the current directory. "": none
-	starting  bool
-	advisorOn bool // the UI started an advisor
+	ctx      context.Context
+	offer    string // the runner that started last in the current directory. "": none
+	starting bool
+
+	// The choice of the model of the advisor (the keys m and M)
+	fetching bool     // the UI asks the model server for the list
+	models   []string // the list that the overlay shows
+	pick     int      // the model that the overlay marks
 
 	// The questions at the start: add a runner to the keyring. The first one is
 	// on the screen.
@@ -124,6 +130,11 @@ type (
 	closedMsg struct{}
 	tickMsg   time.Time
 	copiedMsg struct{ err error }
+	// modelsMsg is the list of models of the model server (the key m or M).
+	modelsMsg struct {
+		models []string
+		err    error
+	}
 	// startedMsg is the end of the start of a runner (the key s).
 	startedMsg struct {
 		name string
@@ -577,6 +588,8 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case startedMsg:
 		m.onStarted(msg)
+	case modelsMsg:
+		m.onModels(msg)
 	case tea.KeyMsg:
 		var quit bool
 		quit, cmd = m.onKey(msg)
@@ -634,6 +647,9 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 		return false, nil
 	case overlayInvite:
 		return false, m.inviteKey(k)
+	case overlayModel:
+		m.modelKey(key)
+		return false, nil
 	}
 	switch key {
 	case "q":
@@ -661,7 +677,9 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 	case "s":
 		return false, m.startKey()
 	case "m":
-		m.advisorKey()
+		return false, m.advisorKey(false)
+	case "M":
+		return false, m.advisorKey(true)
 	case "i":
 		m.u.reload()
 		m.overlay, m.scroll = overlayInvite, 0
@@ -725,29 +743,104 @@ func (m *tuiModel) startKey() tea.Cmd {
 	}
 }
 
-// advisorKey starts an advisor that asks the model of `--model`, when the organization has one
-// member (design 2.1). The advisor is a child process, and stops when the UI stops.
-func (m *tuiModel) advisorKey() {
+// advisorKey is the key m, or the key M with change. In an organization of one user, m starts an
+// advisor with the model that the user chose last, or shows the list of models when there is
+// none. M shows the list, to change the model (design 2.1). The advisor is a child process, and
+// stops when the UI stops.
+func (m *tuiModel) advisorKey(change bool) tea.Cmd {
 	m.u.reload() // another program, such as `pasteless invite`, can have changed the keyring
+	saved := m.u.savedModel()
 	switch {
-	case m.advisorOn:
-		m.setNotice("The advisor runs already.")
-		return
 	case !m.u.canStartAdvisor():
-		return
+		m.setNotice("The key m is for an organization of one user. In yours, an admin invites an advisor (press i).")
+		return nil
+	case m.fetching:
+		return nil
+	case m.u.advisorStop != nil && !change:
+		m.setNotice("The advisor runs already. M changes its model.")
+		return nil
+	case saved != "" && !change:
+		m.startAdvisor(saved)
+		return nil
+	}
+	m.fetching = true
+	m.setNotice("Asking the model server for its models…")
+	ctx, u := m.ctx, m.u
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		models, err := u.o.Models(ctx)
+		return modelsMsg{models: models, err: err}
+	}
+}
+
+// onModels shows the list of models, with the model of the last start marked.
+func (m *tuiModel) onModels(msg modelsMsg) {
+	m.fetching = false
+	switch {
+	case msg.err != nil:
+		m.setNotice("I cannot list the models: " + safe(msg.err.Error()) + ". Start the model server, or give its URL with --url.")
+	case len(msg.models) == 0:
+		m.setNotice("The model server has no model.")
+	default:
+		m.models, m.pick = msg.models, 0
+		if i := slices.Index(msg.models, m.u.savedModel()); i >= 0 {
+			m.pick = i
+		}
+		m.overlay, m.scroll, m.notice = overlayModel, 0, ""
+	}
+}
+
+func (m *tuiModel) modelKey(key string) {
+	switch key {
+	case "esc", "q":
+		m.overlay = overlayNone
+	case "up", "k":
+		m.pick = max(m.pick-1, 0)
+	case "down", "j":
+		m.pick = min(m.pick+1, len(m.models)-1)
+	case "enter":
+		m.overlay = overlayNone
+		m.startAdvisor(m.models[m.pick])
+	}
+}
+
+// startAdvisor starts the advisor with the model. It stops the advisor that runs, if there is one.
+func (m *tuiModel) startAdvisor(model string) {
+	if m.u.advisorStop != nil {
+		m.u.advisorStop()
+		m.u.advisorStop = nil
 	}
 	ctx := m.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	stop, err := m.u.startAdvisor(ctx)
+	stop, err := m.u.startAdvisor(ctx, model)
 	if err != nil {
 		m.setNotice(err.Error())
 		return
 	}
-	m.u.stops = append(m.u.stops, stop)
-	m.advisorOn = true
-	m.setNotice("Started the advisor, with the model " + safe(m.u.o.Model))
+	m.u.advisorStop = stop
+	m.setNotice("Started the advisor, with the model " + safe(model))
+}
+
+func (m *tuiModel) modelLines() []string {
+	l := []string{"", "  Choose the model that the advisor asks.", ""}
+	saved := m.u.savedModel()
+	for i, name := range m.models {
+		mark, note := "  ", ""
+		if i == m.pick {
+			mark = "> "
+		}
+		if name == saved {
+			note = "  (the last one)"
+		}
+		l = append(l, "  "+mark+safe(name)+note)
+	}
+	return append(l, "", styleDim.Render("  The list can hold models that give no chat, for example models for embeddings."))
 }
 
 // onStarted adds the key of the runner to the keyring, with no question,
@@ -1075,7 +1168,8 @@ func helpLines() []string {
 		"               never irreversible)",
 		"  space        stops an approval that the UI is about to make (any key does)",
 		"  s            start a runner in the current directory, when no runner is online",
-		"  m            start an advisor that asks the model of --model (an organization of one user)",
+		"  m            start an advisor that asks a model (an organization of one user). It asks you the model once",
+		"  M            choose another model for the advisor",
 		"  l            the decisions that the UI made by advice",
 		"  w            who is in your keyrings, and which runners are online",
 		"  i            invite a sandbox, a device or a runner",
@@ -1143,6 +1237,8 @@ func (m *tuiModel) bodyLines() []string {
 		return m.whoLines()
 	case overlayLog:
 		return m.logLines()
+	case overlayModel:
+		return m.modelLines()
 	case overlayInvite:
 		var out []string
 		for _, line := range m.inviteLines() {
@@ -1317,8 +1413,12 @@ func (m *tuiModel) keysLine() string {
 	if m.overlay == overlayNone && !m.starting && len(m.runners()) == 0 {
 		k = append(k, "s start a runner")
 	}
-	if m.overlay == overlayNone && !m.advisorOn && m.u.canStartAdvisor() {
-		k = append(k, "m start the advisor")
+	if m.overlay == overlayNone && m.u.canStartAdvisor() {
+		if m.u.advisorStop == nil {
+			k = append(k, "m start the advisor")
+		} else {
+			k = append(k, "M change the model")
+		}
 	}
 	switch m.overlay {
 	case overlayNone:
@@ -1327,6 +1427,8 @@ func (m *tuiModel) keysLine() string {
 		k = append(k, "up/down scroll", "esc back")
 	case overlayInvite:
 		k = append(k, "esc back")
+	case overlayModel:
+		k = append(k, "up/down choose", "enter start the advisor", "esc back")
 	case overlayHelp:
 		k = append(k, "any key: back")
 	}

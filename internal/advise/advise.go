@@ -29,6 +29,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -272,4 +273,53 @@ func Read(r io.Reader) (*advisor.Input, error) {
 		return nil, fmt.Errorf("unknown input version %d", in.Version)
 	}
 	return &in, nil
+}
+
+// ModelsURL gives the URL of the list of models of a server, from its chat completions URL: the
+// OpenAI API has both (`GET /v1/models`).
+func ModelsURL(chatURL string) (string, error) {
+	const suffix = "/chat/completions"
+	u, err := url.Parse(chatURL)
+	if err != nil || !strings.HasSuffix(u.Path, suffix) {
+		return "", fmt.Errorf("%s does not end in %s", chatURL, suffix)
+	}
+	u.Path = strings.TrimSuffix(u.Path, suffix) + "/models"
+	return u.String(), nil
+}
+
+// ListModels asks the server for the names of its models, sorted. The list has no type: it can
+// hold models that give no chat, for example a model for embeddings.
+func ListModels(ctx context.Context, chatURL string) ([]string, error) {
+	u, err := ModelsURL(chatURL)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the model server answered %s", resp.Status)
+	}
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&list); err != nil {
+		return nil, fmt.Errorf("the list of the model server is not valid: %w", err)
+	}
+	var names []string
+	for _, m := range list.Data {
+		if m.ID != "" {
+			names = append(names, m.ID)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
 }

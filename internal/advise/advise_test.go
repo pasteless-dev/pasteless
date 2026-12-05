@@ -215,3 +215,41 @@ func TestAsk(t *testing.T) {
 		t.Error("a cancelled context gave no error")
 	}
 }
+
+func TestModelsURL(t *testing.T) {
+	for chat, want := range map[string]string{
+		DefaultURL: "http://127.0.0.1:11434/v1/models",
+		"http://localhost:8080/v1/chat/completions?x=1": "http://localhost:8080/v1/models?x=1",
+		"http://localhost:8080/chat/completions":        "http://localhost:8080/models",
+	} {
+		if got, err := ModelsURL(chat); err != nil || got != want {
+			t.Errorf("%s: %q, %v", chat, got, err)
+		}
+	}
+	if _, err := ModelsURL("http://localhost:8080/v1/other"); err == nil {
+		t.Error("a URL that is not a chat URL")
+	}
+}
+
+func TestListModels(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Write([]byte(`{"object":"list","data":[{"id":"b"},{"id":""},{"id":"a"}]}`))
+		case "/junk/models":
+			w.Write([]byte(`junk`))
+		default:
+			http.Error(w, "no", http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	got, err := ListModels(context.Background(), srv.URL+"/v1/chat/completions")
+	if err != nil || strings.Join(got, ",") != "a,b" {
+		t.Errorf("%v, %v", got, err)
+	}
+	for _, p := range []string{"/junk", "/none"} {
+		if _, err := ListModels(context.Background(), srv.URL+p+"/chat/completions"); err == nil {
+			t.Errorf("%s: no error", p)
+		}
+	}
+}

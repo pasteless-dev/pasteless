@@ -44,6 +44,11 @@ wait_screen() {
 cat >"$tmp/model.py" <<'EOF'
 import http.server, json, sys
 class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps({"object": "list", "data": [{"id": "smoke"}]}).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body)
     def do_POST(self):
         self.rfile.read(int(self.headers["Content-Length"]))
         advice = {"recommendation": "accept", "strength": "strong", "mode_correct": True,
@@ -61,7 +66,7 @@ python3 "$tmp/model.py" "$port" &
 url=http://127.0.0.1:$port/v1/chat/completions
 
 tmux -L "$sock" new-session -d -s t -x 150 -y 40 -c "$work" \
-	"$bin/pasteless --data-dir $data --model smoke --url $url; echo EXIT=\$?; sleep 60"
+	"$bin/pasteless --data-dir $data --url $url; echo EXIT=\$?; sleep 60"
 
 wait_screen "Press s to start one in"
 tmux -L "$sock" send-keys -t t s
@@ -79,9 +84,12 @@ until grep -q 'pasteless-invite-v1' "$tmp/advinvite"; do
 done
 astr=$(grep -o 'pasteless-invite-v1[^ ]*' "$tmp/advinvite" | head -1)
 "$bin/pasteless" join --data-dir "$adv" --name smoke-advisor "$astr" >/dev/null || fail "pasteless join as an advisor"
-# The key m makes this machine an advisor of the organization of one user, and starts it.
+# The key m asks for the model, makes this machine an advisor of the organization of one user, and starts it.
 tmux -L "$sock" send-keys -t t m
+wait_screen "Choose the model"
+tmux -L "$sock" send-keys -t t Enter
 wait_screen "Started the advisor"
+[ "$(cat "$data/advisor/model")" = smoke ] || fail "the model was not kept"
 sleep 1
 
 # A requester joins with an invite, and asks for one command.

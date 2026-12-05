@@ -6,8 +6,10 @@ import (
 	"context"
 	"crypto/mldsa"
 	"encoding/json"
+	"errors"
 	"net"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -751,20 +753,44 @@ func TestQuitsWhileItAsks(t *testing.T) {
 	}
 }
 
-func TestKeyMStartsAnAdvisor(t *testing.T) {
-	h := newTUIHarness(t)
-	if k := h.m.keysLine(); strings.Contains(k, "m start the advisor") {
-		t.Errorf("the key m with no model: %s", k)
+// advisorHarness gives a harness with a fake model server and a fake advisor program. started
+// holds the models that the advisor started with, and stopped counts the stops.
+func advisorHarness(t *testing.T, models ...string) (h *tuiHarness, started *[]string, stopped *int) {
+	h = newTUIHarness(t)
+	started, stopped = new([]string), new(int)
+	h.m.u.o.Models = func(context.Context) ([]string, error) { return models, nil }
+	h.m.u.o.SpawnAdvisor = func(_ context.Context, model string) (func(), error) {
+		*started = append(*started, model)
+		return func() { *stopped++ }, nil
 	}
-	h.m.u.o.Model = "llama"
+	return h, started, stopped
+}
+
+// run runs the command that a key gives, and gives its message to the UI.
+func (h *tuiHarness) run(cmd tea.Cmd) {
+	h.t.Helper()
+	if cmd != nil {
+		h.update(cmd())
+	}
+}
+
+func TestKeyMAsksForTheModelOnceThenRemembersIt(t *testing.T) {
+	h, started, _ := advisorHarness(t, "chat-small", "chat-big")
 	if k := h.m.keysLine(); !strings.Contains(k, "m start the advisor") {
 		t.Fatalf("keys: %s", k)
 	}
-	spawned := 0
-	h.m.u.o.SpawnAdvisor = func(context.Context) (func(), error) { spawned++; return func() {}, nil }
-	h.key("m")
-	if spawned != 1 || !h.m.advisorOn || len(h.m.u.stops) != 1 {
-		t.Fatalf("spawned %d, on %v, stops %d", spawned, h.m.advisorOn, len(h.m.u.stops))
+	h.run(h.key("m"))
+	if h.m.overlay != overlayModel || len(*started) != 0 {
+		t.Fatalf("overlay %v, started %v", h.m.overlay, *started)
+	}
+	h.mustContain("Choose the model", "> chat-small", "chat-big")
+	h.key("down")
+	h.key("enter")
+	if len(*started) != 1 || (*started)[0] != "chat-big" || h.m.overlay != overlayNone || h.m.u.advisorStop == nil {
+		t.Fatalf("started %v, overlay %v", *started, h.m.overlay)
+	}
+	if got := h.m.u.savedModel(); got != "chat-big" {
+		t.Errorf("saved model %q", got)
 	}
 	ad, _ := h.w.st.AdvisorDir()
 	key, err := store.ReadKey(filepath.Join(ad, "key.json"))
@@ -777,18 +803,59 @@ func TestKeyMStartsAnAdvisor(t *testing.T) {
 	if pin, err := runner.ReadOrgFile(ad); err != nil || pin != h.m.u.id.Org.Pin() {
 		t.Errorf("org.json: %q, %v", pin, err)
 	}
-	if k := h.m.keysLine(); strings.Contains(k, "m start the advisor") {
-		t.Errorf("the key m is still offered: %s", k)
+	if k := h.m.keysLine(); strings.Contains(k, "m start the advisor") || !strings.Contains(k, "M change the model") {
+		t.Errorf("keys: %s", k)
 	}
-	h.key("m")
-	if spawned != 1 {
+	// m does nothing while the advisor runs.
+	h.run(h.key("m"))
+	if len(*started) != 1 {
 		t.Error("a second advisor started")
+	}
+	// A new UI, with the same data directory, starts the advisor with the saved model at once.
+	h.m.u.advisorStop = nil
+	h.run(h.key("m"))
+	if len(*started) != 2 || (*started)[1] != "chat-big" || h.m.overlay != overlayNone {
+		t.Errorf("started %v, overlay %v", *started, h.m.overlay)
+	}
+}
+
+func TestKeyBigMChangesTheModel(t *testing.T) {
+	h, started, stopped := advisorHarness(t, "one", "two")
+	h.run(h.key("m"))
+	h.key("enter") // one
+	h.run(h.key("M"))
+	h.mustContain("> one", "(the last one)") // the list marks the model in use
+	h.key("down")
+	h.key("enter")
+	if want := []string{"one", "two"}; !slices.Equal(*started, want) || *stopped != 1 {
+		t.Errorf("started %v, stopped %d", *started, *stopped)
+	}
+	if h.m.u.savedModel() != "two" {
+		t.Errorf("saved model %q", h.m.u.savedModel())
+	}
+	h.run(h.key("M"))
+	h.key("esc")
+	if len(*started) != 2 || *stopped != 1 {
+		t.Error("esc changed the advisor")
+	}
+}
+
+func TestKeyMTellsWhenTheServerGivesNoList(t *testing.T) {
+	h, started, _ := advisorHarness(t)
+	h.m.u.o.Models = func(context.Context) ([]string, error) { return nil, errors.New("connection refused") }
+	h.run(h.key("m"))
+	if !strings.Contains(h.m.notice, "connection refused") || !strings.Contains(h.m.notice, "--url") || h.m.overlay != overlayNone {
+		t.Errorf("notice %q", h.m.notice)
+	}
+	h.m.u.o.Models = func(context.Context) ([]string, error) { return nil, nil }
+	h.run(h.key("m"))
+	if !strings.Contains(h.m.notice, "no model") || len(*started) != 0 {
+		t.Errorf("notice %q", h.m.notice)
 	}
 }
 
 func TestKeyMNeedsAnOrganizationOfOne(t *testing.T) {
-	h := newTUIHarness(t)
-	h.m.u.o.Model = "llama"
+	h, started, _ := advisorHarness(t, "one")
 	id := h.m.u.id
 	bob := protocol.Hash("sha256:" + strings.Repeat("b", 64))
 	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(), keyring.OrgChange{Add: "member", User: bob, Name: "bob", Roles: []string{"sre"}})
@@ -807,13 +874,13 @@ func TestKeyMNeedsAnOrganizationOfOne(t *testing.T) {
 	if err := h.w.st.SaveOrgChain(id.Org); err != nil {
 		t.Fatal(err)
 	}
-	h.m.u.o.SpawnAdvisor = func(context.Context) (func(), error) { t.Error("an advisor started"); return func() {}, nil }
-	if k := h.m.keysLine(); strings.Contains(k, "m start the advisor") {
+	if k := h.m.keysLine(); strings.Contains(k, "start the advisor") {
 		t.Errorf("keys: %s", k)
 	}
-	h.key("m")
-	if h.m.advisorOn {
-		t.Error("the advisor is on")
+	h.run(h.key("m"))
+	h.run(h.key("M"))
+	if len(*started) != 0 || h.m.overlay != overlayNone || !strings.Contains(h.m.notice, "organization of one user") {
+		t.Errorf("started %v, overlay %v, notice %q", *started, h.m.overlay, h.m.notice)
 	}
 }
 
@@ -828,9 +895,7 @@ func TestQuoteMakesOneWord(t *testing.T) {
 
 // Another program, for example `pasteless invite`, can add a key after the UI loaded the keyring.
 func TestKeyMReadsTheKeyringAgain(t *testing.T) {
-	h := newTUIHarness(t)
-	h.m.u.o.Model = "llama"
-	h.m.u.o.SpawnAdvisor = func(context.Context) (func(), error) { return func() {}, nil }
+	h, _, _ := advisorHarness(t, "one")
 	other, err := store.LoadIdentity(h.w.st)
 	if err != nil {
 		t.Fatal(err)
@@ -843,8 +908,9 @@ func TestKeyMReadsTheKeyringAgain(t *testing.T) {
 	if err := other.AddLocalAdvisor("elsewhere", pub, x); err != nil {
 		t.Fatal(err)
 	}
-	h.key("m")
-	if !h.m.advisorOn {
+	h.run(h.key("m"))
+	h.key("enter")
+	if h.m.u.advisorStop == nil {
 		t.Errorf("the advisor did not start: %q", h.m.notice)
 	}
 }
