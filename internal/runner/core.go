@@ -195,6 +195,8 @@ type Intake struct {
 	Entry   *Entry   // the request, when the runner accepted it
 	Fresh   bool     // the runner did not have this request before
 	Effects          // reviews to send, and requests that finished
+
+	next *Item // the request waits to join its queue: call Enqueue
 }
 
 // HandleRequest runs the steps of ADR 0012 for a request: verify, find a
@@ -202,6 +204,20 @@ type Intake struct {
 // put it in the queue of its user. An error means that the runner could not
 // write its state: it sends no answer, and the requester asks again.
 func (c *Core) HandleRequest(s *protocol.Sealed) (*Intake, error) {
+	in, err := c.Accept(s)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Enqueue(in); err != nil {
+		return nil, err
+	}
+	return in, nil
+}
+
+// Accept runs the steps of HandleRequest up to the queue. The caller sends the answers, and then
+// calls Enqueue: the request can wait for its advice there, and the requester must get `queued`
+// before.
+func (c *Core) Accept(s *protocol.Sealed) (*Intake, error) {
 	v, ref := c.Verifier.Check(s)
 	if ref != nil {
 		return &Intake{Answers: []Answer{{Error: &protocol.ErrorFrame{Code: ref.Code, Text: ref.Text}}}}, nil
@@ -235,10 +251,21 @@ func (c *Core) HandleRequest(s *protocol.Sealed) (*Intake, error) {
 		out.Finished = append(out.Finished, e)
 		return out, nil
 	}
-	if err := c.enqueue(&Item{Entry: e, V: v, Decided: map[protocol.Hash]Approval{}}, &out.Effects); err != nil {
-		return nil, err
-	}
+	out.next = &Item{Entry: e, V: v, Decided: map[protocol.Hash]Approval{}}
 	return out, nil
+}
+
+// Enqueue puts the request of an Intake in the queue of its user, if it waits for that. It adds the
+// reviews and the end of requests to the Effects of the Intake.
+func (c *Core) Enqueue(in *Intake) error {
+	it := in.next
+	if it == nil {
+		return nil
+	}
+	in.next = nil
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.enqueue(it, &in.Effects)
 }
 
 // enqueue puts an item at the end of the queue of its user. If it is first, it

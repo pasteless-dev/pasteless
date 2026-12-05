@@ -178,7 +178,7 @@ func (s *session) spawn(fn func()) {
 // ---- requests, decisions and the worker ----
 
 func (s *session) request(f *protocol.Frame) {
-	in, err := s.l.Core.HandleRequest(f.Sealed)
+	in, err := s.l.Core.Accept(f.Sealed)
 	if err != nil {
 		s.l.logf("runner: %v", err) // no answer: the requester asks again
 		return
@@ -197,6 +197,11 @@ func (s *session) request(f *protocol.Frame) {
 		if fin := s.l.Core.State.Final(in.Entry); fin != nil { // it ended while we registered
 			s.finish(in.Entry)
 		}
+	}
+	// The request can wait for its advice now: the requester has `queued`.
+	if err := s.l.Core.Enqueue(in); err != nil {
+		s.l.logf("runner: %v", err)
+		return
 	}
 	s.deliver(&in.Effects)
 	s.kickWorker()

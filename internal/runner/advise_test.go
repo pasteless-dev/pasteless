@@ -163,3 +163,26 @@ func TestNoAdviceReasons(t *testing.T) {
 		})
 	}
 }
+
+// The requester gets `queued` before the runner waits for the advice: Accept returns the answer at once,
+// and Enqueue waits.
+func TestQueuedComesBeforeTheAdvice(t *testing.T) {
+	w := newWorld(t)
+	c, f := w.withAdvisor(true)
+	f.block = true
+	c.AdviceTimeout = 400 * time.Millisecond
+	in, err := c.Accept(w.request(func(r *protocol.Request) { r.Command, r.Why = "kubectl get pods", "check the pods" }))
+	if err != nil || len(in.Answers) != 1 || in.Answers[0].Sealed == nil || len(in.Reviews) != 0 {
+		t.Fatalf("%+v %v", in, err)
+	}
+	if st := w.open(in.Answers[0].Sealed); st.Status != protocol.StatusQueued {
+		t.Fatalf("%s", st.Status)
+	}
+	start := time.Now()
+	if err := c.Enqueue(in); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) < 300*time.Millisecond || len(in.Reviews) != 1 {
+		t.Errorf("%v, %d reviews", time.Since(start), len(in.Reviews))
+	}
+}
