@@ -168,13 +168,18 @@ func vectorCases(t *testing.T) []vectorCase {
 	must0(org2.Append(org.Envelopes()[1], w.lookup))
 	prefix2 := org2.Envelopes()
 	prev, first := org2.hashes[len(org2.hashes)-1], org2.Pin()
-	nv := OrgVersion{Version: 3, Previous: &prev, First: &first, Signer: ref(bob), Changes: []OrgChange{addRunner}}
-	ww := newOrgWork(org2.Latest(), org2.removed)
-	must0(ww.apply(&nv.Changes[0]))
-	st, _ := ww.state()
-	nv.State = st.Hash()
-	bad("org: signed by a member who is not an admin", "org", users,
-		append(append([]protocol.Envelope(nil), prefix2...), must(protocol.SignMessage(&nv, ed("bob-laptop")))))
+	// bobSigns is a version 3 that bob signs with the change. The state hash is right: only the signer is wrong.
+	bobSigns := func(change OrgChange) []protocol.Envelope {
+		nv := OrgVersion{Version: 3, Previous: &prev, First: &first, Signer: ref(bob), Changes: []OrgChange{change}}
+		ww := newOrgWork(org2.Latest(), org2.removed)
+		must0(ww.apply(&nv.Changes[0]))
+		st, _ := ww.state()
+		nv.State = st.Hash()
+		return append(append([]protocol.Envelope(nil), prefix2...), must(protocol.SignMessage(&nv, ed("bob-laptop"))))
+	}
+	bad("org: signed by a member who is not an admin", "org", users, bobSigns(addRunner))
+	bad("org: an advisor added by a member who is not an admin", "org", users,
+		bobSigns(OrgChange{Add: "advisor", Key: kid("a3"), Enc: xid("a3"), Name: "bob's advisor"}))
 	bad("org: signed by a device of another user", "org", users,
 		with(craftOrg("bob-laptop", ref(aliceUser1), nil, addRunner)))
 	bad("org: wrong state hash", "org", users,
