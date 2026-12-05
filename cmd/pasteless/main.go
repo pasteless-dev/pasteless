@@ -17,6 +17,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 {
+		switch os.Args[1] {
+		case "help", "-h", "-help", "--help":
+			fmt.Print(usageText)
+			return
+		}
+	}
 	if len(os.Args) < 2 || strings.HasPrefix(os.Args[1], "-") {
 		runUI(os.Args[1:])
 		return
@@ -39,15 +46,24 @@ func main() {
 	}
 }
 
+// usageText is what `pasteless --help` prints. Each command prints its own flags with
+// `pasteless COMMAND --help`, so this text does not list them: a list would go stale.
+const usageText = `usage: pasteless [--data-dir DIR] [--dir DIR]
+       pasteless COMMAND [flags]
+
+With no command, pasteless is the approval UI. Press ? in it for the keys.
+
+Commands (pasteless COMMAND --help lists the flags of a command):
+  invite   make an invite for a requester, a device or a runner, and wait for the join
+  join     join this machine to your keyring, with an invite string
+  serve    run a runner for an environment
+  label    set the label of a runner, or remove it
+  relay    run the relay that connects the programs of this machine
+  advise   the default advice command (the runner starts it)
+`
+
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: pasteless [--data-dir DIR] [--dir DIR]")
-	fmt.Fprintln(os.Stderr, "       pasteless invite [--device | --runner --env ID [--replace]] [--lifetime DURATION]")
-	fmt.Fprintln(os.Stderr, "       pasteless label [--data-dir DIR] [--dir DIR] ID [LABEL]   (no LABEL removes the label)")
-	fmt.Fprintln(os.Stderr, "       pasteless join [--data-dir DIR] [--dir DIR] [--name TEXT] STRING")
-	fmt.Fprintln(os.Stderr, "       pasteless relay [--dir DIRECTORY]")
-	fmt.Fprintln(os.Stderr, "       pasteless serve [--data-dir DIR] [--dir DIR] [--policy FILE] [--run-timeout SECONDS]")
-	fmt.Fprintln(os.Stderr, "                       [--advice-command CMD] [--advice-timeout SECONDS] [ID]")
-	fmt.Fprintln(os.Stderr, "       pasteless advise   (the default advice command: the runner starts it)")
+	fmt.Fprint(os.Stderr, usageText)
 	os.Exit(2)
 }
 
