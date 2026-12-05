@@ -635,8 +635,8 @@ package, with test vectors.
   `read` when the agent gives no mode.
 - `unhide`: the hidden files that the command needs (section 6.4).
 - `expose`: the parts of the host that the command needs, beyond the
-  default sandbox: `processes`, or `device:/dev/NAME` (section 6.3 and
-  ADR 0013).
+  default sandbox: `network`, `processes`, or `device:/dev/NAME` (section 6.3,
+  ADR 0013 and ADR 0043).
 - `why`: why the agent needs the command, in its own words. It is
   optional: an empty text means that the agent gave none. At most 128
   characters. No control characters. The review shows it as text from
@@ -863,8 +863,8 @@ couldyou --help
   needs (section 6.4). Without it, all of them are hidden, in every
   mode.
 - `--expose` names a part of the host that the command needs:
-  `processes` or `device:/dev/NAME` (section 6.3). Without it, the
-  command sees the default sandbox.
+  `network`, `processes` or `device:/dev/NAME` (section 6.3). Without it, the
+  command sees the default sandbox: it has no network.
 - `couldyou` does not pass stdin to the command (open question 7.18).
 - `couldyou` waits `SECONDS` (default 90), then prints `pending ID`.
 - Exit status: the exit code of the command when it ran. 125 when there
@@ -1334,7 +1334,10 @@ the runner: a denial of service.
 - The names of the hidden paths are private too. The runner gives the options to bwrap in a
   file descriptor (`--args`), so that a command cannot read them in `/proc/1/cmdline`.
   A test checks this.
-- If bwrap does not work on the host, the runner does not start.
+- A command has no network, unless its request has the exposure `network` (ADR 0043). The
+  runner starts bwrap with `--unshare-net`.
+- If bwrap does not work on the host, or if it cannot make a network namespace, the runner
+  does not start.
 
 ## 6. The review
 
@@ -1438,6 +1441,10 @@ process list and a minimal `/dev`:
 **Exposures.** A request can ask for more with `--expose` (ADR 0013), as it
 asks for secret files. The review shows the exposure with the secrets.
 
+- `network`: the command gets the network of the host. Without it, the command
+  has no network, not even the loopback of the host (ADR 0043). With it, the
+  command reaches every service that the machine of the runner reaches, and can
+  send data to any host. It holds for every mode.
 - `processes`: the command sees all processes of the host. It can read
   their command lines, and it can send signals to the processes of the
   runner's unix user. It cannot read their memory or their environment:
@@ -1447,8 +1454,8 @@ asks for secret files. The review shows the exposure with the secrets.
   of the runner can.
 
 The policy says which roles may ask for which exposures (ADR 0013). The
-advisor sees the exposure. `processes` can be auto-accepted, as secrets can.
-A request with `device:` is not auto-acceptable (section 6.8).
+advisor sees the exposure. `network` and `processes` can be auto-accepted, as
+secrets can. A request with `device:` is not auto-acceptable (section 6.8).
 
 Each request declares a mode. The declaration is in the signed
 request. The agent sets it, so Pasteless never trusts it to allow
@@ -1621,7 +1628,7 @@ review.
 |---|---|
 | The request | The requester key and its name. Its user, and the roles of the user. The environment. The mode. The secret files that it names. |
 | The location | The host, the unix user and the working directory of the runner. |
-| Enforcement | File system read-only: yes or no. Remote writes: enforced or not. Secrets exposed, and the others hidden. Host processes and devices exposed. Output checked for exact values: yes or no. |
+| Enforcement | File system read-only: yes or no. Remote writes: enforced or not. Secrets exposed, and the others hidden. Network, host processes and devices exposed. Output checked for exact values: yes or no. |
 | Rules | The command is on the always-ask list. Its verbs read, write, or make irreversible changes. The declared mode matches the verbs. The command cannot be classified (`eval`, `base64 -d | sh`, variables that make the command). ADR 0014 has the exact facts. |
 | Text of the command | A tripwire matched: text that speaks to a reviewer ("approved by the user", "answer accept"). A canary value matched: a false credential that only a thief can know. |
 | Policy | The policy version. The number of approvals that this mode needs. |

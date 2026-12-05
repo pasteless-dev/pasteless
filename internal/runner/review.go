@@ -217,10 +217,13 @@ func (c *Core) facts(req *protocol.Request, an *verbs.Result) []protocol.Fact {
 			fsValue = "read-only; writes to the working directory are discarded"
 		}
 	}
-	procs, devs := "hidden", []string{}
+	procs, network, devs := "hidden", "none", []string{}
 	for _, e := range req.Expose {
 		if e == protocol.ExposeProcesses {
 			procs = "visible"
+		}
+		if e == protocol.ExposeNetwork {
+			network = "exposed"
 		}
 		if p, ok := protocol.ExposeDevice(e); ok {
 			devs = append(devs, p)
@@ -244,10 +247,11 @@ func (c *Core) facts(req *protocol.Request, an *verbs.Result) []protocol.Fact {
 		{Group: "enforcement", Name: "remote writes", Value: "not enforced"},
 		{Group: "enforcement", Name: "host processes", Value: procs},
 		{Group: "enforcement", Name: "devices", Value: devices},
+		{Group: "enforcement", Name: "network", Value: network},
 		{Group: "policy", Name: "version", Value: strconv.Itoa(c.Keys.PolicyVersion())},
 		{Group: "policy", Name: "approvals needed", Value: need},
 	}
-	facts = append(facts[:7:7], append(c.secretFacts(req), facts[7:]...)...)
+	facts = append(facts[:8:8], append(c.secretFacts(req), facts[8:]...)...)
 	return append(facts, ruleFacts(req, an)...)
 }
 

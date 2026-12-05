@@ -158,3 +158,5 @@ Note (2026-11-29): ADR 0014 defines how an `always_ask` entry matches a
 command: the words of the entry against the normalized commands, at any depth.
 
 Note (2026-12-04): ADR 0042 changes the limit of a frame to 256 KiB, so a policy must fit in 256 KiB.
+
+Note (2026-12-05): ADR 0043 adds the kind `network` to the field `expose` of a rule of `request`. The default policy allows it.

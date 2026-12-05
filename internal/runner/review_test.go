@@ -77,7 +77,7 @@ func TestHeadOfAQueueGetsAReview(t *testing.T) {
 		facts[f.Group+"/"+f.Name] = f.Value
 	}
 	for k, want := range map[string]string{"location/host": "laptop", "location/user": "chmd", "location/directory": "/srv/app",
-		"enforcement/file system": "read-only", "enforcement/host processes": "visible",
+		"enforcement/file system": "read-only", "enforcement/host processes": "visible", "enforcement/network": "none",
 		"enforcement/devices": "none", "policy/version": "1", "policy/approvals needed": "1"} {
 		if facts[k] != want {
 			t.Errorf("fact %s = %q, want %q", k, facts[k], want)

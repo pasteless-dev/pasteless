@@ -111,6 +111,14 @@ func TestDefaultIsValid(t *testing.T) {
 			t.Errorf("one approval is not enough for %s", m)
 		}
 	}
+	// The default policy allows the network (ADR 0043). A rule with no kind `network` does not.
+	if !p.AllowsRequest([]string{"admin"}, protocol.ModeRead, []string{"network", "processes"}) {
+		t.Error("the default policy does not allow the network")
+	}
+	p.Rules.Request[0].Expose = []string{KindProcesses}
+	if p.AllowsRequest([]string{"admin"}, protocol.ModeRead, []string{"network"}) {
+		t.Error("a rule with no kind network allows the network")
+	}
 	if p.AllowsRequest([]string{"sre"}, protocol.ModeRead, nil) {
 		t.Error("another role")
 	}

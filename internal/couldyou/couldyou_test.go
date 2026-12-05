@@ -402,7 +402,7 @@ func TestExposeIsInTheRequest(t *testing.T) {
 	}
 	// A wrong exposure is refused before anything is sent.
 	n := len(w.runner.requests)
-	_, errs, code = w.couldyou("--expose", "network", "ls")
+	_, errs, code = w.couldyou("--expose", "journal", "ls")
 	if code != NoResult || !strings.Contains(errs, "unknown exposure") || len(w.runner.requests) != n {
 		t.Fatalf("%q, exit %d", errs, code)
 	}

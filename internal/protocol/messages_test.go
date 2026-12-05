@@ -365,15 +365,16 @@ func TestStatusQueuedAndOutput(t *testing.T) {
 }
 
 func TestExposeRules(t *testing.T) {
-	good := [][]string{nil, {}, {"processes"}, {"device:/dev/nvme0n1"}, {"device:/dev/disk/by-id/x", "processes"}}
+	good := [][]string{nil, {}, {"processes"}, {"network"}, {"device:/dev/nvme0n1"}, {"device:/dev/disk/by-id/x", "network", "processes"}}
 	for _, l := range good {
 		if err := CheckExpose("request", l); err != nil {
 			t.Errorf("%v: %v", l, err)
 		}
 	}
 	bad := map[string][]string{
-		"unknown":          {"network"},
+		"unknown":          {"journal"},
 		"not sorted":       {"processes", "device:/dev/sda"},
+		"network sorting":  {"processes", "network"},
 		"duplicate":        {"processes", "processes"},
 		"not in /dev":      {"device:/etc/shadow"},
 		"dot dot":          {"device:/dev/../etc/shadow"},
@@ -390,7 +391,7 @@ func TestExposeRules(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if ExposeKind("processes") != "processes" || ExposeKind("device:/dev/x") != "devices" || ExposeKind("x") != "" {
+	if ExposeKind("processes") != "processes" || ExposeKind("device:/dev/x") != "devices" || ExposeKind("network") != "network" || ExposeKind("x") != "" {
 		t.Error("ExposeKind")
 	}
 	// The field is checked in the three messages.

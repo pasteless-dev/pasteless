@@ -33,6 +33,7 @@ const (
 
 // The kinds of exposure that a rule can allow (ADR 0013).
 const (
+	KindNetwork   = "network"
 	KindProcesses = "processes"
 	KindDevices   = "devices"
 )
@@ -159,7 +160,7 @@ func (r *Rules) Validate() error {
 			}
 		}
 		for j, k := range rule.Expose {
-			if k != KindProcesses && k != KindDevices {
+			if k != KindProcesses && k != KindDevices && k != KindNetwork {
 				return fmt.Errorf("policy: request rule %d: bad exposure kind %q", i, k)
 			}
 			if j > 0 && rule.Expose[j-1] >= k {
@@ -432,7 +433,7 @@ func Default(env string, signer, org protocol.KeyringRef) *Policy {
 	one := Approve{Roles: admin, Count: 1}
 	return &Policy{Env: env, Version: 1, Signer: signer, Org: org, Rules: Rules{
 		Request: []Rule{{Roles: admin, Modes: []protocol.Mode{protocol.ModeIrreversible, protocol.ModeRead, protocol.ModeWrite},
-			Expose: []string{KindDevices, KindProcesses}}},
+			Expose: []string{KindDevices, KindNetwork, KindProcesses}}},
 		Approve:   ApproveSet{Read: one, Write: one, Irreversible: one},
 		AlwaysAsk: []string{},
 		History:   History{Roles: admin, Runners: []string{All}},

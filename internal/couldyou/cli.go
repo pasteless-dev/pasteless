@@ -83,9 +83,11 @@ directory. The owner of the machine can add more. A hidden file shows a short
 notice instead of its content. A command that needs a credential file fails
 until you name the file with --unhide.
 
-By default the command sees only its own processes (ps does not show the
-host), a read-only /sys, and a minimal /dev with no disks or graphics cards.
+By default the command has no network (kubectl, curl, ssh and git fetch fail,
+also to localhost), sees only its own processes (ps does not show the host),
+a read-only /sys, and a minimal /dev with no disks or graphics cards.
 Name what the command needs with --expose, and the user sees it in the review:
+  --expose network             the network of the machine (kubectl, curl, ssh)
   --expose processes           all processes of the host (ps, top, /proc)
   --expose device:/dev/NAME    one device, for example device:/dev/nvme0n1
 A request that exposes a device always waits for the user.

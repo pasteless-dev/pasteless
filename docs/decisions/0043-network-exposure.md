@@ -1,5 +1,5 @@
 # 0043. Network exposure: a command has no network by default
-Status: proposed
+Status: accepted
 Date: 2026-12-05
 
 ## Context
@@ -49,6 +49,6 @@ A command has no network, unless its request has the exposure `network`.
 - **A host that cannot make a network namespace** (some nested containers).
   The runner does not start there. Is this acceptable?
 
-Docs updated: none yet. When the user accepts this ADR: `docs/design.md`
-sections 4.7, 4.11, 6.3, 6.6 and 6.8; a note in ADR 0013 and ADR 0009;
-`couldyou --help`.
+Docs updated: `docs/design.md` sections 4.7, 4.11, 6.3 and 6.6 (section 6.8
+does not change: `network` does not stop auto-accept); a note in ADR 0013 and
+ADR 0009; `couldyou --help`.
