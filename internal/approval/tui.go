@@ -101,9 +101,10 @@ type tuiModel struct {
 	autoTicking bool
 
 	// Start a runner (the key s)
-	ctx      context.Context
-	offer    string // the runner that started last in the current directory. "": none
-	starting bool
+	ctx       context.Context
+	offer     string // the runner that started last in the current directory. "": none
+	starting  bool
+	advisorOn bool // the UI started an advisor
 
 	// The questions at the start: add a runner to the keyring. The first one is
 	// on the screen.
@@ -659,6 +660,8 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 		m.enter()
 	case "s":
 		return false, m.startKey()
+	case "m":
+		m.advisorKey()
 	case "i":
 		m.u.reload()
 		m.overlay, m.scroll = overlayInvite, 0
@@ -720,6 +723,31 @@ func (m *tuiModel) startKey() tea.Cmd {
 		stop, p, err := u.spawnRunner(ctx, name, u.o.Wd)
 		return startedMsg{name: name, stop: stop, p: p, err: err}
 	}
+}
+
+// advisorKey starts an advisor that asks the model of `--model`, when the organization has one
+// member (design 2.1). The advisor is a child process, and stops when the UI stops.
+func (m *tuiModel) advisorKey() {
+	m.u.reload() // another program, such as `pasteless invite`, can have changed the keyring
+	switch {
+	case m.advisorOn:
+		m.setNotice("The advisor runs already.")
+		return
+	case !m.u.canStartAdvisor():
+		return
+	}
+	ctx := m.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	stop, err := m.u.startAdvisor(ctx)
+	if err != nil {
+		m.setNotice(err.Error())
+		return
+	}
+	m.u.stops = append(m.u.stops, stop)
+	m.advisorOn = true
+	m.setNotice("Started the advisor, with the model " + safe(m.u.o.Model))
 }
 
 // onStarted adds the key of the runner to the keyring, with no question,
@@ -1047,6 +1075,7 @@ func helpLines() []string {
 		"               never irreversible)",
 		"  space        stops an approval that the UI is about to make (any key does)",
 		"  s            start a runner in the current directory, when no runner is online",
+		"  m            start an advisor that asks the model of --model (an organization of one user)",
 		"  l            the decisions that the UI made by advice",
 		"  w            who is in your keyrings, and which runners are online",
 		"  i            invite a sandbox, a device or a runner",
@@ -1287,6 +1316,9 @@ func (m *tuiModel) keysLine() string {
 	}
 	if m.overlay == overlayNone && !m.starting && len(m.runners()) == 0 {
 		k = append(k, "s start a runner")
+	}
+	if m.overlay == overlayNone && !m.advisorOn && m.u.canStartAdvisor() {
+		k = append(k, "m start the advisor")
 	}
 	switch m.overlay {
 	case overlayNone:

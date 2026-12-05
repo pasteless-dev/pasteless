@@ -57,8 +57,8 @@ runs their own advisor, with the key of an advisor in the personal keyring.
   sealed messages only. The code of the runner is smaller.
 - On one host the user needs an advisor in the keyring, and a running
   `pasteless advisor`. This is more work than one flag. In an organization of
-  one user, the user is the admin. Later the approval UI can start an advisor
-  for such an organization, as the key `s` starts a runner.
+  one user, the user is the admin. The approval UI starts an advisor for such
+  an organization, as the key `s` starts a runner (design 2.1, the key `m`).
 - **Until the pool is built, a review has no advice.** The automatic advice
   mode of the UI then decides nothing. We accept this: nobody uses it now.
 - The code to delete: `internal/runner/advice_command.go`, `advise.go`,
