@@ -16,6 +16,7 @@ cleanup() {
 	tmux -L "$sock" kill-server 2>/dev/null || true
 	pkill -f "pasteless relay --dir $run" 2>/dev/null || true
 	pkill -f "pasteless advisor --data-dir $adv" 2>/dev/null || true
+	pkill -f "python3 $tmp/model.py" 2>/dev/null || true
 	rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -58,11 +59,26 @@ until grep -q 'pasteless-invite-v1' "$tmp/advinvite"; do
 done
 astr=$(grep -o 'pasteless-invite-v1[^ ]*' "$tmp/advinvite" | head -1)
 "$bin/pasteless" join --data-dir "$adv" --name smoke-advisor "$astr" >/dev/null || fail "pasteless join as an advisor"
-cat >"$tmp/advice.sh" <<'EOF'
-cat >/dev/null
-echo '{"name":"smoke","recommendation":"accept","strength":"strong","mode_correct":true,"mode_strength":"strong","explanation":"smoke advice"}'
+# The advice command is `pasteless advise`. A small server on this machine plays the model.
+cat >"$tmp/model.py" <<'EOF'
+import http.server, json, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        advice = {"recommendation": "accept", "strength": "strong", "mode_correct": True,
+                  "mode_strength": "strong", "explanation": "smoke advice"}
+        body = json.dumps({"choices": [{"message": {"content": json.dumps(advice)}}]}).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *args):
+        pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 EOF
-"$bin/pasteless" advisor --data-dir "$adv" --advice-command "sh $tmp/advice.sh" >"$tmp/advisor.log" 2>&1 &
+port=$((20000 + $$ % 20000))
+python3 "$tmp/model.py" "$port" &
+"$bin/pasteless" advisor --data-dir "$adv" --advice-command \
+	"$bin/pasteless advise --model smoke --url http://127.0.0.1:$port/v1/chat/completions" >"$tmp/advisor.log" 2>&1 &
 sleep 1
 
 # A requester joins with an invite, and asks for one command.
