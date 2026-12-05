@@ -23,6 +23,7 @@ type Frame struct {
 	Watch        *WatchFrame      `json:"watch,omitempty"`
 	Environments *Empty           `json:"environments,omitempty"`
 	Online       *OnlineFrame     `json:"online,omitempty"`
+	Ready        *Empty           `json:"ready,omitempty"`
 	Error        *ErrorFrame      `json:"error,omitempty"`
 }
 
@@ -106,6 +107,8 @@ const (
 	ErrUnknownBlob        = "unknown-blob"
 	ErrUnknownKeyring     = "unknown-keyring"
 	ErrNameTaken          = "name-taken"
+	ErrNoAdvisor          = "no-advisor" // no connected advisor has a key in `to` (ADR 0021)
+	ErrBusy               = "busy"       // such advisors are connected, and all are busy
 
 	// Added by ADR 0012: a runner sends these when a request has no ID.
 	ErrBadRequest   = "bad-request"
@@ -136,6 +139,7 @@ const (
 	KindWatch        = "watch"
 	KindEnvironments = "environments"
 	KindOnline       = "online"
+	KindReady        = "ready"
 	KindError        = "error"
 )
 
@@ -150,7 +154,7 @@ func (f *Frame) Kind() string {
 		{KindJoin, f.Join != nil}, {KindPolicy, f.Policy != nil}, {KindKeyrings, f.Keyrings != nil},
 		{KindWait, f.Wait != nil}, {KindGet, f.Get != nil}, {KindKeyring, f.Keyring != nil},
 		{KindWatch, f.Watch != nil}, {KindEnvironments, f.Environments != nil},
-		{KindOnline, f.Online != nil}, {KindError, f.Error != nil},
+		{KindOnline, f.Online != nil}, {KindReady, f.Ready != nil}, {KindError, f.Error != nil},
 	} {
 		if b.set {
 			kind, n = b.kind, n+1
@@ -224,7 +228,7 @@ func (f *Frame) Validate() error {
 	case KindError:
 		if !oneOf(f.Error.Code, ErrBadFrame, ErrForbidden, ErrTooLarge, ErrUnsupportedVersion,
 			ErrOffline, ErrPending, ErrUnknownBlob, ErrUnknownKeyring, ErrNameTaken,
-			ErrBadRequest, ErrBadSignature, ErrUnknownKey, ErrExpiredKey, ErrNotMember, ErrUnknownID) {
+			ErrNoAdvisor, ErrBusy, ErrBadRequest, ErrBadSignature, ErrUnknownKey, ErrExpiredKey, ErrNotMember, ErrUnknownID) {
 			return fmt.Errorf("error: unknown code %q", f.Error.Code)
 		}
 		return checkText("error: text", f.Error.Text, MaxText, false)
@@ -319,13 +323,16 @@ func (f *Frame) MaySend(role Role) bool {
 		case RoleRequester:
 			return f.Sealed.Type == SealedRequest
 		case RoleRunner:
-			return f.Sealed.Type != SealedRequest
+			return f.Sealed.Type != SealedRequest && f.Sealed.Type != SealedAdvice
+		case RoleAdvisor:
+			return f.Sealed.Type == SealedAdvice
 		}
 		return false
 	}
 	allowed := map[Role][]string{
 		RoleRequester: {KindJoin, KindWait, KindGet, KindKeyring, KindEnvironments},
 		RoleRunner:    {KindKeyrings, KindPolicy, KindKeyring, KindError},
+		RoleAdvisor:   {KindReady, KindError},
 		RoleDevice: {KindDecision, KindJoin, KindKeyrings, KindPolicy, KindWait, KindGet,
 			KindKeyring, KindWatch, KindEnvironments},
 	}

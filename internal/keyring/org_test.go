@@ -267,3 +267,42 @@ func FuzzVerifyUserChain(f *testing.F) {
 }
 
 func h(c string) protocol.Hash { return protocol.Hash("sha256:" + strings.Repeat(c, 64)) }
+
+// Advisors (ADR 0017, ADR 0044): an admin adds and removes them. A removed key never comes back. The
+// name of an advisor is unique, and a key is a runner or an advisor, not both.
+func TestAdvisors(t *testing.T) {
+	w, org, alice, _ := setup(t)
+	add := func(key, name string) error {
+		p, err := org.Propose(ed("alice-laptop"), ref(alice), OrgChange{Add: "advisor", Key: kid(key), Enc: xid(key), Name: name})
+		if err != nil {
+			return err
+		}
+		return org.Append(p, w.lookup)
+	}
+	if err := add("a1", "night"); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := org.Latest().AdvisorKey(kid("a1").ID())
+	if !ok || a.Name != "night" || len(org.Latest().Advisors) != 1 {
+		t.Fatalf("%+v", org.Latest().Advisors)
+	}
+	if err := add("a1", "again"); err == nil {
+		t.Error("the same advisor twice")
+	}
+	if err := add("a2", "night"); err == nil {
+		t.Error("two advisors with one name")
+	}
+	if err := add("a3", ""); err == nil {
+		t.Error("an advisor with no name")
+	}
+	if _, err := org.Propose(ed("alice-laptop"), ref(alice), OrgChange{Add: "runner", Key: kid("a1"), Enc: xid("a1"), Env: "e"}); err == nil {
+		t.Error("the key of an advisor as a runner")
+	}
+	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice), OrgChange{Remove: "advisor", Key: kid("a1")})), w.lookup))
+	if len(org.Latest().Advisors) != 0 {
+		t.Error("the advisor is still there")
+	}
+	if err := add("a1", "back"); err == nil {
+		t.Error("a removed key came back")
+	}
+}
