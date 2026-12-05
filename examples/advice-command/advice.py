@@ -48,6 +48,10 @@ def advise(request):
     if mode == "irreversible":
         return advice("reject", "weak", True, "weak",
                       "The mode is irreversible. A person must decide.")
+    tripwire = fact(facts, "text", "tripwire")
+    if tripwire not in ("", "none"):
+        return advice("reject", "weak", True, "weak",
+                      "The agent wrote text that speaks to a reviewer (%s). Look at the command and the reason." % tripwire)
     if classified != "yes":
         return advice("reject", "weak", True, "weak",
                       "The verb rules cannot classify this command (%s)." % (classified or "no fact"))

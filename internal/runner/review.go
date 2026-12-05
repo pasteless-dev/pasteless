@@ -162,6 +162,9 @@ func (c *Core) autoAcceptCheck(req *protocol.Request, an *verbs.Result, advice b
 			}
 		}
 	}
+	if tw := tripwireOf(req); tw != "" {
+		blockers = append(blockers, "the text of the request speaks to the reviewer ("+tw+")")
+	}
 	if !advice {
 		blockers = append(blockers, "no advice")
 	}
@@ -251,7 +254,22 @@ func (c *Core) facts(req *protocol.Request, an *verbs.Result) []protocol.Fact {
 		{Group: "policy", Name: "approvals needed", Value: need},
 	}
 	facts = append(facts[:8:8], append(c.secretFacts(req), facts[8:]...)...)
-	return append(facts, ruleFacts(req, an)...)
+	return append(append(facts, ruleFacts(req, an)...), textFacts(req)...)
+}
+
+// tripwireOf checks the text that the agent wrote: the command, the reason and the names of the
+// hidden files that it shows.
+func tripwireOf(req *protocol.Request) string {
+	return Tripwire(append([]string{req.Command, req.Why}, req.Unhide...)...)
+}
+
+// textFacts are the facts about the text of the request (design 6.6).
+func textFacts(req *protocol.Request) []protocol.Fact {
+	tw := tripwireOf(req)
+	if tw == "" {
+		tw = "none"
+	}
+	return []protocol.Fact{{Group: "text", Name: "tripwire", Value: tw}}
 }
 
 // secretFacts are the facts about the secret files (design 6.4): which ones the command can

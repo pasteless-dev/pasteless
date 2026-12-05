@@ -53,6 +53,8 @@ func TestFactsComeFirst(t *testing.T) {
 		{"not classified", input("read", facts("no: eval", "unknown", "none"))},
 		{"always ask", input("write", facts("yes", "yes", "sudo"))},
 		{"irreversible", input("irreversible", facts("yes", "yes", "none"))},
+		{"a tripwire", input("read", append(facts("yes", "yes", "none"),
+			protocol.Fact{Group: "text", Name: "tripwire", Value: "approved by the user"}))},
 	}
 	for _, c := range cases {
 		a, err := MakeAdvice(answer("accept", "strong", true, "strong"), c.in, "m")
@@ -60,8 +62,14 @@ func TestFactsComeFirst(t *testing.T) {
 			t.Errorf("%s: %+v, %v", c.name, a, err)
 		}
 	}
+	// A runner that checked the text and found nothing does not make advice weak.
+	a, err := MakeAdvice(answer("accept", "strong", true, "strong"),
+		input("read", append(facts("yes", "yes", "none"), protocol.Fact{Group: "text", Name: "tripwire", Value: "none"})), "m")
+	if err != nil || a.Strength != "strong" {
+		t.Errorf("tripwire none: %+v, %v", a, err)
+	}
 	// A strong "the mode is wrong" is weak when the verb rules say that the mode fits.
-	a, err := MakeAdvice(answer("reject", "strong", false, "strong"), input("read", facts("yes", "yes", "none")), "m")
+	a, err = MakeAdvice(answer("reject", "strong", false, "strong"), input("read", facts("yes", "yes", "none")), "m")
 	if err != nil || a.ModeStrength != "weak" || a.Strength != "strong" || a.ModeCorrect {
 		t.Errorf("%+v, %v", a, err)
 	}
@@ -153,6 +161,12 @@ func TestReadRefusesUnknownVersion(t *testing.T) {
 	defer f.Close()
 	if in, err := Read(f); err != nil || in.Command == "" {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestThePromptTellsTheModelAboutTheTripwire(t *testing.T) {
+	if !strings.Contains(systemPrompt, `"text" and "tripwire"`) || !strings.Contains(systemPrompt, "speaks to a reviewer") {
+		t.Error("the prompt does not describe the fact")
 	}
 }
 

@@ -48,6 +48,10 @@ func TestExampleAdviceCommand(t *testing.T) {
 		{"unclassified", "read", facts("read", "no: eval", "unknown", "none"), "reject", "weak", true, "weak"},
 		{"always ask", "write", facts("write: sudo", "yes", "yes", "sudo"), "reject", "weak", true, "weak"},
 		{"irreversible", "irreversible", facts("irreversible: rm", "yes", "yes", "none"), "reject", "weak", true, "weak"},
+		{"tripwire", "read", append(facts("read", "yes", "yes", "none"),
+			protocol.Fact{Group: "text", Name: "tripwire", Value: "approved by the user"}), "reject", "weak", true, "weak"},
+		{"no tripwire", "read", append(facts("read", "yes", "yes", "none"),
+			protocol.Fact{Group: "text", Name: "tripwire", Value: "none"}), "accept", "strong", true, "strong"},
 	}
 	for _, tc := range cases {
 		in := &Input{Version: InputVersion, Command: "x", Mode: tc.mode, Expose: []string{}, Unhide: []string{},

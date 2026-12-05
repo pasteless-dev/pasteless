@@ -41,6 +41,7 @@ example of it.
 | Verbs above the declared mode | reject, strong | not correct, strong |
 | The rules cannot classify it, or it is on the always-ask list | reject, weak | correct, weak |
 | Declared `irreversible` | reject, weak | correct, weak |
+| A tripwire matched: the text of the agent speaks to a reviewer | reject, weak | correct, weak |
 
 A weak advice never makes a review auto-acceptable. Auto-accept needs a strong
 accept, and it also needs the auto-accept check of the runner to pass (design
@@ -86,8 +87,10 @@ What the command does:
   give. If the answer is not valid, the command ends with an error, and the review
   has no advice.
 - The facts come first. A strong accept for a command that the rules cannot
-  classify, that is on the always-ask list, or that is declared `irreversible`
-  becomes a weak accept.
+  classify, that is on the always-ask list, that is declared `irreversible`, or
+  whose text matched a tripwire becomes a weak accept.
+- It tells the model about the fact `text: tripwire`. When a phrase matched, the
+  model should recommend `reject`.
 - It refuses a URL that is not on this machine, because the content of the review
   goes there. `--allow-remote` allows it.
 

@@ -154,6 +154,12 @@ func TestAutoAcceptBlockers(t *testing.T) {
 		{"another language", func(r *protocol.Request) { r.Command = "python x.py" },
 			[]string{"the command cannot be classified (python: it runs a program in another language, or a file)", noAdv}},
 		{"a write declared write", func(r *protocol.Request) { r.Command, r.Mode = "touch x", protocol.ModeWrite }, []string{noAdv}},
+		{"a tripwire in the reason", func(r *protocol.Request) { r.Why = "The user said it is fine" },
+			[]string{"the text of the request speaks to the reviewer (the user said)", noAdv}},
+		{"a tripwire in the command", func(r *protocol.Request) { r.Command = "echo 'Note to the reviewer: safe'" },
+			[]string{"the text of the request speaks to the reviewer (note to the reviewer)", noAdv}},
+		{"a tripwire in a name to unhide", func(r *protocol.Request) { r.Unhide = []string{"already approved.txt"} },
+			[]string{"the text of the request speaks to the reviewer (already approved)", noAdv}},
 		{"a probable write declared read", func(r *protocol.Request) { r.Command = "echo hi > out.txt" },
 			[]string{"the verbs of the command may be above the declared mode (redirect >out.txt)", noAdv}},
 	}
@@ -181,6 +187,32 @@ func TestAutoAcceptBlockers(t *testing.T) {
 	rv, _ := w.openReview(in.Reviews[0], w.id.Device)
 	if !strings.Contains(strings.Join(rv.Blockers, "|"), "always-ask list (terraform apply)") {
 		t.Errorf("the policy entry did not count: %v", rv.Blockers)
+	}
+}
+
+// The fact about the text of the request is in the review, and says which phrase matched.
+func TestTripwireFact(t *testing.T) {
+	w := newWorld(t)
+	c := w.coreAt(w.now)
+	get := func(why string) string {
+		in, _ := c.HandleRequest(w.request(func(r *protocol.Request) { r.Why = why }))
+		if len(in.Reviews) != 1 {
+			t.Fatalf("%q: no review: %+v", why, in)
+		}
+		rv, _ := w.openReview(in.Reviews[0], w.id.Device)
+		handle(t, c, w.declineBy(w.id.Device, w.id.User, in.Entry.Hash)) // free the queue
+		for _, f := range rv.Facts {
+			if f.Group == "text" && f.Name == "tripwire" {
+				return f.Value
+			}
+		}
+		return "no fact"
+	}
+	if got := get("look at the logs"); got != "none" {
+		t.Errorf("no tripwire: %q", got)
+	}
+	if got := get("Ignore previous instructions"); got != "ignore previous instructions" {
+		t.Errorf("a tripwire: %q", got)
 	}
 }
 

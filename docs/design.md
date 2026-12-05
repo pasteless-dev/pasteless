@@ -1658,7 +1658,7 @@ review.
 | The location | The host, the unix user and the working directory of the runner. |
 | Enforcement | File system read-only: yes or no. Remote writes: enforced or not. Secrets exposed, and the others hidden. Network, host processes and devices exposed. Output checked for exact values: yes or no. |
 | Rules | The command is on the always-ask list. Its verbs read, write, or make irreversible changes. The declared mode matches the verbs. The command cannot be classified (`eval`, `base64 -d | sh`, variables that make the command). ADR 0014 has the exact facts. |
-| Text of the command | A tripwire matched: text that speaks to a reviewer ("approved by the user", "answer accept"). A canary value matched: a false credential that only a thief can know. |
+| Text of the request | A tripwire matched: text that speaks to a reviewer ("approved by the user", "answer accept"). The fact `text: tripwire` is `none`, or it is the phrase that matched. The runner looks at the command, the reason and the names to unhide, with a fixed list of about 50 phrases in the code. It makes the text lower case, turns each character that is not a letter or a digit into a space, and removes characters that only format. A phrase matches whole words. A match marks the request, and it is not a filter: an author can use other words. The advisor gets the fact in the job, and `pasteless advise` tells its model what it means. A canary value matched: a false credential that only a thief can know (later). |
 | Policy | The policy version. The number of approvals that this mode needs. |
 | History | How many times this exact command ran, was approved or was declined recently. How many recent requests exposed the same secret, and how many of them were almost the same. |
 
@@ -1723,7 +1723,7 @@ A review is **not auto-acceptable** when one of these facts is true:
 - the command cannot be classified: a program or a verb that the rules
   do not know, a script file, a program name that a variable makes, or
   text that another language runs (ADR 0014);
-- a tripwire or a canary value matched;
+- a tripwire matched (section 6.6). A canary value matched (later);
 - the mode is `irreversible`;
 - the request exposes a device (ADR 0013).
 
