@@ -205,3 +205,12 @@ func TestLeaks(t *testing.T) {
 		t.Error("no value or no output must give no leak")
 	}
 }
+
+// A request can show the socket of a container runtime: it names the path (design 6.4).
+func TestUnhideTheSocketOfARuntime(t *testing.T) {
+	list := []string{"/var/run/docker.sock", "/run/user/1000/podman/podman.sock"}
+	p := Make(nil, list, t.TempDir(), "/home/u", "", []string{"/run/user/1000/podman/podman.sock"})
+	if !slices.Equal(p.Hide, []string{"/var/run/docker.sock"}) || !slices.Equal(p.Exposed, []string{"/run/user/1000/podman/podman.sock"}) {
+		t.Errorf("hide %v, exposed %v", p.Hide, p.Exposed)
+	}
+}
