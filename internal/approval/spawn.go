@@ -78,11 +78,11 @@ func startChild(cmd *exec.Cmd, logf *os.File, what string) (func(), error) {
 }
 
 // SpawnAdvisorProcess returns a function that starts `pasteless advisor` as a child process,
-// with `pasteless advise` as its advice command (the key m). The model is the name of the
-// model, and url is the URL of its server. "": the default of `pasteless advise`. The advisor
-// writes its log to advisor.log in its own directory.
-func SpawnAdvisorProcess(dataDir, relayDir, model, url string) func(ctx context.Context) (func(), error) {
-	return func(ctx context.Context) (func(), error) {
+// with `pasteless advise` as its advice command (the key m). The function takes the name of the
+// model. url is the URL of the server of the model. "": the default of `pasteless advise`. The
+// advisor writes its log to advisor.log in its own directory.
+func SpawnAdvisorProcess(dataDir, relayDir, url string) func(ctx context.Context, model string) (func(), error) {
+	return func(ctx context.Context, model string) (func(), error) {
 		exe, err := executable()
 		if err != nil {
 			return nil, err

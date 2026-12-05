@@ -2,6 +2,7 @@ package approval
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/pasteless-dev/pasteless/internal/advise"
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/relay"
@@ -35,13 +37,14 @@ type Options struct {
 	// function that stops it. nil: a child process of `pasteless serve`
 	// (SpawnProcess).
 	Spawn func(ctx context.Context, name, dir string) (stop func(), err error)
-	// Model is the name of the model for the key m, which starts an advisor in an organization
-	// of one user. "": there is no key m. ModelURL is the URL of the server of the model ("":
-	// the default of `pasteless advise`).
-	Model, ModelURL string
-	// SpawnAdvisor starts the advisor, and returns the function that stops it. nil: a child
-	// process of `pasteless advisor` (SpawnAdvisorProcess).
-	SpawnAdvisor func(ctx context.Context) (stop func(), err error)
+	// ModelURL is the chat completions URL of the model server of the advisor that the key m
+	// starts. "": the default of `pasteless advise`, Ollama on this machine.
+	ModelURL string
+	// Models lists the models of the server. nil: ask the server at ModelURL (advise.ListModels).
+	Models func(ctx context.Context) ([]string, error)
+	// SpawnAdvisor starts the advisor with this model, and returns the function that stops it.
+	// nil: a child process of `pasteless advisor` (SpawnAdvisorProcess).
+	SpawnAdvisor func(ctx context.Context, model string) (stop func(), err error)
 	Now          func() time.Time
 	// Settle is how long the UI waits for a runner that it added to connect.
 	// 0: 10 seconds.
@@ -60,9 +63,10 @@ type UI struct {
 	frames  chan *protocol.Frame
 	early   []*protocol.Frame // frames that came while the UI waited for an answer
 
-	stops []func()
-	inv   *invite.Inviter // the invites that this UI made: in memory only (ADR 0011)
-	in    *bufio.Reader   // the input of a program with no TUI, for the name of a requester
+	stops       []func()
+	advisorStop func()          // stops the advisor that the key m started. nil: there is none
+	inv         *invite.Inviter // the invites that this UI made: in memory only (ADR 0011)
+	in          *bufio.Reader   // the input of a program with no TUI, for the name of a requester
 }
 
 func (u *UI) now() time.Time {
@@ -89,7 +93,12 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 		o.Spawn = SpawnProcess(o.DataDir, o.RelayDir)
 	}
 	if o.SpawnAdvisor == nil {
-		o.SpawnAdvisor = SpawnAdvisorProcess(o.DataDir, o.RelayDir, o.Model, o.ModelURL)
+		o.SpawnAdvisor = SpawnAdvisorProcess(o.DataDir, o.RelayDir, o.ModelURL)
+	}
+	if o.Models == nil {
+		o.Models = func(ctx context.Context) ([]string, error) {
+			return advise.ListModels(ctx, cmp.Or(o.ModelURL, advise.DefaultURL))
+		}
 	}
 	if o.Settle <= 0 {
 		o.Settle = 10 * time.Second
@@ -124,6 +133,9 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 		cancel()
 		for _, stop := range u.stops {
 			stop()
+		}
+		if u.advisorStop != nil {
+			u.advisorStop()
 		}
 		nc.Close()
 	}, nil
@@ -406,16 +418,36 @@ func (u *UI) spawnRunner(ctx context.Context, name, dir string) (func(), *public
 	return nil, nil, fmt.Errorf("the runner %q did not start: look at %s", name, filepath.Join(rd.Path, "serve.log"))
 }
 
-// canStartAdvisor says whether the key m is on: the user gave a model, and the organization has
-// one member. In a bigger organization an admin invites the advisor.
+// canStartAdvisor says whether the key m is on: the organization has one member. In a bigger
+// organization an admin invites the advisor.
 func (u *UI) canStartAdvisor() bool {
-	return u.o.Model != "" && len(u.id.Org.Latest().Members) == 1
+	return len(u.id.Org.Latest().Members) == 1
 }
 
-// startAdvisor makes this machine an advisor of the organization, when it is not one, and starts
-// the advisor program. The user is the admin of an organization of one, so there is no invite.
-// It returns the function that stops the advisor.
-func (u *UI) startAdvisor(ctx context.Context) (func(), error) {
+// modelFile is the file that keeps the model of the advisor (the key m). It has the name of the
+// model, and nothing else.
+func (u *UI) modelFile() (string, error) {
+	ad, err := u.st.AdvisorDir()
+	return filepath.Join(ad, "model"), err
+}
+
+// savedModel gives the model that the user chose last, or "".
+func (u *UI) savedModel() string {
+	f, err := u.modelFile()
+	if err != nil {
+		return ""
+	}
+	b, err := store.ReadSmall(f, 1024)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// startAdvisor makes this machine an advisor of the organization, when it is not one, starts the
+// advisor program with the model, and keeps the model for the next start. The user is the admin
+// of an organization of one, so there is no invite. It returns the function that stops the advisor.
+func (u *UI) startAdvisor(ctx context.Context, model string) (func(), error) {
 	ad, err := u.st.AdvisorDir()
 	if err != nil {
 		return nil, err
@@ -439,7 +471,17 @@ func (u *UI) startAdvisor(ctx context.Context) (func(), error) {
 	if err := runner.WriteOrgFile(ad, u.id.Org.Pin()); err != nil {
 		return nil, err
 	}
-	return u.o.SpawnAdvisor(ctx)
+	stop, err := u.o.SpawnAdvisor(ctx, model)
+	if err != nil {
+		return nil, err
+	}
+	if f, err := u.modelFile(); err == nil {
+		if err := store.WriteAtomic(f, []byte(model+"\n")); err != nil {
+			stop()
+			return nil, err
+		}
+	}
+	return stop, nil
 }
 
 // ---- the reviews ----

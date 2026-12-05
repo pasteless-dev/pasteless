@@ -19,8 +19,7 @@ func runUI(args []string) {
 	fs := flag.NewFlagSet("pasteless", flag.ExitOnError)
 	dataDir := fs.String("data-dir", "", "the data directory (default $PASTELESS_DATA_DIR, or ~/.local/share/pasteless)")
 	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
-	model := fs.String("model", "", "the name of a model on this machine: the key m starts an advisor that asks it (organization of one user)")
-	modelURL := fs.String("url", "", "with --model: the chat completions URL of the model server (default: Ollama on this machine)")
+	modelURL := fs.String("url", "", "the chat completions URL of the model server for the key m (default: Ollama on this machine)")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: pasteless [flags]")
 		fs.PrintDefaults()
@@ -29,9 +28,6 @@ func runUI(args []string) {
 	if fs.NArg() > 0 {
 		fs.Usage()
 		os.Exit(2)
-	}
-	if *modelURL != "" && *model == "" {
-		log.Fatal("pasteless: --url needs --model")
 	}
 	if *modelURL != "" && !advise.IsLocal(*modelURL) {
 		log.Fatalf("pasteless: %s is not on this machine. The reviews would go there. Invite an advisor that runs `pasteless advise --allow-remote` instead.", *modelURL)
@@ -46,7 +42,7 @@ func runUI(args []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	err := approval.Run(ctx, approval.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true,
-		Model: *model, ModelURL: *modelURL, In: os.Stdin, Out: os.Stdout})
+		ModelURL: *modelURL, In: os.Stdin, Out: os.Stdout})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}
