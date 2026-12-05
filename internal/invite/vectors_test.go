@@ -60,7 +60,7 @@ func makeVectors(t *testing.T) inviteVectors {
 		"An implementation that makes a join must produce the same context and MAC. `sequences`: join frames " +
 		"given in order to an approval UI that has the invite, each accepted or ignored. Keys come from " +
 		"SHA-256 of fixed labels (see invite_test.go); signatures are deterministic."}
-	for _, k := range []string{KindRequester, KindDevice, KindRunner, KindMember} {
+	for _, k := range []string{KindRequester, KindDevice, KindRunner, KindMember, KindAdvisor} {
 		iv := fixed(k)
 		v.Invites = append(v.Invites, inviteVector{Name: "a " + k + " invite", String: iv.String(), Expect: "ok", ID: iv.ID()})
 	}
@@ -73,7 +73,7 @@ func makeVectors(t *testing.T) inviteVectors {
 	} {
 		v.Invites = append(v.Invites, inviteVector{Name: name, String: s, Expect: "refused"})
 	}
-	for _, k := range []string{KindRequester, KindDevice, KindRunner, KindMember} {
+	for _, k := range []string{KindRequester, KindDevice, KindRunner, KindMember, KindAdvisor} {
 		iv := fixed(k)
 		who := joiner("vector joiner", iv)
 		f, err := NewJoin(iv, who)
@@ -158,7 +158,7 @@ func TestInviteVectors(t *testing.T) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Invites) < 8 || len(v.Joins) != 4 || len(v.Sequences) < 8 {
+	if len(v.Invites) < 8 || len(v.Joins) != 5 || len(v.Sequences) < 8 {
 		t.Fatal("too few vectors")
 	}
 	for _, c := range v.Invites {
