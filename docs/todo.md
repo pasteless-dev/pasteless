@@ -123,7 +123,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Advice in the record, open questions: reviews that were renewed, and the outcome of a command | [ADR 0020](decisions/0020-advice-and-the-record.md) (Open questions) | later |
 | Advice command, open question: a review that shows before the advice | [ADR 0016](decisions/0016-advice-command.md) (Open questions) | later |
 | Advisors only (proposed ADR): the user accepts or changes it, then delete the advice command and build the pool | [ADR 0044](decisions/0044-advisors-are-the-only-advice.md) | next |
-| Advisors only, open questions: a simple start on one host; who reads the advice command of the program | [ADR 0044](decisions/0044-advisors-are-the-only-advice.md) | later |
+| Advisors only, open question: a simple start on one host | [ADR 0044](decisions/0044-advisors-are-the-only-advice.md) | later |
 | Advisors: build them (the kind `advisor`, the types `advice_request` and `advice`, `pasteless advise`, the advisor program, a fake advisor) | [ADR 0017](decisions/0017-advisors.md) | later |
 | Advisors, open questions: the numbers and the jitter for retries when the pool is busy, a deadline in the job, the size of a job, per-task trust, several advisors for one job, rotation of the key of an advisor, the brief and the index of the organization, subscriptions, latency of a model | [ADR 0017](decisions/0017-advisors.md) (Open questions) | later |
 | Distribution: the license of the code, after the feedback of the testers. Until then the package has the terms of a pre-release | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | v1 |

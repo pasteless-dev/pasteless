@@ -37,11 +37,21 @@ Advice comes only from the advisors of the keyring (ADR 0017, ADR 0021).
 - **No advisor, no advice.** The review has no advice, it is not
   auto-acceptable, and the record has the reason `no_advisor` (ADR 0017).
 
-The advisors of the keyring read the review, as ADR 0017 says. On one host the
-user runs their own advisor, with the key of an advisor in the personal
-keyring.
+The organization chooses its advisors: it invites them. The operator of an
+advisor chooses its advice command and its model. For a team, the operator is
+an admin of the organization. The advisors of the keyring read the review, and
+so does the model service behind an advisor (ADR 0017). On one host the user
+runs their own advisor, with the key of an advisor in the personal keyring.
 
 ## Consequences
+- The control over the advice moves from the owner of each host to the
+  organization. Each piece of advice is signed, so the review and the record
+  say which advisor gave it.
+- The signature shows the key of the advisor, not what ran. An operator can
+  change the command or the model, and the signature stays valid. The
+  organization trusts the operator (ADR 0017).
+- A user of a team keyring can no longer use their own advice command on
+  their runner. An organization that needs this runs another advisor.
 - The runner no longer starts a program that the user gave. It exchanges
   sealed messages only. The code of the runner is smaller.
 - On one host the user needs an advisor in the keyring, and a running
@@ -61,8 +71,6 @@ keyring.
 - **A simple start on one host.** A user must make an invite of the kind
   `advisor`, join, and run the program. Can the UI do it for the user, as the
   key `s` starts a runner?
-- **Who reads the advice command of the program.** An organization must know that
-  the advisor and the model that it calls read the review (ADR 0017).
 
 Docs updated: when the user accepts this ADR: ADR 0019 is superseded; ADR 0016
 and ADR 0017 get notes; `docs/design.md` sections 4.7, 6.7 and the text on the
