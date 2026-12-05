@@ -39,6 +39,7 @@ type Paths struct {
 	Requesters string // Dir/requesters/requesters.sock
 	Runners    string // Dir/runners.sock
 	UI         string // Dir/ui.sock
+	Advisors   string // Dir/advisors.sock (ADR 0021)
 }
 
 // PathsIn returns the socket paths for a relay directory.
@@ -46,7 +47,8 @@ func PathsIn(dir string) Paths {
 	return Paths{Dir: dir,
 		Requesters: filepath.Join(dir, "requesters", "requesters.sock"),
 		Runners:    filepath.Join(dir, "runners.sock"),
-		UI:         filepath.Join(dir, "ui.sock")}
+		UI:         filepath.Join(dir, "ui.sock"),
+		Advisors:   filepath.Join(dir, "advisors.sock")}
 }
 
 // Config configures a relay.
@@ -119,7 +121,7 @@ const maxSocketPath = 107
 // starts in its own process, so a caller that starts it must check first:
 // the caller cannot see the error of that process.
 func (p Paths) Check() error {
-	for _, s := range []string{p.Requesters, p.Runners, p.UI} {
+	for _, s := range []string{p.Requesters, p.Runners, p.UI, p.Advisors} {
 		if len(s) > maxSocketPath {
 			return fmt.Errorf("relay: the socket path is too long (%d bytes, the most is %d): use a shorter directory: %s",
 				len(s), maxSocketPath, s)
@@ -128,7 +130,7 @@ func (p Paths) Check() error {
 	return nil
 }
 
-// Listen creates the directories and the three sockets.
+// Listen creates the directories and the four sockets.
 func (r *Relay) Listen() error {
 	if err := r.paths.Check(); err != nil {
 		return err
@@ -141,7 +143,7 @@ func (r *Relay) Listen() error {
 			return err
 		}
 	}
-	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI} {
+	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI, r.paths.Advisors} {
 		l, err := listenUnix(p)
 		if err != nil {
 			r.Close()
@@ -157,7 +159,7 @@ func (r *Relay) Listen() error {
 // Serve accepts connections until ctx ends or Close is called.
 func (r *Relay) Serve(ctx context.Context) error {
 	go func() { <-ctx.Done(); r.Close() }()
-	roles := []protocol.Role{protocol.RoleRequester, protocol.RoleRunner, protocol.RoleDevice}
+	roles := []protocol.Role{protocol.RoleRequester, protocol.RoleRunner, protocol.RoleDevice, protocol.RoleAdvisor}
 	r.mu.Lock()
 	ls := append([]net.Listener(nil), r.listeners...)
 	r.mu.Unlock()
@@ -201,7 +203,7 @@ func (r *Relay) Close() {
 	for _, c := range cs {
 		c.close()
 	}
-	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI} {
+	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI, r.paths.Advisors} {
 		os.Remove(p)
 	}
 }
@@ -224,6 +226,9 @@ type conn struct {
 	// set under r.mu, after hello
 	env  string
 	keys []protocol.EncID
+	// An advisor is idle after its hello and after `ready`, and busy after it got a job (ADR 0021).
+	busy      bool
+	idleSince time.Time
 }
 
 func (r *Relay) accept(nc net.Conn, role protocol.Role) {
@@ -355,7 +360,7 @@ func (c *conn) readLoop() {
 			c.sendError(f.Ref, protocol.ErrForbidden, "this role must not send "+f.Kind())
 			continue
 		}
-		if c.role != protocol.RoleRunner {
+		if c.role != protocol.RoleRunner && c.role != protocol.RoleAdvisor {
 			f.Conn = nil // only the relay sets conn for requesters and devices
 		}
 		c.r.route(c, f)
@@ -403,6 +408,9 @@ func (c *conn) hello(f *protocol.Frame) bool {
 		}
 	case protocol.RoleDevice:
 		c.keys = h.Keys
+	case protocol.RoleAdvisor:
+		c.keys = h.Keys
+		c.idleSince = time.Now()
 	}
 	r.mu.Unlock()
 	if taken {
@@ -491,8 +499,14 @@ func (r *Relay) route(from *conn, f *protocol.Frame) {
 		r.storePolicy(*f.Policy)
 	case protocol.KindKeyring:
 		r.answerKeyring(from, f)
+	case protocol.KindReady:
+		r.mu.Lock()
+		from.busy, from.idleSince = false, time.Now()
+		r.mu.Unlock()
 	case protocol.KindError:
-		r.deliverFromRunner(f)
+		if from.role == protocol.RoleRunner { // an advisor has nobody to tell
+			r.deliverFromRunner(f)
+		}
 	}
 }
 
@@ -500,6 +514,14 @@ func (r *Relay) routeSealed(from *conn, f *protocol.Frame) {
 	s := f.Sealed
 	if from.role == protocol.RoleRequester {
 		r.forwardToRunner(from, s.Env, f) // a request
+		return
+	}
+	if from.role == protocol.RoleAdvisor {
+		r.deliverAdvice(f)
+		return
+	}
+	if s.Type == protocol.SealedAdviceRequest {
+		r.routeJob(from, f)
 		return
 	}
 	// From a runner. With conn: an answer to one connection.
@@ -515,6 +537,54 @@ func (r *Relay) routeSealed(from *conn, f *protocol.Frame) {
 			d.c.send(f)
 		}
 	}
+}
+
+// routeJob gives a job to the idle advisor that has been idle the longest, and among the advisors
+// whose key is in `to` (ADR 0021). It keeps nothing about the job. It answers the runner at once
+// when it cannot give the job.
+func (r *Relay) routeJob(from *conn, f *protocol.Frame) {
+	r.mu.Lock()
+	var pick *conn
+	known := false
+	for _, c := range r.conns {
+		if c.role != protocol.RoleAdvisor || !hasKey(c.keys, f.Sealed.To) {
+			continue
+		}
+		known = true
+		if !c.busy && (pick == nil || c.idleSince.Before(pick.idleSince)) {
+			pick = c
+		}
+	}
+	if pick != nil {
+		pick.busy = true
+	}
+	r.mu.Unlock()
+	switch {
+	case !known:
+		from.sendError(f.Ref, protocol.ErrNoAdvisor, "no advisor is connected")
+	case pick == nil:
+		from.sendError(f.Ref, protocol.ErrBusy, "all advisors are busy")
+	default:
+		id := from.id
+		f.Conn = &id
+		if !pick.send(f) {
+			from.sendError(f.Ref, protocol.ErrBusy, "the advisor did not take the job")
+		}
+	}
+}
+
+// deliverAdvice sends the advice of an advisor to the runner that conn names, and removes conn.
+// It drops the frame when conn names no runner (ADR 0021).
+func (r *Relay) deliverAdvice(f *protocol.Frame) {
+	if f.Conn == nil {
+		return
+	}
+	to := r.conn(*f.Conn)
+	if to == nil || to.role != protocol.RoleRunner {
+		return
+	}
+	f.Conn = nil
+	to.send(f)
 }
 
 func hasKey(have, to []protocol.EncID) bool {
