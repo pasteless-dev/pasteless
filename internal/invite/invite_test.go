@@ -195,7 +195,7 @@ func handle(t *testing.T, i *Inviter, f *protocol.JoinFrame, exists func(protoco
 }
 
 func TestJoinForEachKind(t *testing.T) {
-	for _, kind := range []string{KindRequester, KindDevice, KindRunner, KindMember} {
+	for _, kind := range []string{KindRequester, KindDevice, KindRunner, KindMember, KindAdvisor} {
 		i := newInviter()
 		iv := fixed(kind)
 		must0(i.Add(iv))

@@ -480,6 +480,13 @@ func (s *Store) deviceLock() (*Lock, error) {
 // DeviceKeyPath is the path of the device key.
 func (s *Store) DeviceKeyPath() string { return s.path("device", "key.json") }
 
+// AdvisorDir is the directory of the advisor of this data directory: `key.json` and `org.json`
+// (ADR 0044). A data directory has at most one advisor. It makes the directory when it does not exist.
+func (s *Store) AdvisorDir() (string, error) {
+	dir := s.path("advisor")
+	return dir, mkdir(dir)
+}
+
 // ---- runners ----
 
 // RunnerDir is the directory of one runner.

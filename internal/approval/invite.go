@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
+	"github.com/pasteless-dev/pasteless/internal/keyring"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
 // InviteOptions say what invite to make (ADR 0011, ADR 0015).
 type InviteOptions struct {
-	Kind    string // "requester" (the default), "device" or "runner"
+	Kind    string // "requester" (the default), "device", "runner" or "advisor"
 	Env     string // requester: the environment of its requests. runner: its name
 	Replace bool   // runner: it replaces the runner that has this name
 	Life    time.Duration
@@ -89,6 +90,13 @@ func (u *UI) newInvite(o InviteOptions) (text, str string, err error) {
 			what += " that replaces the runner that has this name now"
 		}
 		run = "On the server, run:\n\n    pasteless join %s\n\nThen start the runner with: pasteless serve " + shellWord(o.Env) + "\n\n"
+	case "advisor":
+		if m, ok := u.id.Org.Latest().Member(u.id.User.Pin()); !ok || !m.HasRole(keyring.RoleAdmin) {
+			return "", "", errors.New("only an admin of the organization can invite an advisor")
+		}
+		req.Kind, req.Pin = invite.KindAdvisor, u.id.Org.Pin()
+		what = "an advisor: a machine that reads your reviews and gives advice on them"
+		run = "On the machine of the advisor, run:\n\n    pasteless join --name NAME %s\n\n"
 	default:
 		return "", "", fmt.Errorf("unknown kind of invite %q", o.Kind)
 	}
@@ -212,6 +220,8 @@ func (u *UI) addJoined(acc *invite.Accepted) bool {
 		return u.joinUserKey(acc)
 	case invite.KindRunner:
 		return u.joinRunner(acc)
+	case invite.KindAdvisor:
+		return u.joinAdvisor(acc)
 	}
 	u.printf("\nI cannot add a %s: this program does not handle this kind of invite.\n", acc.Invite.Kind)
 	return false
@@ -273,6 +283,36 @@ func (u *UI) joinRunner(acc *invite.Accepted) bool {
 		u.printf("\nI signed the version, but I could not send it to the relay: %v\n", err)
 	}
 	u.printf("\nAdded the runner %q to your keyring (version %d).\n", env, u.id.Org.Version())
+	return true
+}
+
+// joinAdvisor adds an advisor to the personal organization keyring (ADR 0017, ADR 0044).
+func (u *UI) joinAdvisor(acc *invite.Accepted) bool {
+	pub, err := acc.Key.PublicKey()
+	if err != nil {
+		u.printf("\nI cannot add this advisor: %v\n", err)
+		return false
+	}
+	x, err := acc.Join.Enc.PublicKey()
+	if err != nil {
+		u.printf("\nI cannot add this advisor: %v\n", err)
+		return false
+	}
+	for _, a := range u.id.Org.Latest().Advisors {
+		if a.Name == acc.Join.Name && a.Key != acc.Key {
+			u.printf("\nI did not add the advisor: an advisor has the name %q already.\n", safe(acc.Join.Name))
+			return false
+		}
+	}
+	have := u.id.Org.Version()
+	if err := u.id.AddLocalAdvisor(acc.Join.Name, pub, x); err != nil {
+		u.printf("\nI could not sign the new version of your keyring: %v\n", err)
+		return false
+	}
+	if err := u.publishOrg(have); err != nil {
+		u.printf("\nI signed the version, but I could not send it to the relay: %v\n", err)
+	}
+	u.printf("\nAdded the advisor %q to your keyring (version %d).\n", safe(acc.Join.Name), u.id.Org.Version())
 	return true
 }
 

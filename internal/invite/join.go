@@ -30,7 +30,7 @@ func (*Join) PayloadType() string { return TypeJoin }
 
 func (j *Join) Validate() error {
 	switch j.Kind {
-	case KindRequester, KindDevice, KindRunner, KindMember:
+	case KindRequester, KindDevice, KindRunner, KindMember, KindAdvisor:
 	default:
 		return errors.New("join: bad kind")
 	}
