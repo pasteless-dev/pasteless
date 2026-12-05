@@ -61,3 +61,5 @@ has an advice command: `pasteless advise` by default (ADR 0017), or the command
 of `--advice-command`. A runner that the approval UI starts has the default. With
 no advisor in the keyring, `pasteless advise` ends with an error, and the review
 has no advice. The record has the reason `no_advisor`.
+
+Note (2026-12-05): ADR 0044 replaces the rule that every runner runs an advice command, and the default command `pasteless advise`. The policy still has no field `advisor`.

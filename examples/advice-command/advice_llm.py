@@ -7,7 +7,7 @@ JSON object on stdout. It uses only the standard library.
 
     advice_llm.py --model NAME [--url URL] [--timeout SECONDS] [--print-prompt]
 
-The runner starts a command with only `PATH` in its environment, so the settings
+The advisor program starts a command with only `PATH` in its environment, so the settings
 are arguments. The default URL is the one of Ollama on this machine. The content
 of the review goes to that URL, so the script refuses a URL that is not on this
 machine, unless you give `--allow-remote`.
@@ -187,7 +187,7 @@ def main():
     parser.add_argument("--url", default="http://127.0.0.1:11434/v1/chat/completions",
                         help="the chat completions URL (default: Ollama on this machine)")
     parser.add_argument("--timeout", type=float, default=25,
-                        help="seconds to wait for the model. Keep it below --advice-timeout of the runner")
+                        help="seconds to wait for the model. Keep it below the time that the runner waits for advice")
     parser.add_argument("--allow-remote", action="store_true",
                         help="allow a URL that is not on this machine: the review content goes there")
     parser.add_argument("--print-prompt", action="store_true",

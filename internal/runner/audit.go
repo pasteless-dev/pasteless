@@ -1,7 +1,6 @@
 package runner
 
 import (
-	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -88,7 +87,7 @@ func (c *Core) auditStatus(e *Entry, st protocol.Status, outBytes int) {
 }
 
 // auditStart logs the start of a runner.
-func auditStart(l *slog.Logger, env string, key protocol.KeyID, org protocol.KeyringRef, policy int, advice []string) {
+func auditStart(l *slog.Logger, env string, key protocol.KeyID, org protocol.KeyringRef, policy int) {
 	l.Info("start", "env", env, "runner", string(key), "org", string(org.Pin), "org_version", org.Version,
-		"policy_version", policy, "advice_command", fmt.Sprint(advice))
+		"policy_version", policy)
 }

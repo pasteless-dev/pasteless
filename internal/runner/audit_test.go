@@ -29,7 +29,6 @@ func TestAuditLogHasEachStep(t *testing.T) {
 	c, ex := w.runnerCore()
 	var buf bytes.Buffer
 	c.Audit = slog.New(audit.Handler(&buf, false))
-	c.AdviceCommand = &AdviceCommand{Argv: []string{script(t, `cat >/dev/null; echo '`+goodAdvice+`'`)}}
 	ex.result = sandbox.Result{Stdout: []byte("the-output-must-not-be-in-the-log\n")}
 
 	in, _ := c.HandleRequest(w.request(func(r *protocol.Request) {
@@ -54,8 +53,7 @@ func TestAuditLogHasEachStep(t *testing.T) {
 		`id=dev:1`, `request=` + string(in.Entry.Hash), `requester=` + string(w.req.KeyID()), `user=` + string(w.id.User.Pin()),
 		`mode=read`, `command="echo \"x\" event=status"`, `unhide=.env`,
 		// the review
-		`review=` + string(hash), `facts="`, `enforcement/file system=read-only`, `auto_acceptable=`, `advice="accept strong"`,
-		`mode_correct=true`, `origin=command`,
+		`review=` + string(hash), `facts="`, `enforcement/file system=read-only`, `auto_acceptable=`,
 		// the decision
 		`kind=approve`, `hash=` + string(hash), `device=` + string(w.id.Device.KeyID()), `result=approved`, `user_version=`, `org_version=`,
 		// the status

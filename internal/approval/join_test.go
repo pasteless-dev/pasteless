@@ -30,7 +30,7 @@ func (l *lab) serveOn(data, name string) {
 	go func() {
 		served <- runner.Serve(ctx, runner.ServeOptions{Name: name, DataDir: data, RelayDir: filepath.Dir(l.paths.UI),
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond,
-			AuditLog: "off", AdviceCommand: &runner.AdviceCommand{Argv: []string{"/bin/false"}}}) // not the default: the program of a test is not `pasteless`
+			AuditLog: "off"})
 	}()
 	l.t.Cleanup(func() { cancel(); <-served })
 }

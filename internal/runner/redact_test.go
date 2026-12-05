@@ -2,6 +2,7 @@ package runner
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ func TestTheOutputIsRedacted(t *testing.T) {
 	tok := "ghp_" + strings.Repeat("aB3dE5gH7j", 3) + "Kl9mNo"
 	s.ex.result = sandbox.Result{Stdout: []byte("hello\nGITHUB_TOKEN=" + tok + "\n"), Stderr: []byte("warn " + tok + "\n")}
 	st, _, _ := s.run(t, "env")
-	if st.Status != protocol.StatusDone || !contains(st.Flags, "redacted") {
+	if st.Status != protocol.StatusDone || !slices.Contains(st.Flags, "redacted") {
 		t.Fatalf("%+v", st)
 	}
 	if got := s.blob(t, st.Stdout); got != "hello\nGITHUB_TOKEN="+redact.Mark+"\n" {
@@ -45,7 +46,7 @@ func TestTheOutputIsRedacted(t *testing.T) {
 	// Output with no secret is not changed, and has no flag.
 	s.ex.result = sandbox.Result{Stdout: []byte("all clear\n")}
 	st, _, _ = s.run(t, "ls")
-	if st.Status != protocol.StatusDone || contains(st.Flags, "redacted") || s.blob(t, st.Stdout) != "all clear\n" {
+	if st.Status != protocol.StatusDone || slices.Contains(st.Flags, "redacted") || s.blob(t, st.Stdout) != "all clear\n" {
 		t.Errorf("%+v", st)
 	}
 }

@@ -120,3 +120,5 @@ not make a request auto-acceptable.
   and a new hash. It waits for the evidence that the delay is a problem.
 
 Docs updated: `docs/design.md` sections 4.7 (the field `origin`) and 6.7.
+
+Note (2026-12-05): ADR 0044 replaces the way that the advice command runs. The runner does not start an advice command. The advisor program `pasteless advisor` runs it. The rules of this ADR for the input, the output and the failures hold for that program. The text on the flag `--advice-command` of `pasteless serve` and on the mark "from the command of the runner" no longer applies.

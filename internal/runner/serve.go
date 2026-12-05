@@ -23,16 +23,15 @@ import (
 
 // ServeOptions are the settings of `pasteless serve` (design 2.1, ADR 0012).
 type ServeOptions struct {
-	Name          string         // the environment. "": the runner of this directory, or a new name (ADR 0037)
-	DataDir       string         // "": the default (ADR 0010)
-	RelayDir      string         // the directory of the sockets of the relay
-	StartRelay    bool           // start a relay when none runs
-	LocalPolicy   string         // the path of a local policy file that narrows the policy
-	RunTimeout    time.Duration  // the time limit of a command
-	AuditLog      string         // where the audit log goes (ADR 0030): "" (syslog, or stderr), syslog, stderr, file:PATH or off
-	AdviceCommand *AdviceCommand // the advice command (ADR 0016). nil: none
-	Exec          sandbox.Executor
-	Logf          func(format string, args ...any)
+	Name        string        // the environment. "": the runner of this directory, or a new name (ADR 0037)
+	DataDir     string        // "": the default (ADR 0010)
+	RelayDir    string        // the directory of the sockets of the relay
+	StartRelay  bool          // start a relay when none runs
+	LocalPolicy string        // the path of a local policy file that narrows the policy
+	RunTimeout  time.Duration // the time limit of a command
+	AuditLog    string        // where the audit log goes (ADR 0030): "" (syslog, or stderr), syslog, stderr, file:PATH or off
+	Exec        sandbox.Executor
+	Logf        func(format string, args ...any)
 	// KeyPoll is the time between two looks for the key of the runner in the
 	// keyring, while the runner waits. 0: 1 second.
 	KeyPoll time.Duration
@@ -239,19 +238,13 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		Place: Place{Host: host, User: uname, Dir: wd}, Exec: o.Exec,
 		Run: RunConfig{Dir: wd, Env: processEnv(), Timeout: o.RunTimeout, Home: home,
 			Always: sandbox.StatePaths(dataDir), Hide: sandbox.DefaultSecrets(home)}}
-	adv, err := adviceCommandFor(o.AdviceCommand, wd)
-	if err != nil {
-		return err
-	}
-	core.AdviceCommand = adv
-	o.logf("runner: advice command %q", adv.Argv)
 	auditLog, closeAudit, err := audit.New(o.AuditLog, o.logf)
 	if err != nil {
 		return err
 	}
 	defer closeAudit()
 	core.Audit = auditLog
-	auditStart(auditLog, o.Name, key.KeyID(), core.orgRef(), keys.PolicyVersion(), adv.Argv)
+	auditStart(auditLog, o.Name, key.KeyID(), core.orgRef(), keys.PolicyVersion())
 	core.Verifier = &Verifier{Env: o.Name, Key: key, Keys: keys}
 	ignored, err := core.IgnoreOpen() // step 6
 	if err != nil {
