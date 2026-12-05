@@ -1547,7 +1547,9 @@ runner):
   `$XDG_RUNTIME_DIR/podman/podman.sock`. A network namespace does not hide a socket that is a
   file, and a runtime socket gives control of the host. We tested the socket of rootless
   podman (2026-12-05): a command in the sandbox without this rule reached its API. With the rule,
-  the connection is refused. [unverified: the paths of the sockets of Docker and containerd,
+  the connection is refused. The runner does not hide a socket that its unix user cannot write to
+  (for example the socket of Docker when the user is not in the group `docker`): a command cannot
+  connect to it, and `bwrap` cannot bind a file over it. [unverified: the paths of the sockets of Docker and containerd,
   not tested on a host with them, checked 2026-12-05] A request can show one with `--unhide`
   (below).
 - **In the working directory and the directories below it:** `.env`,

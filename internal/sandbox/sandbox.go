@@ -162,6 +162,12 @@ func hidePath(p string) (kind, real string) {
 	if fi.IsDir() {
 		return "dir", real
 	}
+	// A command connects to a socket only when it can write to the file. A socket that it cannot
+	// write to needs no hiding, and bwrap cannot bind a file over it: the socket of Docker is
+	// owned by root, and a user who is not in the group docker cannot open it.
+	if fi.Mode()&os.ModeSocket != 0 && syscall.Access(real, 2) != nil { // 2 is W_OK
+		return "", ""
+	}
 	return "file", real
 }
 

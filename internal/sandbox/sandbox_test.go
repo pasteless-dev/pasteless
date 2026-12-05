@@ -615,3 +615,35 @@ func TestNoNetworkUnlessExposed(t *testing.T) {
 		t.Errorf("a command with the exposure network did not reach the host: exit %d: %s", r.Exit, r.Stderr)
 	}
 }
+
+// bwrap cannot bind a file over a socket that the user cannot open, for example the socket of
+// Docker for a user who is not in the group docker. Such a socket is out of reach already: the
+// sandbox does not hide it, and the command runs.
+func TestSocketThatTheUserCannotOpenDoesNotStopTheCommand(t *testing.T) {
+	b := needBwrap(t)
+	if os.Getuid() == 0 {
+		t.Skip("root can open every socket")
+	}
+	dir, err := os.MkdirTemp(".", "sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	dir, _ = filepath.Abs(dir)
+	sock := filepath.Join(dir, "docker.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer l.Close()
+	if err := os.Chmod(sock, 0); err != nil {
+		t.Fatal(err)
+	}
+	if kind, _ := hidePath(sock); kind != "" {
+		t.Errorf("a socket that the user cannot open is hidden as a %s", kind)
+	}
+	r := run(t, b, Spec{Command: "echo ran", Hide: []string{sock}})
+	if string(r.Stdout) != "ran\n" || r.Exit != 0 {
+		t.Errorf("the command did not run: exit %d %q %q", r.Exit, r.Stdout, r.Stderr)
+	}
+}
