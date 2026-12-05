@@ -28,6 +28,7 @@ const (
 	KindDevice    = "device"
 	KindRunner    = "runner"
 	KindMember    = "member"
+	KindAdvisor   = "advisor"
 )
 
 // Prefix starts each invite string.
@@ -112,7 +113,7 @@ func (iv *Invite) Validate() error {
 	switch iv.Kind {
 	case KindRequester, KindRunner:
 		wantEnv = true
-	case KindDevice:
+	case KindDevice, KindAdvisor:
 	case KindMember:
 		wantOrg, wantRoles = true, true
 	default:
@@ -420,6 +421,13 @@ func (a *Accepted) OrgChanges(state *keyring.OrgState, replace bool) ([]keyring.
 			out = append(out, keyring.OrgChange{Remove: "runner", Key: old.Key})
 		}
 		return append(out, keyring.OrgChange{Add: "runner", Key: a.Join.Key, Enc: a.Join.Enc, Env: env}), nil
+	case KindAdvisor:
+		for _, adv := range state.Advisors {
+			if adv.Name == a.Join.Name {
+				return nil, fmt.Errorf("invite: an advisor has the name %q already", a.Join.Name)
+			}
+		}
+		return []keyring.OrgChange{{Add: "advisor", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name}}, nil
 	case KindMember:
 		return []keyring.OrgChange{{Add: "member", User: a.Join.User.Pin, Name: a.Join.Name, Roles: a.Invite.Roles}}, nil
 	}
@@ -466,6 +474,9 @@ func InOrgChain(c *keyring.OrgChain, iv *Invite, key protocol.SigKey, user proto
 	case KindRunner:
 		r, ok := s.RunnerFor(*iv.Env)
 		return ok && r.Key == key
+	case KindAdvisor:
+		_, ok := s.AdvisorKey(key.ID())
+		return ok
 	case KindMember:
 		_, ok := s.Member(user)
 		return ok

@@ -83,6 +83,8 @@ func Run(ctx context.Context, o Options, str string) error {
 			return errors.New("a runner has no nickname: its name is the environment of the invite")
 		}
 		return joinRunner(ctx, &o, iv)
+	case invite.KindAdvisor:
+		return joinAdvisor(ctx, &o, iv)
 	case invite.KindRequester:
 		return errors.New("this invite is for a requester: use couldyou --join")
 	}
@@ -286,6 +288,40 @@ func savePolicies(st *store.Store, org *keyring.OrgChain, lookup keyring.UserLoo
 	}
 }
 
+// waitOrg waits until the organization keyring has the key that joined. It returns the chain, the
+// user chains that verify it, the policies, and the lookup for the user chains.
+func waitOrg(ctx context.Context, o *Options, c *conn, iv *invite.Invite, key *store.KeyPair) (
+	org *keyring.OrgChain, users map[protocol.Hash]*keyring.UserChain, pols []protocol.PolicyFrame, lookup keyring.UserLookup, err error) {
+	users = map[protocol.Hash]*keyring.UserChain{}
+	lookup = func(pin protocol.Hash, version int) (*keyring.UserState, error) {
+		uc := users[pin]
+		if uc == nil || uc.State(version) == nil {
+			envs, _, err := c.fetch(pin, 0, 10*time.Second)
+			if err != nil {
+				return nil, keyring.ErrUnknownUser
+			}
+			if uc, err = appendUser(nil, envs); err != nil || uc.Pin() != pin {
+				return nil, keyring.ErrUnknownUser
+			}
+			users[pin] = uc
+		}
+		if s := uc.State(version); s != nil {
+			return s, nil
+		}
+		return nil, keyring.ErrUnknownUser
+	}
+	err = o.poll(ctx, func() (bool, error) {
+		var err error
+		org, pols, err = fetchOrg(c, iv.Pin, lookup)
+		if err != nil {
+			org = nil
+			return false, err
+		}
+		return invite.InOrgChain(org, iv, key.SigKey(), ""), nil
+	})
+	return org, users, pols, lookup, err
+}
+
 // ---- a runner ----
 
 func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) error {
@@ -329,35 +365,7 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) error {
 		return err
 	}
 
-	users := map[protocol.Hash]*keyring.UserChain{}
-	lookup := func(pin protocol.Hash, version int) (*keyring.UserState, error) {
-		uc := users[pin]
-		if uc == nil || uc.State(version) == nil {
-			envs, _, err := c.fetch(pin, 0, 10*time.Second)
-			if err != nil {
-				return nil, keyring.ErrUnknownUser
-			}
-			if uc, err = appendUser(nil, envs); err != nil || uc.Pin() != pin {
-				return nil, keyring.ErrUnknownUser
-			}
-			users[pin] = uc
-		}
-		if s := uc.State(version); s != nil {
-			return s, nil
-		}
-		return nil, keyring.ErrUnknownUser
-	}
-	var org *keyring.OrgChain
-	var pols []protocol.PolicyFrame
-	err = o.poll(ctx, func() (bool, error) {
-		var err error
-		org, pols, err = fetchOrg(c, iv.Pin, lookup)
-		if err != nil {
-			org = nil
-			return false, err
-		}
-		return invite.InOrgChain(org, iv, key.SigKey(), ""), nil
-	})
+	org, users, pols, lookup, err := waitOrg(ctx, o, c, iv, key)
 	if err != nil {
 		return err
 	}
@@ -374,6 +382,66 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) error {
 		return err
 	}
 	o.printf("The runner %q joined your keyring. Start it with: pasteless serve %s\n", env, shellWord(env))
+	return nil
+}
+
+// ---- an advisor ----
+
+func joinAdvisor(ctx context.Context, o *Options, iv *invite.Invite) error {
+	dir, err := store.DataDir(o.DataDir)
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(dir, true)
+	if err != nil {
+		return err
+	}
+	ad, err := st.AdvisorDir()
+	if err != nil {
+		return err
+	}
+	if runner.HasOrgFile(ad) {
+		return fmt.Errorf("this machine is an advisor already (%s)", ad)
+	}
+	name := o.Name
+	if name == "" {
+		if h, err := os.Hostname(); err == nil && h != "" {
+			name = h
+		} else {
+			name = "advisor"
+		}
+	}
+	name = truncate(name, invite.MaxName)
+	key, _, err := store.LoadOrCreateKey(filepath.Join(ad, "key.json"))
+	if err != nil {
+		return err
+	}
+	c, err := dial(o.socket())
+	if err != nil {
+		return err
+	}
+	defer c.close()
+	_, x := key.PublicKeys()
+	if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: name}); err != nil {
+		return err
+	}
+	org, users, pols, lookup, err := waitOrg(ctx, o, c, iv, key)
+	if err != nil {
+		return err
+	}
+	for _, uc := range users {
+		if err := st.SaveUserChain(uc); err != nil {
+			return err
+		}
+	}
+	if err := st.SaveOrgChain(org); err != nil {
+		return err
+	}
+	savePolicies(st, org, lookup, pols)
+	if err := runner.WriteOrgFile(ad, org.Pin()); err != nil {
+		return err
+	}
+	o.printf("This machine is the advisor %q of your keyring. Start it with: pasteless advisor --advice-command COMMAND\n", name)
 	return nil
 }
 

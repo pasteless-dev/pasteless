@@ -1116,7 +1116,7 @@ socket that the joiner uses (`requesters.sock`).
 | A device | `pasteless invite --device` (by the user) | `pasteless join STRING`, on the new machine |
 | A runner | `pasteless invite --runner --env ID [--replace]` (by an admin) | `pasteless join STRING`, on the server |
 | A member | `pasteless invite --member --org ORG --roles ROLES` (by an admin) | `pasteless join STRING`, on an approval UI of the new member |
-| An advisor | `pasteless invite --advisor` (by an admin) | `pasteless join STRING`, on the machine of the advisor |
+| An advisor | `pasteless invite --advisor` (by an admin) | `pasteless join [--name NAME] STRING`, on the machine of the advisor. The name is the name of the host by default |
 
 The procedure:
 

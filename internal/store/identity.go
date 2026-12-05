@@ -176,6 +176,24 @@ func (id *Identity) AddLocalRunner(env string, key *mldsa.PublicKey, x hpke.Publ
 	return id.Store.SaveOrgChain(id.Org)
 }
 
+// AddLocalAdvisor adds an advisor to the personal organization (ADR 0017, ADR 0044). It does
+// nothing if this key is an advisor already. A name that another advisor has is an error.
+func (id *Identity) AddLocalAdvisor(name string, key *mldsa.PublicKey, x hpke.PublicKey) error {
+	keyID := protocol.NewSigKey(key)
+	if _, ok := id.Org.Latest().AdvisorKey(keyID.ID()); ok {
+		return nil
+	}
+	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(),
+		keyring.OrgChange{Add: "advisor", Key: keyID, Enc: protocol.NewEncKey(x), Name: name})
+	if err != nil {
+		return err
+	}
+	if err := id.Org.Append(v, id.lookup); err != nil {
+		return err
+	}
+	return id.Store.SaveOrgChain(id.Org)
+}
+
 // SetLabel sets the label of the runner of this environment ID in the
 // personal organization (ADR 0038). An empty label removes it.
 func (id *Identity) SetLabel(env, label string) error {

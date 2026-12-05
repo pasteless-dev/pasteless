@@ -14,6 +14,7 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
@@ -101,6 +102,8 @@ func inviteOptions(command string) approval.InviteOptions {
 		return approval.InviteOptions{}
 	case f[0] == "device":
 		return approval.InviteOptions{Kind: "device"}
+	case f[0] == "advisor":
+		return approval.InviteOptions{Kind: "advisor"}
 	}
 	return approval.InviteOptions{Kind: "runner", Env: f[1], Replace: len(f) == 3}
 }
@@ -293,5 +296,47 @@ func TestNoApprovalUI(t *testing.T) {
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Errorf("it took %v: it must stop at once", time.Since(start))
+	}
+}
+
+// An advisor joins with an invite: it gets a key in its own directory, and the organization keyring lists it
+// with the name that it gave (ADR 0044). A second advisor with the same name is refused.
+func TestJoinAnAdvisor(t *testing.T) {
+	l := newLab(t)
+	u := l.start(l.data1)
+	d2 := privateDir(t)
+	o := l.options(d2)
+	o.Name = "gpu-box"
+	if err := Run(context.Background(), o, u.invite(t, "invite advisor")); err != nil {
+		t.Fatal(err)
+	}
+	st1, _ := store.Open(l.data1, false)
+	id, err := store.LoadIdentity(st1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st2, _ := store.Open(d2, false)
+	ad, _ := st2.AdvisorDir()
+	key, _, err := store.LoadOrCreateKey(filepath.Join(ad, "key.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, ok := id.Org.Latest().AdvisorKey(key.KeyID())
+	if !ok || a.Name != "gpu-box" || a.Enc != key.EncKey() {
+		t.Fatalf("the keyring: %+v", id.Org.Latest().Advisors)
+	}
+	if !runner.HasOrgFile(ad) {
+		t.Error("the advisor has no org.json")
+	}
+	// The same machine cannot join twice.
+	if err := Run(context.Background(), o, u.invite(t, "invite advisor")); err == nil {
+		t.Error("an advisor joined twice")
+	}
+	// Another machine with the same name: the UI does not add it, and the join ends with no answer.
+	o3 := l.options(privateDir(t))
+	o3.Name = "gpu-box"
+	o3.Wait = 600 * time.Millisecond
+	if err := Run(context.Background(), o3, u.invite(t, "invite advisor")); err == nil {
+		t.Error("two advisors with one name")
 	}
 }
