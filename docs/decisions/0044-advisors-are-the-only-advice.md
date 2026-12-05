@@ -37,7 +37,8 @@ Advice comes only from the advisors of the keyring (ADR 0017, ADR 0021).
 - **No advisor, no advice.** The review has no advice, it is not
   auto-acceptable, and the record has the reason `no_advisor` (ADR 0017).
 
-The organization chooses its advisors: it invites them. The operator of an
+The organization chooses its advisors: only an admin of the organization can
+invite one. The operator of an
 advisor chooses its advice command and its model. For a team, the operator is
 an admin of the organization. The advisors of the keyring read the review, and
 so does the model service behind an advisor (ADR 0017). On one host the user
@@ -55,8 +56,9 @@ runs their own advisor, with the key of an advisor in the personal keyring.
 - The runner no longer starts a program that the user gave. It exchanges
   sealed messages only. The code of the runner is smaller.
 - On one host the user needs an advisor in the keyring, and a running
-  `pasteless advisor`. This is more work than one flag. Later the approval UI
-  can start one.
+  `pasteless advisor`. This is more work than one flag. In an organization of
+  one user, the user is the admin. Later the approval UI can start an advisor
+  for such an organization, as the key `s` starts a runner.
 - **Until the pool is built, a review has no advice.** The automatic advice
   mode of the UI then decides nothing. We accept this: nobody uses it now.
 - The code to delete: `internal/runner/advice_command.go`, `advise.go`,
@@ -66,11 +68,6 @@ runs their own advisor, with the key of an advisor in the personal keyring.
 - The code to build is in ADR 0017 and ADR 0021: the role in the relay, the
   kind `advisor` of the invite, the list `advisors` in the keyring, the types
   `advice_request` and `advice`, the program, and a fake advisor for tests.
-
-## Open questions
-- **A simple start on one host.** A user must make an invite of the kind
-  `advisor`, join, and run the program. Can the UI do it for the user, as the
-  key `s` starts a runner?
 
 Docs updated: when the user accepts this ADR: ADR 0019 is superseded; ADR 0016
 and ADR 0017 get notes; `docs/design.md` sections 4.7, 6.7 and the text on the
