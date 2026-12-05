@@ -39,8 +39,6 @@ func main() {
 		runJoin(os.Args[2:])
 	case "label":
 		runLabel(os.Args[2:])
-	case "advise":
-		runAdvise()
 	default:
 		usage()
 	}
@@ -59,7 +57,6 @@ Commands (pasteless COMMAND --help lists the flags of a command):
   serve    run a runner for an environment
   label    set the label of a runner, or remove it
   relay    run the relay that connects the programs of this machine
-  advise   the default advice command (the runner starts it)
 `
 
 func usage() {

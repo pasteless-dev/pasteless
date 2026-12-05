@@ -46,9 +46,9 @@ synonyms for these terms.
 | **Mode** | What a request declares that the command does: `read` (the default), `write` or `irreversible`. A declaration can only make the outcome stricter: a clearly wrong declaration gets the request denied. |
 | **Approval UI level** | The setting of an approval UI for one environment that says how far it follows a strong advice: off, deny, deny and accept read-only, or deny and accept read and write (section 6.11, ADR 0027). |
 | **Fact** | A statement about a request that the runner computes with code. A fact never comes from a model, and never comes from text of the agent. |
-| **Advice command** | The program that the runner starts to get advice on a request. It can call a model, ask the advisors of the organization (`pasteless advise`), or be a script. It runs on the machine of the runner. |
+| **Advice command** | The program that an advisor runs to get advice on a job (ADR 0044). The advisor program `pasteless advisor` starts it. The runner does not start it. It can call a model, or be a script. |
 | **Job** | The message that asks an advisor for advice on one request (ADR 0017). The advisor answers with advice. |
-| **Advisor** | A machine of the organization that gives advice (ADR 0017). It is in the organization keyring. It is not the advice command. Where the text says "the advisor" about a judgment of a request, it means whoever gave the advice: an advisor, or the advice command. |
+| **Advisor** | A machine of the organization that gives advice (ADR 0017, ADR 0044). It is in the organization keyring, and only an admin can invite it. Its operator chooses the advice command and the model. It signs each piece of advice. |
 | **Advice** | What the advisor says about a request: a recommendation (accept or reject), a strength, a judgment of the declared mode, and an explanation. The advice is an opinion. A person or the auto-accept rule can follow it or ignore it, and the history record shows which. |
 | **Review** | The message from the runner to the devices: the request, the facts, the diff, the advice, the history. |
 | **Decision** | The message from a device: "approve" or "decline". |
@@ -161,7 +161,7 @@ pasteless.dev too.
 - **The launcher is the configuration.** Pasteless has no file format
   for environments. The runner takes the unix user, the working
   directory and the process environment from its launcher. The other
-  options (more secret files, the advice command) are flags of
+  options (more secret files) are flags of
   `pasteless serve`. On a server, a systemd unit is usual:
 
   ```ini
@@ -214,7 +214,7 @@ same messages go through pasteless.dev.
    sends it.
 2. The runner verifies the signature and puts the request in the
    queue of its user. When the request is at the head of that queue,
-   the runner computes the facts and the diff, and starts the advice command.
+   the runner computes the facts and the diff, and asks the advisors for advice.
 3. The runner signs the review and encrypts it for the devices. A
    device shows it. The user approves or declines, or the approval UI
    follows the advice (auto-accept).
@@ -685,13 +685,12 @@ package, with test vectors.
   git repository.
 - `advice` is the advice as the advisor gave it. The runner never
   changes it. It is `null` when the review has no advice (section 6.7).
-- `origin` says where the advice comes from: `"command"`, or `"advisor"`
-  when an advisor of the organization signed it (ADR 0017). With
-  `"advisor"`, the review also has the key of that advisor in `advisor`,
-  and the approval UI shows the name that the keyring gives, not the name
-  in the advice. It is present only with `advice`. With `"command"`, the
-  command of the runner gave the advice, and the runner did not verify the
-  `name` in it (ADR 0016).
+- `origin` says where the advice comes from. The value is `"advisor"`: an
+  advisor of the organization signed it (ADR 0017, ADR 0044). The review also
+  has the key of that advisor in `advisor`, and the approval UI shows the name
+  that the keyring gives, not the name in the advice. It is present only
+  with `advice`. The code still accepts only the old value `"command"` until
+  the pool of advisors is built (`docs/todo.md`, "Advisors").
 - `auto_acceptable` and `blockers`: whether an approval UI may auto-accept
   this review, and the facts that block it (section 6.8). `blockers` is
   empty when `auto_acceptable` is true, and it has at least one fact when
@@ -1638,49 +1637,44 @@ Later: facts about the system (kube context, replica count, kernel
 version), from read-only commands that the owner of the runner
 configures. The agent never chooses these commands.
 
-### 6.7 The advice command
+### 6.7 The advice
 
-- The runner starts the advice command for the request at the head of each
-  queue. It does not start it for a request that the verb rules reject.
-  Every runner runs an advice command, and no policy or flag turns it
-  off (ADR 0019). The default command is `pasteless advise`, which asks
-  the advisors of the organization (ADR 0017). The flag
-  `--advice-command` of `pasteless serve` names another command. A
-  runner has no way to run without one. The runner
-  starts it without a shell. Usually it calls a model service. ADR 0016
-  has the exact rules.
-- The advice command gets one JSON object on stdin: the request, with its
-  `unhide` names and its exposures as fields of their own, the
-  facts, the diff and the history. It prints one JSON object on stdout,
-  at most 16 KiB.
-- It answers: a recommendation (accept or reject), strong or weak; whether the declared
-  mode is correct (for `write`: whether the change can be undone),
-  strong or weak; and an explanation. The explanation says what the
-  user must look at.
-- The runner puts the advice in the review as the command gave it. The
-  runner never changes the advice.
-- If the command fails, prints an object that is not valid, or does not
-  end in time (30 seconds by default, `--advice-timeout`), the review
-  has no advice. The runner kills the command and its children.
-- The runner signs the review with the advice inside. The review is
-  thus ready after the advice command ends, or after the timeout. This is the
-  delay that an approver can see.
-- The review has `origin: "command"` next to the advice. The approval UI
-  shows the name that the command gave as text that the runner did not
-  verify.
-- With `pasteless advise`, the runner holds the keys and the connection to
-  the relay. It gives the command a socket (descriptor 3), and the
-  command only asks. The runner makes, signs and seals a job for the
-  advisors of the keyring, and verifies the signature of the advisor on
-  the output. If this is good, the review has `origin: "advisor"`. A
-  command that changes the advice breaks the signature (ADR 0017).
-- The review content goes to the command, and to the service that the
-  command calls. The user must trust both.
-- The advice command compares the command with the reason that the agent
-  gave (`why`), and lowers its advice when they do not match (ADR 0026).
-- The advice command reads text that the agent wrote: the command, the diff,
-  the reason (`why`). The agent can try to steer it. This is why the
-  rule of section 6.8 for auto-accept uses facts only.
+Advice comes only from the advisors of the organization (ADR 0017, ADR 0044).
+
+- The runner asks for advice for the request at the head of each queue. It
+  does not ask for a request that the verb rules reject. The runner does not
+  start any program for this. It makes a job, signs it, seals it for the
+  advisors of the keyring, and sends it to the relay. The relay gives it to
+  one advisor that is free.
+- The job is one JSON object: the request, with its `unhide` names and its
+  exposures as fields of their own, the facts, the diff and the history.
+- An advisor program (`pasteless advisor`) checks the signature of the runner,
+  and runs its advice command on the job (ADR 0016 has the rules of the
+  command). The advisor signs the advice and sends it back.
+- The advice is a recommendation (accept or reject), strong or weak; whether the
+  declared mode is correct (for `write`: whether the change can be undone),
+  strong or weak; and an explanation. The explanation says what the user must
+  look at. It is at most 16 KiB.
+- The runner verifies the signature of the advisor, and that the key is an
+  advisor of its keyring. The runner never changes the advice. The review has
+  `origin: "advisor"`.
+- If no advisor exists, none is connected, or none answers in time, the review has
+  no advice, and the record says why (`no_advisor`, `busy`, `timeout`). The
+  review is then not auto-acceptable. A hostile relay can only delay or stop
+  advice: it cannot make false advice (ADR 0017).
+- The runner signs the review with the advice inside. The review is thus
+  ready after the advice arrives, or after the timeout. This is the delay that an
+  approver can see.
+- The review content goes to the advisor, and to the model service that the
+  advisor calls. The organization chooses its advisors, and so it trusts them.
+- The advice compares the command with the reason that the agent gave
+  (`why`), and lowers its advice when they do not match (ADR 0026).
+- The advice reads text that the agent wrote: the command, the diff, the
+  reason (`why`). The agent can try to steer it. This is why the rule of
+  section 6.8 for auto-accept uses facts only.
+- **Not built yet.** The relay role, the keyring list of advisors, the job and
+  `pasteless advisor` do not exist. Until they do, every review has no advice
+  (`no_advisor`).
 
 ### 6.8 The auto-accept check
 

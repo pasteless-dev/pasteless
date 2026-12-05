@@ -1,11 +1,9 @@
 package runner
 
 import (
-	"context"
 	"crypto/hpke"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"slices"
 	"sort"
@@ -38,9 +36,6 @@ type Core struct {
 	Run RunConfig
 	// Audit is the audit log (design 6.12, ADR 0030). nil: no log.
 	Audit *slog.Logger
-	// AdviceCommand is the program that gives advice. nil: none, and no review has an
-	// advice (design 6.7, ADR 0016).
-	AdviceCommand *AdviceCommand
 
 	mu      sync.Mutex
 	running bool                      // a command runs: one at a time
@@ -261,13 +256,10 @@ func (c *Core) advance(user protocol.Hash, eff *Effects) error {
 			return nil
 		}
 		head := q[0]
-		if head.Review != nil || head.advising {
-			return nil // it has a review, or another caller waits for its advice
+		if head.Review != nil {
+			return nil
 		}
-		p, advice, noAdvice, ok := c.advise(head)
-		if !ok { // the item ended while the advice command ran
-			continue
-		}
+		p, advice, noAdvice := c.advise(head)
 		rs, err := c.makeReview(head, p, advice, noAdvice)
 		switch {
 		case errors.Is(err, errNoApprover), errors.Is(err, errTooManyApprovers):
@@ -285,43 +277,18 @@ func (c *Core) advance(user protocol.Hash, eff *Effects) error {
 	}
 }
 
-// advise runs the advice command for the head of a queue, if there is one. It frees the lock while the command runs, and takes it
-// again at the end: the caller must hold the lock, and must not use state that it
-// read before. A request that nobody can approve gets no advice command. ok is false
-// when the item has left the head of its queue meanwhile (ADR 0016).
-func (c *Core) advise(head *Item) (p *prepared, advice *protocol.Advice, noAdvice string, ok bool) {
-	if c.AdviceCommand == nil {
-		// Serve gives every runner an advice command (ADR 0019). Only a test builds a
-		// Core without one.
-		return nil, nil, protocol.NoAdviceFailed, true
-	}
+// advise gives the advice for the head of a queue. No advisor exists yet (ADR 0044, ADR 0017), so
+// there is no advice, and the record says no_advisor. A request that nobody can approve gets
+// no_review: makeReview gives the error. See the row "Advisors" in `docs/todo.md`.
+func (c *Core) advise(head *Item) (p *prepared, advice *protocol.Advice, noAdvice string) {
 	if _, err := c.approvers(head); err != nil {
-		return nil, nil, protocol.NoAdviceNoReview, true // makeReview gives the error
+		return nil, nil, protocol.NoAdviceNoReview
 	}
-	p = c.prepare(head)
-	ctx, cancel := context.WithCancel(context.Background())
-	head.advising, head.cancel = true, cancel
-	user := head.V.Member.User
-	c.mu.Unlock()
-	a, err := c.AdviceCommand.Run(ctx, p.input, c, log.Printf)
-	c.mu.Lock()
-	cancel()
-	head.advising, head.cancel = false, nil
-	if q := c.queues[user]; len(q) == 0 || q[0] != head || head.Review != nil {
-		return nil, nil, "", false
-	}
-	if err != nil {
-		log.Printf("runner: no advice for %s: %v", head.Entry.ID, err)
-		return p, nil, noAdviceCode(err), true
-	}
-	return p, a, "", true
+	return c.prepare(head), nil, protocol.NoAdviceNoAdvisor
 }
 
 // drop gives an item its final status and takes it out of its queue.
 func (c *Core) drop(it *Item, st protocol.Status, info settle, eff *Effects) error {
-	if it.cancel != nil {
-		it.cancel() // stop its advice command
-	}
 	if _, _, err := c.finish(it.Entry, st, info); err != nil {
 		return err
 	}
@@ -375,11 +342,4 @@ func (c *Core) StatusFor(id string) (*protocol.Sealed, error) {
 		return nil, ErrUnknownID
 	}
 	return c.State.Final(e), nil
-}
-
-// AskAdvisors answers the question of the advice command about the advisors
-// (ADR 0017). The keyring has no list of advisors yet, so no advisor exists, and
-// the answer is always "no advisor". See the row "Advisors" in `docs/todo.md`.
-func (c *Core) AskAdvisors(ctx context.Context, in *AdviceInput) AskReply {
-	return AskReply{Error: ErrNoAdvisor}
 }

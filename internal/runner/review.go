@@ -1,9 +1,7 @@
 package runner
 
 import (
-	"context"
 	"crypto/hpke"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -38,9 +36,6 @@ type Item struct {
 	Decided map[protocol.Hash]Approval // by the pin of the user: a user counts once
 	Ready   bool                       // the approvals are complete
 	Running bool
-
-	advising bool               // the advice command runs for this item: the lock is free
-	cancel   context.CancelFunc // stops the advice command when the item ends
 }
 
 // Approval is one approval of a review: a user counts once.
@@ -288,17 +283,15 @@ func (c *Core) secretFacts(req *protocol.Request) []protocol.Fact {
 	return out
 }
 
-// prepared is what the runner computes before the advice command runs. The facts and
-// the record number belong to the time of the question: a command that runs
-// while the advice command works makes the review stale (design 6.2).
+// prepared is what the runner computes before it asks for advice. The facts and
+// the record number belong to the time of the question (design 6.2).
 type prepared struct {
 	an          *verbs.Result
 	facts       []protocol.Fact
 	afterRecord int64
-	input       *AdviceInput
 }
 
-// prepare computes the facts of the request, and the input of the advice command.
+// prepare computes the facts of the request.
 func (c *Core) prepare(it *Item) *prepared {
 	req := &it.V.Request
 	var ask []string
@@ -307,17 +300,7 @@ func (c *Core) prepare(it *Item) *prepared {
 	}
 	an := verbs.Analyze(req.Command, ask)
 	p := &prepared{an: an, facts: c.facts(req, an), afterRecord: c.State.LastSeq()}
-	p.input = &AdviceInput{Version: AdviceInputVersion, Command: req.Command, Mode: string(req.Mode),
-		Expose: orEmpty(req.Expose), Unhide: orEmpty(req.Unhide), Why: req.Why,
-		Facts: p.facts, History: []json.RawMessage{}}
 	return p
-}
-
-func orEmpty(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return slices.Clone(s)
 }
 
 // makeReview signs a review of the request, with the advice if there is some

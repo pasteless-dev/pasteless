@@ -304,3 +304,5 @@ The list, the invite, the job and the relay role (ADR 0021) are not built.
 
 Docs updated: `docs/design.md` the glossary (the term job), sections 4.7,
 5.5, 5.8 and 6.7. ADR 0021 (proposed) changes section 2.4.
+
+Note (2026-12-05): ADR 0044 makes the advisors the only way to get advice. The section "The advice command asks the runner" (the socket on descriptor 3 and `pasteless advise`) no longer applies: the runner talks to the relay itself, and the advisor program runs the advice command.

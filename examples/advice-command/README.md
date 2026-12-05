@@ -1,26 +1,28 @@
-# Example advice command
+# Example advice commands
 
-`advice.py` is a small advice command for `pasteless serve` (ADR 0016). It uses
-no model. It reads the facts that the runner computed, and it answers with
-advice. Use it to see advice in a review and in the history, and as a start for
-your own command.
+An advisor gives advice with an advice command (ADR 0044, ADR 0016). The advisor
+program, `pasteless advisor`, runs the command on each job that a runner sends.
+The runner does not start it.
+
+`advice.py` is a small advice command. It uses no model. It reads the facts that
+the runner computed, and it answers with advice. Use it to see what advice
+looks like, and as a start for your own command.
 
 ## Run it
 
-A runner has an advice command by default: `pasteless advise`, which asks the
-advisors of the organization (ADR 0017). Without an advisor, the review has no
-advice. To use this example instead, start the runner with it. The path has a
-slash, so the runner reads it from its working directory:
+`pasteless advisor` is not built yet (`docs/todo.md`, "Advisors"). Until it
+exists, you can run a command by hand, as the next section shows. When the
+program exists, the flag `--advice-command` of `pasteless advisor` names the
+command:
 
 ```
-pasteless serve --advice-command ./examples/advice-command/advice.py
+pasteless advisor --advice-command ./examples/advice-command/advice.py
 ```
 
-The runner starts the command for each request that has a review. The approval
-UI shows the advice as "from the command of the runner". The name in the advice
-is text that the command gave, and the runner does not verify it.
+The name in the advice is text that the command gave. The runner shows the name
+of the advisor from the keyring, and not this name.
 
-To try the command without a runner, give it the example input:
+To try the command, give it the example input:
 
 ```
 ./examples/advice-command/advice.py < testdata/advice-command/input.json
@@ -57,18 +59,18 @@ accept, and it also needs the auto-accept check of the runner to pass (design
 else. A model that is on this machine keeps the review on this machine.
 
 ```
-pasteless serve --advice-command "./examples/advice-command/advice_llm.py --model llama3.1:latest"
+pasteless advisor --advice-command "./examples/advice-command/advice_llm.py --model llama3.1:latest"
 ```
 
 - `--model` is required. It is the name that your server knows.
 - `--url` is the URL of the chat completions. The default is the one of Ollama on
   this machine: `http://127.0.0.1:11434/v1/chat/completions`.
 - `--timeout` is the time that the script waits for the model, 25 seconds by
-  default. Keep it below `--advice-timeout` of the runner, 30 seconds by default.
+  default. Keep it below the time that the runner waits for advice, 30 seconds by default.
 - `--print-prompt` prints the request for the model and does not call it.
 
-The runner starts the command with only `PATH` in its environment, so the settings
-are arguments.
+The advisor program starts the command with only `PATH` in its environment, so the
+settings are arguments.
 
 What the script does:
 - It gives the model the declared mode, the command, the reason (`why`), the secret names,
@@ -99,8 +101,7 @@ an opinion. The auto-accept check of the runner uses facts only (design 6.8).
 ## Write your own
 
 The contract is in ADR 0016. The command reads one JSON object on stdin and
-writes one JSON object on stdout, at most 16 KiB. It must end in 30 seconds
-(`--advice-timeout`). It must refuse an input `version` that it does not know.
+writes one JSON object on stdout, at most 16 KiB. It must end in 30 seconds. It must refuse an input `version` that it does not know.
 It runs with an empty working directory and only `PATH` in its environment.
 It sees no secret value.
 

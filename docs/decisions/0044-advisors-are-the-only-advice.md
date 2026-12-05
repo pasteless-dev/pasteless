@@ -1,5 +1,5 @@
 # 0044. Advisors are the only way to get advice
-Status: proposed
+Status: accepted
 Date: 2026-12-05
 
 ## Context
@@ -18,8 +18,8 @@ Advice comes only from the advisors of the keyring (ADR 0017, ADR 0021).
 
 - **The runner does not start an advice command.** The flag `--advice-command`
   leaves `pasteless serve`. So do `pasteless advise`, the socket on descriptor
-  3 and its two messages. The flag `--advice-timeout` stays: it is how long the
-  runner waits for an advisor.
+  3 and its two messages. So does `--advice-timeout`. It comes back with the
+  pool, as the time that the runner waits for an advisor.
 - **The runner talks to the relay itself.** It makes, signs and seals the job,
   sends it, retries on `busy`, and checks the signature of the advisor, as ADR
   0017 says. The steps that start the command and copy its output go.
@@ -69,6 +69,5 @@ runs their own advisor, with the key of an advisor in the personal keyring.
   kind `advisor` of the invite, the list `advisors` in the keyring, the types
   `advice_request` and `advice`, the program, and a fake advisor for tests.
 
-Docs updated: when the user accepts this ADR: ADR 0019 is superseded; ADR 0016
-and ADR 0017 get notes; `docs/design.md` sections 4.7, 6.7 and the text on the
-default advice command; `examples/advice-command/README.md`.
+Docs updated: ADR 0016, ADR 0017 and ADR 0019 have notes; `docs/design.md`
+sections 4.7 and 6.7 and the glossary; `examples/advice-command/README.md`.
