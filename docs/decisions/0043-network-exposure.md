@@ -74,9 +74,15 @@ A command has no network, unless its request has the exposure `network`.
 - The exposure shows a request that can send data out. It does not limit to
   which hosts. Filtering by host needs a proxy or a firewall, and this is
   much more code. We reject it for now.
-- Unix sockets that are files, for example the socket of a container runtime,
-  can stay reachable. The network namespace does not hide them.
-  [unverified: not tested with a real runtime socket, checked 2026-12-05]
+- Unix sockets that are files stay reachable. The network namespace does not
+  hide them. We checked on 2026-12-05 (bwrap 0.12.0, with `--unshare-net` and
+  the read-only bind of the root): a command connected to a socket in a
+  directory of the host and read what the server sent. So a command can
+  still reach a service through a socket that its unix user can open, for
+  example the socket of a container runtime. The sockets of the runner and of
+  the approval UI are not affected: the sandbox hides them (design 6.3). We
+  did not test a real runtime socket, because the host of the test had none.
+  [unverified: a runtime socket such as `/var/run/docker.sock`, checked 2026-12-05]
 
 ### Alternatives that we reject
 - **Network open, and the help says so.** It is the cheapest option. The
@@ -92,8 +98,10 @@ A command has no network, unless its request has the exposure `network`.
 - **A failure that the agent does not understand.** If agents loop after a
   network error, the runner can write a line of its own on the standard
   error. Decide with real use.
-- **Unix sockets that are files.** Does the sandbox need to hide the sockets
-  of container runtimes (`/var/run/docker.sock`)? Test first.
+- **Unix sockets that are files.** The sandbox does not hide them (see
+  Consequences). Does it need to hide the sockets of container runtimes
+  (`/var/run/docker.sock`, the socket of rootless podman)? Test with a real
+  runtime, then decide.
 - **A host that cannot make a network namespace.** The runner does not start
   there (some nested containers). Is this acceptable, or does the runner need
   an option to start with the network open and a fact that says so?
