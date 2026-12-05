@@ -35,7 +35,14 @@ type Options struct {
 	// function that stops it. nil: a child process of `pasteless serve`
 	// (SpawnProcess).
 	Spawn func(ctx context.Context, name, dir string) (stop func(), err error)
-	Now   func() time.Time
+	// Model is the name of the model for the key m, which starts an advisor in an organization
+	// of one user. "": there is no key m. ModelURL is the URL of the server of the model ("":
+	// the default of `pasteless advise`).
+	Model, ModelURL string
+	// SpawnAdvisor starts the advisor, and returns the function that stops it. nil: a child
+	// process of `pasteless advisor` (SpawnAdvisorProcess).
+	SpawnAdvisor func(ctx context.Context) (stop func(), err error)
+	Now          func() time.Time
 	// Settle is how long the UI waits for a runner that it added to connect.
 	// 0: 10 seconds.
 	Settle time.Duration
@@ -80,6 +87,9 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 	}
 	if o.Spawn == nil {
 		o.Spawn = SpawnProcess(o.DataDir, o.RelayDir)
+	}
+	if o.SpawnAdvisor == nil {
+		o.SpawnAdvisor = SpawnAdvisorProcess(o.DataDir, o.RelayDir, o.Model, o.ModelURL)
 	}
 	if o.Settle <= 0 {
 		o.Settle = 10 * time.Second
@@ -394,6 +404,42 @@ func (u *UI) spawnRunner(ctx context.Context, name, dir string) (func(), *public
 	}
 	stop()
 	return nil, nil, fmt.Errorf("the runner %q did not start: look at %s", name, filepath.Join(rd.Path, "serve.log"))
+}
+
+// canStartAdvisor says whether the key m is on: the user gave a model, and the organization has
+// one member. In a bigger organization an admin invites the advisor.
+func (u *UI) canStartAdvisor() bool {
+	return u.o.Model != "" && len(u.id.Org.Latest().Members) == 1
+}
+
+// startAdvisor makes this machine an advisor of the organization, when it is not one, and starts
+// the advisor program. The user is the admin of an organization of one, so there is no invite.
+// It returns the function that stops the advisor.
+func (u *UI) startAdvisor(ctx context.Context) (func(), error) {
+	ad, err := u.st.AdvisorDir()
+	if err != nil {
+		return nil, err
+	}
+	key, _, err := store.LoadOrCreateKey(filepath.Join(ad, "key.json"))
+	if err != nil {
+		return nil, err
+	}
+	name := "advisor"
+	if h, err := os.Hostname(); err == nil && h != "" {
+		name = h
+	}
+	pub, x := key.PublicKeys()
+	have := u.id.Org.Version()
+	if err := u.id.AddLocalAdvisor(name, pub, x); err != nil {
+		return nil, fmt.Errorf("the advisor was not added: %w", err)
+	}
+	if err := u.publishOrg(have); err != nil {
+		return nil, err
+	}
+	if err := runner.WriteOrgFile(ad, u.id.Org.Pin()); err != nil {
+		return nil, err
+	}
+	return u.o.SpawnAdvisor(ctx)
 }
 
 // ---- the reviews ----

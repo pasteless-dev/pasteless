@@ -24,7 +24,7 @@ trap cleanup EXIT
 screen() { tmux -L "$sock" capture-pane -t t -p; }
 fail() {
 	echo "FAIL: $1"
-	echo "--- advisor.log"; cat "$tmp/advisor.log" 2>/dev/null
+	echo "--- advisor.log"; cat "$tmp/advisor.log" 2>/dev/null || true
 	echo "--- screen"
 	screen || true
 	exit 1
@@ -40,25 +40,6 @@ wait_screen() {
 	done
 }
 
-tmux -L "$sock" new-session -d -s t -x 150 -y 40 -c "$work" \
-	"$bin/pasteless --data-dir $data; echo EXIT=\$?; sleep 60"
-
-wait_screen "Press s to start one in"
-tmux -L "$sock" send-keys -t t s
-wait_screen "Started the runner"
-wait_screen "Nothing is waiting on"
-pgrep -f "pasteless serve --data-dir $data" >/dev/null || fail "no runner process"
-
-# An advisor joins with an invite of the admin, and gives advice on the command below.
-"$bin/pasteless" invite --advisor --data-dir "$data" >"$tmp/advinvite" 2>&1 &
-i=0
-until grep -q 'pasteless-invite-v1' "$tmp/advinvite"; do
-	i=$((i + 1))
-	[ "$i" -le 200 ] || fail "no advisor invite"
-	sleep 0.1
-done
-astr=$(grep -o 'pasteless-invite-v1[^ ]*' "$tmp/advinvite" | head -1)
-"$bin/pasteless" join --data-dir "$adv" --name smoke-advisor "$astr" >/dev/null || fail "pasteless join as an advisor"
 # The advice command is `pasteless advise`. A small server on this machine plays the model.
 cat >"$tmp/model.py" <<'EOF'
 import http.server, json, sys
@@ -77,8 +58,30 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 EOF
 port=$((20000 + $$ % 20000))
 python3 "$tmp/model.py" "$port" &
-"$bin/pasteless" advisor --data-dir "$adv" --advice-command \
-	"$bin/pasteless advise --model smoke --url http://127.0.0.1:$port/v1/chat/completions" >"$tmp/advisor.log" 2>&1 &
+url=http://127.0.0.1:$port/v1/chat/completions
+
+tmux -L "$sock" new-session -d -s t -x 150 -y 40 -c "$work" \
+	"$bin/pasteless --data-dir $data --model smoke --url $url; echo EXIT=\$?; sleep 60"
+
+wait_screen "Press s to start one in"
+tmux -L "$sock" send-keys -t t s
+wait_screen "Started the runner"
+wait_screen "Nothing is waiting on"
+pgrep -f "pasteless serve --data-dir $data" >/dev/null || fail "no runner process"
+
+# An advisor joins with an invite of the admin. It starts later.
+"$bin/pasteless" invite --advisor --data-dir "$data" >"$tmp/advinvite" 2>&1 &
+i=0
+until grep -q 'pasteless-invite-v1' "$tmp/advinvite"; do
+	i=$((i + 1))
+	[ "$i" -le 200 ] || fail "no advisor invite"
+	sleep 0.1
+done
+astr=$(grep -o 'pasteless-invite-v1[^ ]*' "$tmp/advinvite" | head -1)
+"$bin/pasteless" join --data-dir "$adv" --name smoke-advisor "$astr" >/dev/null || fail "pasteless join as an advisor"
+# The key m makes this machine an advisor of the organization of one user, and starts it.
+tmux -L "$sock" send-keys -t t m
+wait_screen "Started the advisor"
 sleep 1
 
 # A requester joins with an invite, and asks for one command.
@@ -94,7 +97,7 @@ str=$(grep -o 'pasteless-invite-v1[^ ]*' "$tmp/invite" | head -1)
 HOME=$req XDG_CONFIG_HOME=$req "$bin/couldyou" --join "$str" --name smoke >/dev/null || fail "couldyou --join"
 HOME=$req XDG_CONFIG_HOME=$req "$bin/couldyou" --why "smoke test" echo hello-from-tmux >"$tmp/out" 2>&1 &
 wait_screen "echo hello-from-tmux"
-wait_screen 'From the advisor "smoke-advisor"'
+wait_screen "From the advisor \"$(hostname)\""
 wait_screen "smoke advice"
 tmux -L "$sock" send-keys -t t a
 i=0
@@ -104,7 +107,25 @@ until grep -q '^hello-from-tmux$' "$tmp/out" 2>/dev/null; do
 	sleep 0.1
 done
 
-# q quits, and the runner stops with the UI.
+# The advisor of the key m stops, and the invited advisor starts. The next request gets its advice
+# from the invited advisor.
+pkill -f "pasteless advisor --data-dir $data"
+"$bin/pasteless" advisor --data-dir "$adv" --advice-command \
+	"$bin/pasteless advise --model smoke --url $url" >"$tmp/advisor.log" 2>&1 &
+sleep 1
+HOME=$req XDG_CONFIG_HOME=$req "$bin/couldyou" --why "smoke test" echo hello-again >"$tmp/out2" 2>&1 &
+wait_screen "echo hello-again"
+wait_screen 'From the advisor "smoke-advisor"'
+wait_screen "smoke advice"
+tmux -L "$sock" send-keys -t t a
+i=0
+until grep -q '^hello-again$' "$tmp/out2" 2>/dev/null; do
+	i=$((i + 1))
+	[ "$i" -le 200 ] || fail "the second command did not run: $(cat "$tmp/out2")"
+	sleep 0.1
+done
+
+# q quits, and the runner and the advisor stop with the UI.
 tmux -L "$sock" send-keys -t t q
 wait_screen "EXIT=0"
 i=0
@@ -113,4 +134,5 @@ while pgrep -f "pasteless serve --data-dir $data" >/dev/null; do
 	[ "$i" -le 100 ] || fail "the runner is still running"
 	sleep 0.1
 done
+! pgrep -f "pasteless advisor --data-dir $data" >/dev/null || fail "the advisor is still running"
 echo "smoke test: ok"

@@ -17,8 +17,11 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
+	"github.com/pasteless-dev/pasteless/internal/advisor"
 	"github.com/pasteless-dev/pasteless/internal/invite"
+	"github.com/pasteless-dev/pasteless/internal/keyring"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
@@ -745,5 +748,103 @@ func TestQuitsWhileItAsks(t *testing.T) {
 	h.m.asks = []ask{{p: newPublic(t, "one")}}
 	if quit, _ := h.m.onKey(keyMsg("q")); !quit {
 		t.Error("q does not quit")
+	}
+}
+
+func TestKeyMStartsAnAdvisor(t *testing.T) {
+	h := newTUIHarness(t)
+	if k := h.m.keysLine(); strings.Contains(k, "m start the advisor") {
+		t.Errorf("the key m with no model: %s", k)
+	}
+	h.m.u.o.Model = "llama"
+	if k := h.m.keysLine(); !strings.Contains(k, "m start the advisor") {
+		t.Fatalf("keys: %s", k)
+	}
+	spawned := 0
+	h.m.u.o.SpawnAdvisor = func(context.Context) (func(), error) { spawned++; return func() {}, nil }
+	h.key("m")
+	if spawned != 1 || !h.m.advisorOn || len(h.m.u.stops) != 1 {
+		t.Fatalf("spawned %d, on %v, stops %d", spawned, h.m.advisorOn, len(h.m.u.stops))
+	}
+	ad, _ := h.w.st.AdvisorDir()
+	key, err := store.ReadKey(filepath.Join(ad, "key.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := h.m.u.id.Org.Latest().AdvisorKey(key.KeyID()); !ok {
+		t.Error("the key of the advisor is not in the keyring")
+	}
+	if pin, err := runner.ReadOrgFile(ad); err != nil || pin != h.m.u.id.Org.Pin() {
+		t.Errorf("org.json: %q, %v", pin, err)
+	}
+	if k := h.m.keysLine(); strings.Contains(k, "m start the advisor") {
+		t.Errorf("the key m is still offered: %s", k)
+	}
+	h.key("m")
+	if spawned != 1 {
+		t.Error("a second advisor started")
+	}
+}
+
+func TestKeyMNeedsAnOrganizationOfOne(t *testing.T) {
+	h := newTUIHarness(t)
+	h.m.u.o.Model = "llama"
+	id := h.m.u.id
+	bob := protocol.Hash("sha256:" + strings.Repeat("b", 64))
+	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(), keyring.OrgChange{Add: "member", User: bob, Name: "bob", Roles: []string{"sre"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(p protocol.Hash, version int) (*keyring.UserState, error) {
+		if s := id.User.State(version); s != nil && p == id.User.Pin() {
+			return s, nil
+		}
+		return nil, keyring.ErrUnknownUser
+	}
+	if err := id.Org.Append(v, lookup); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.w.st.SaveOrgChain(id.Org); err != nil {
+		t.Fatal(err)
+	}
+	h.m.u.o.SpawnAdvisor = func(context.Context) (func(), error) { t.Error("an advisor started"); return func() {}, nil }
+	if k := h.m.keysLine(); strings.Contains(k, "m start the advisor") {
+		t.Errorf("keys: %s", k)
+	}
+	h.key("m")
+	if h.m.advisorOn {
+		t.Error("the advisor is on")
+	}
+}
+
+func TestQuoteMakesOneWord(t *testing.T) {
+	for _, s := range []string{"plain", "with space", `a"b`, `a\b`, `--model=x y"z\`} {
+		got, err := advisor.SplitCommand(quote(s) + " " + quote("x"))
+		if err != nil || len(got) != 2 || got[0] != s {
+			t.Errorf("%q: %q, %v", s, got, err)
+		}
+	}
+}
+
+// Another program, for example `pasteless invite`, can add a key after the UI loaded the keyring.
+func TestKeyMReadsTheKeyringAgain(t *testing.T) {
+	h := newTUIHarness(t)
+	h.m.u.o.Model = "llama"
+	h.m.u.o.SpawnAdvisor = func(context.Context) (func(), error) { return func() {}, nil }
+	other, err := store.LoadIdentity(h.w.st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := store.NewKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, x := k.PublicKeys()
+	if err := other.AddLocalAdvisor("elsewhere", pub, x); err != nil {
+		t.Fatal(err)
+	}
+	h.key("m")
+	if !h.m.advisorOn {
+		t.Errorf("the advisor did not start: %q", h.m.notice)
 	}
 }

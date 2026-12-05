@@ -46,26 +46,75 @@ func SpawnProcess(dataDir, relayDir string) func(ctx context.Context, name, dir 
 		defer logf.Close() // the child has its own copy
 		cmd := exec.Command(exe, "serve", "--data-dir", dd, "--dir", relayDir, name)
 		cmd.Dir = dir
-		cmd.Env = nil
-		for _, e := range os.Environ() {
-			if !strings.HasPrefix(e, "PASTELESS_") {
-				cmd.Env = append(cmd.Env, e)
-			}
-		}
-		cmd.Stdout, cmd.Stderr = logf, logf
-		if err := cmd.Start(); err != nil {
-			return nil, fmt.Errorf("cannot start the runner: %w", err)
-		}
-		done := make(chan struct{})
-		go func() { cmd.Wait(); close(done) }()
-		return func() {
-			cmd.Process.Signal(syscall.SIGTERM)
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-				cmd.Process.Kill()
-				<-done
-			}
-		}, nil
+		return startChild(cmd, logf, "the runner")
 	}
+}
+
+// startChild starts a child process of the UI. The child gets the environment of the user,
+// without the variables of Pasteless, and writes to logf. The function that it returns sends
+// SIGTERM, and kills the child after 5 seconds.
+func startChild(cmd *exec.Cmd, logf *os.File, what string) (func(), error) {
+	cmd.Env = nil
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "PASTELESS_") {
+			cmd.Env = append(cmd.Env, e)
+		}
+	}
+	cmd.Stdout, cmd.Stderr = logf, logf
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("cannot start %s: %w", what, err)
+	}
+	done := make(chan struct{})
+	go func() { cmd.Wait(); close(done) }()
+	return func() {
+		cmd.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			cmd.Process.Kill()
+			<-done
+		}
+	}, nil
+}
+
+// SpawnAdvisorProcess returns a function that starts `pasteless advisor` as a child process,
+// with `pasteless advise` as its advice command (the key m). The model is the name of the
+// model, and url is the URL of its server. "": the default of `pasteless advise`. The advisor
+// writes its log to advisor.log in its own directory.
+func SpawnAdvisorProcess(dataDir, relayDir, model, url string) func(ctx context.Context) (func(), error) {
+	return func(ctx context.Context) (func(), error) {
+		exe, err := executable()
+		if err != nil {
+			return nil, err
+		}
+		dd, err := store.DataDir(dataDir)
+		if err != nil {
+			return nil, err
+		}
+		st, err := store.Open(dd, true)
+		if err != nil {
+			return nil, err
+		}
+		ad, err := st.AdvisorDir()
+		if err != nil {
+			return nil, err
+		}
+		logf, err := os.OpenFile(filepath.Join(ad, "advisor.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		defer logf.Close() // the child has its own copy
+		command := quote(exe) + " advise " + quote("--model="+model)
+		if url != "" {
+			command += " " + quote("--url="+url)
+		}
+		cmd := exec.Command(exe, "advisor", "--data-dir", dd, "--dir", relayDir, "--advice-command", command)
+		cmd.Dir = ad
+		return startChild(cmd, logf, "the advisor")
+	}
+}
+
+// quote writes s as one word of an advice command (advisor.SplitCommand).
+func quote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
