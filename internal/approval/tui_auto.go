@@ -150,11 +150,6 @@ func (m *tuiModel) setLevel(l autoLevel) {
 	m.levels[env] = l
 	// The line above the keys shows the new level, so the notice does not repeat it.
 	m.setNotice("Automatic advice changed on " + safe(env) + ".")
-	if l == autoAcceptWrite {
-		// A warning, not a gate: this version has no diff, and the pause before each approval
-		// is the second chance.
-		m.setNotice("There is no diff in this version: the advice cannot see what a write changes.")
-	}
 	m.autoEvaluate()
 }
 

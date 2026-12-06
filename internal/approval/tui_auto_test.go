@@ -170,7 +170,7 @@ func TestMinusStopsAnApprovalAtOnce(t *testing.T) {
 	}
 }
 
-func TestAutoWriteIsOneStepAndWarns(t *testing.T) {
+func TestAutoWriteIsOneStep(t *testing.T) {
 	h := newTUIHarness(t)
 	h.level("dev", autoAcceptRead)
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
@@ -181,9 +181,10 @@ func TestAutoWriteIsOneStepAndWarns(t *testing.T) {
 		rv.Mode = protocol.ModeWrite
 	})
 	h.mustContain("Auto: waits for you — following strong accepts on writes is off for dev (press +)")
-	// One press turns it on, with a warning, and the pause starts.
+	// One press turns it on, and the pause starts.
 	h.key("+")
-	h.mustContain("There is no diff in this version", "Approving dev:1 in 3 s")
+	h.mustContain("Approving dev:1 in 3 s")
+	h.mustNotContain("no diff")
 	if h.m.levelOf("dev") != autoAcceptWrite {
 		t.Fatal("one press of + did not set the highest level")
 	}

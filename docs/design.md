@@ -1835,8 +1835,7 @@ The runner applies a decision like this:
 - The start level of each runner is off. A level stays for the whole run of
   the UI, and it is not kept between two runs.
 - The keys `+` and `-` move the level of the runner on the screen one step up
-  or down. They stop at the ends. The highest level shows a warning, because a
-  version with no diff cannot show what a write changes.
+  or down. They stop at the ends.
 - Before an approval, the UI waits 3 seconds. The bar shows, in red,
   `Approving ID in N s — press space to decide yourself (any key works)`. Any
   key stops it, and the user decides the review. A decline has no pause: it
