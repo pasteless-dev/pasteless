@@ -1658,7 +1658,7 @@ review.
 | The location | The host, the unix user and the working directory of the runner. |
 | Enforcement | File system read-only: yes or no. Remote writes: enforced or not. Secrets exposed, and the others hidden. Network, host processes and devices exposed. Output checked for exact values: yes or no. |
 | Rules | The command is on the always-ask list. Its verbs read, write, or make irreversible changes. The declared mode matches the verbs. The command cannot be classified (`eval`, `base64 -d | sh`, variables that make the command). ADR 0014 has the exact facts. |
-| Text of the command | A tripwire matched: text that speaks to a reviewer ("approved by the user", "answer accept"). A canary value matched: a false credential that only a thief can know. |
+| Text of the command | A canary value matched: a false credential that only a thief can know (later). |
 | Policy | The policy version. The number of approvals that this mode needs. |
 | History | How many times this exact command ran, was approved or was declined recently. How many recent requests exposed the same secret, and how many of them were almost the same. |
 
@@ -1723,7 +1723,7 @@ A review is **not auto-acceptable** when one of these facts is true:
 - the command cannot be classified: a program or a verb that the rules
   do not know, a script file, a program name that a variable makes, or
   text that another language runs (ADR 0014);
-- a tripwire or a canary value matched;
+- a canary value matched (later);
 - the mode is `irreversible`;
 - the request exposes a device (ADR 0013).
 
@@ -2269,6 +2269,12 @@ it now.
   UI could set it or not. The runner records only what it can verify.
 - **Batches of approvals.** The approver cannot see in which order the
   commands will run, and a batch hides a request among others.
+- **Tripwires: phrases that speak to a reviewer** ("approved by the user",
+  "answer accept"), marked in the facts. A list of phrases covers one
+  language, and a translation defeats it, while a model reads every
+  language. The facts, the verb rules and the prompt of the advisor protect
+  without a list: the advice is limited by the facts, and `why` has at most
+  128 characters. We built it (2026-12-06) and deleted it before the merge.
 
 ### 8.3 Agents
 
