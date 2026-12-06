@@ -41,7 +41,8 @@ programs.
 | The layer that `read` mode discards, what is left: a limit on the size of the layer, the paths that get a layer (`~/.cache`), the verb rules for a write under `read` | [ADR 0032](decisions/0032-read-mode-overlay.md) (Open questions) | later |
 | Output scanner, open questions: the rules that need a file name, false positives and a file of allowed values | [ADR 0031](decisions/0031-output-scanner.md) (Open questions) | later |
 | Secret files, open questions: the secrets of the process environment, hex and other encodings, a file that changes during the run, the limits of the scan and of the check | [ADR 0029](decisions/0029-secrets-exposure-and-output-check.md) (Open questions) | later |
-| Runner hardening, the rest: more facts, the `after_record` rule that ignores commands that cannot change the state, tripwires, canaries | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v0 |
+| Runner hardening, the rest: more facts, the `after_record` rule that ignores commands that cannot change the state | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v0 |
+| Canaries: a false credential that only a thief can know. There is no safe default place for the decoy (the host home, the sandbox and the environment all have a cost) | [design 6.6](design.md#66-facts) | later |
 | The history for the advice command (design 6.9): which records, how many, what form, other environments. Version 0 gives it none | [ADR 0023](decisions/0023-no-history-for-the-advice-command-in-version-0.md) | later |
 | The diff (design 6.5): the snapshot store, the input of the advice command and the review. Version 0 has none | [ADR 0022](decisions/0022-no-diff-in-version-0.md) | later |
 | Instructions for the testers of version 0: do not switch the approval UI to auto-accept `write` (there is no diff) | [ADR 0022](decisions/0022-no-diff-in-version-0.md) (Note) | v0 |
