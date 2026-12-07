@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/mldsa"
 	"crypto/rand"
-	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -49,7 +49,7 @@ func (f *fakeServer) handle(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && r.URL.Path == "/v1/challenge":
 		b := make([]byte, protocol.ChallengeBytes)
 		rand.Read(b)
-		f.challenge = base64.StdEncoding.EncodeToString(b)
+		f.challenge = hex.EncodeToString(b)
 		reply(map[string]any{"challenge": f.challenge, "expires": time.Now().Add(time.Minute).UTC().Format(time.RFC3339)})
 	case r.Method == "POST" && r.URL.Path == "/v1/login":
 		var env protocol.Envelope

@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"crypto/mldsa"
-	"encoding/base64"
 	"errors"
 	"strings"
 )
@@ -12,7 +11,8 @@ const (
 	TypeAuth  = "application/vnd.pasteless.auth.v1+json"
 	TypeLogin = "application/vnd.pasteless.login.v1+json"
 
-	// ChallengeBytes is the size of a challenge that a server makes.
+	// ChallengeBytes is the size of a challenge that a server makes. The text is
+	// 2 * ChallengeBytes lowercase hex digits.
 	ChallengeBytes = 32
 	maxHost        = 253
 )
@@ -95,9 +95,8 @@ func checkHost(h string) error {
 }
 
 func checkChallenge(c string) error {
-	b, err := base64.StdEncoding.Strict().DecodeString(c)
-	if err != nil || len(b) != ChallengeBytes {
-		return errors.New("auth: the challenge is 32 bytes in base64")
+	if !isHex(c, 2*ChallengeBytes) {
+		return errors.New("auth: the challenge is 64 lowercase hex digits")
 	}
 	return nil
 }
