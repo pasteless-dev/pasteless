@@ -68,6 +68,9 @@ func TestStatusLines(t *testing.T) {
 			"couldyou: ignored dev:1 (runner stopped)\ncouldyou: nothing ran; you can send the request again\n"},
 		{"unknown key", answer{errCode: protocol.ErrUnknownKey}, "couldyou: rejected (unknown key)\n"},
 		{"not member", answer{errCode: protocol.ErrNotMember}, "couldyou: rejected (not a member)\n"},
+		{"login expired", answer{errCode: protocol.ErrLoginExpired},
+			"couldyou: rejected (login expired)\ncouldyou: ask the user to run pasteless login\n"},
+		{"blocked", answer{errCode: protocol.ErrBlocked}, "couldyou: rejected (key blocked)\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -11,6 +11,7 @@ type Frame struct {
 	Ref  *uint64 `json:"ref,omitempty"`  // chosen by the asker
 	Conn *uint64 `json:"conn,omitempty"` // set by the relay or the server
 
+	Auth         *AuthFrame       `json:"auth,omitempty"`
 	Hello        *Hello           `json:"hello,omitempty"`
 	Sealed       *Sealed          `json:"sealed,omitempty"`
 	Decision     *DecisionFrame   `json:"decision,omitempty"`
@@ -29,6 +30,12 @@ type Frame struct {
 
 // Empty is the body of a question with no field.
 type Empty struct{}
+
+// AuthFrame carries a signed `auth` message. It is the first frame of a client
+// on a connection to a server (ADR 0046).
+type AuthFrame struct {
+	Envelope Envelope `json:"envelope"`
+}
 
 // DecisionFrame carries a signed decision, with the environment in clear
 // so that it reaches the runner.
@@ -116,6 +123,10 @@ const (
 	ErrUnknownKey   = "unknown-key"
 	ErrNotMember    = "not-member"
 	ErrUnknownID    = "unknown-id"
+
+	// Added by ADR 0046: a server sends these.
+	ErrLoginExpired = "login-expired" // the link of the key to an account ended
+	ErrBlocked      = "blocked"       // the server blocks the key (design 5.12)
 )
 
 // ErrorFrame: "I refused your message for this reason".
@@ -126,6 +137,7 @@ type ErrorFrame struct {
 
 // Kinds of frames, as the names of their body keys.
 const (
+	KindAuth         = "auth"
 	KindHello        = "hello"
 	KindSealed       = "sealed"
 	KindDecision     = "decision"
@@ -149,7 +161,7 @@ func (f *Frame) Kind() string {
 		kind string
 		set  bool
 	}{
-		{KindHello, f.Hello != nil}, {KindSealed, f.Sealed != nil}, {KindDecision, f.Decision != nil},
+		{KindAuth, f.Auth != nil}, {KindHello, f.Hello != nil}, {KindSealed, f.Sealed != nil}, {KindDecision, f.Decision != nil},
 		{KindJoin, f.Join != nil}, {KindPolicy, f.Policy != nil}, {KindKeyrings, f.Keyrings != nil},
 		{KindWait, f.Wait != nil}, {KindGet, f.Get != nil}, {KindKeyring, f.Keyring != nil},
 		{KindWatch, f.Watch != nil}, {KindEnvironments, f.Environments != nil},
@@ -173,6 +185,8 @@ func (f *Frame) Validate() error {
 		return errors.New("frame: exactly one body is needed")
 	}
 	switch kind {
+	case KindAuth:
+		return checkEnvelope(&f.Auth.Envelope)
 	case KindHello:
 		return f.Hello.Validate()
 	case KindSealed:
@@ -227,7 +241,7 @@ func (f *Frame) Validate() error {
 	case KindError:
 		if !oneOf(f.Error.Code, ErrBadFrame, ErrForbidden, ErrTooLarge, ErrUnsupportedVersion,
 			ErrOffline, ErrPending, ErrUnknownBlob, ErrUnknownKeyring, ErrNameTaken,
-			ErrNoAdvisor, ErrBusy, ErrBadRequest, ErrBadSignature, ErrUnknownKey, ErrNotMember, ErrUnknownID) {
+			ErrNoAdvisor, ErrBusy, ErrBadRequest, ErrBadSignature, ErrUnknownKey, ErrNotMember, ErrUnknownID, ErrLoginExpired, ErrBlocked) {
 			return fmt.Errorf("error: unknown code %q", f.Error.Code)
 		}
 		return checkText("error: text", f.Error.Text, MaxText, false)
@@ -314,6 +328,9 @@ func (f *Frame) Line() ([]byte, error) {
 // to a relay or a server (ADR 0007). It does not look at signatures.
 func (f *Frame) MaySend(role Role) bool {
 	kind := f.Kind()
+	if kind == KindAuth {
+		return false // a server reads `auth` before any other frame; a relay has no use for it
+	}
 	if kind == KindHello {
 		return f.Hello.Role == role
 	}

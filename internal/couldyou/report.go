@@ -20,6 +20,8 @@ var reasons = map[string]string{
 	protocol.ErrUnknownKey:     "unknown key",
 	protocol.ErrNotMember:      "not a member",
 	protocol.ErrUnknownID:      "unknown id",
+	protocol.ErrLoginExpired:   "login expired",
+	protocol.ErrBlocked:        "key blocked",
 	protocol.ErrUnknownKeyring: "unknown keyring",
 }
 
@@ -43,7 +45,11 @@ func Report(r *Result) (lines []string, exit int) {
 		if !ok {
 			why = r.Reason
 		}
-		return []string{p + "rejected" + parens(why)}, NoResult
+		lines := []string{p + "rejected" + parens(why)}
+		if r.Reason == protocol.ErrLoginExpired {
+			lines = append(lines, p+"ask the user to run pasteless login")
+		}
+		return lines, NoResult
 	}
 	st := r.Status
 	switch st.Status {

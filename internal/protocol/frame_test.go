@@ -32,6 +32,7 @@ func allFrames(t *testing.T) map[string]*Frame {
 	env := sampleSigned(t)
 	pol := PolicyFrame{Env: "prod", Org: h("a"), Version: 3, Envelope: env}
 	return map[string]*Frame{
+		KindAuth:         {Auth: &AuthFrame{Envelope: env}},
 		KindHello:        {Hello: &Hello{Protocol: []int{1}, Role: RoleRunner, Env: "prod"}},
 		KindSealed:       {Sealed: sampleSealed(t), Ref: u(7), Conn: u(2)},
 		KindDecision:     {Decision: &DecisionFrame{Env: "prod", Envelope: env}},
@@ -204,9 +205,9 @@ func TestMaySend(t *testing.T) {
 			t.Errorf("case %d: %s may send %s: %v, want %v", i, k.who, k.f.Kind(), got, k.want)
 		}
 	}
-	// No role may send an `online` frame, or a frame with no body.
+	// No role may send an `online` frame, an `auth` frame (a relay has no use for it), or a frame with no body.
 	for _, r := range []Role{RoleRequester, RoleRunner, RoleDevice} {
-		if fs[KindOnline].MaySend(r) || (&Frame{}).MaySend(r) {
+		if fs[KindOnline].MaySend(r) || fs[KindAuth].MaySend(r) || (&Frame{}).MaySend(r) {
 			t.Errorf("%s", r)
 		}
 	}
@@ -252,7 +253,7 @@ func allFramesForFuzz() []*Frame {
 
 func TestErrorCodesOfADR0012(t *testing.T) {
 	for _, code := range []string{ErrBadRequest, ErrBadSignature, ErrUnknownKey,
-		ErrNotMember, ErrUnknownID} {
+		ErrNotMember, ErrUnknownID, ErrLoginExpired, ErrBlocked} {
 		line := []byte(`{"error":{"code":"` + code + `","text":"x"}}`)
 		f, err := ParseFrame(line)
 		if err != nil {
