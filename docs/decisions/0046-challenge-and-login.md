@@ -180,3 +180,5 @@ Note (2026-12-07): The challenge is 64 lowercase hex digits (32 random bytes), n
 Note (2026-12-07): The first note is not exact. The full public key in `sign` has the prefix `mldsa44:`, then the key as lowercase hex. This is the form of the full key in the keyrings and in `join`. The test vectors in `testdata/vectors/messages.json` show it.
 
 Note (2026-12-07): ADR 0047 (accepted) answers the open question about a second device of a user whose account has a user keyring: `pasteless join` can replace the keyring of a machine, with an invite.
+
+Note (2026-12-07): The open question about a squatted account is closed. The reset of an account is a procedure of the server, and it does not change what a client verifies or trusts. It belongs to a proprietary repository, so it is not recorded here.
