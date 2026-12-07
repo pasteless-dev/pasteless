@@ -1248,7 +1248,17 @@ network.
 ### 5.10 `pasteless login`
 
 `pasteless login` connects an approval UI to an account on
-pasteless.dev. ADR 0046 defines the messages of the login.
+pasteless.dev. ADR 0046 defines the messages of the login. ADR 0047
+(accepted) lets `pasteless join` replace the keyring of a machine that has one,
+so that this machine can become a device of another keyring.
+
+The user runs `pasteless invite --device` on a device of the keyring, copies
+the string to the machine, and runs `pasteless join STRING` there. The
+command lists what the machine loses (the requesters, the runners and the
+devices of its keyring), cannot be undone, and asks to confirm. With no
+terminal, it stops. Open: a message from the server to the first device ("a
+device wants to join"), and a QR code of the invite (about 1,024 characters)
+for the mobile app.
 
 - **The command.** `pasteless login` prints the URL, the code, the name of
   the device and the first 16 digits of its key id, then waits. It does not

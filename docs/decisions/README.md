@@ -56,3 +56,4 @@ wins.
 | [0044](0044-advisors-are-the-only-advice.md) | Advisors are the only way to get advice | accepted |
 | [0045](0045-requester-keys-do-not-expire.md) | Requester keys do not expire | accepted |
 | [0046](0046-challenge-and-login.md) | The challenge and the login | accepted |
+| [0047](0047-join-replaces-the-keyring.md) | `pasteless join` replaces the keyring of a machine | accepted |
