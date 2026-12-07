@@ -304,11 +304,7 @@ func findRunner(env string, user *keyring.UserChain, orgs []*keyring.OrgChain) (
 
 // checkOwnKey says why the key of this requester is not valid, or nil.
 func (c *Client) checkOwnKey(user *keyring.UserChain) error {
-	_, err := user.Latest().Requester(c.key.KeyID(), c.now())
-	switch {
-	case errors.Is(err, keyring.ErrExpiredKey):
-		return fail("the key of this requester is not valid (expired key): ask the user for a new invite")
-	case err != nil:
+	if _, err := user.Latest().Requester(c.key.KeyID()); err != nil {
 		return fail("the key of this requester is not valid (unknown key): ask the user for a new invite")
 	}
 	return nil

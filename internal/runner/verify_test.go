@@ -69,9 +69,8 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	qpub, qx := w.req.PublicKeys()
-	exp := w.now.Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
 	v, err := id.User.Propose(id.Device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: "sandbox", Expires: &exp})
+		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: "sandbox"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,11 +189,11 @@ func TestCheckRefusals(t *testing.T) {
 			t.Errorf("%s: got %v %+v, want %s", c.name, ref, v, c.code)
 		}
 	}
-	// A key that has expired.
+	// A requester key does not expire.
 	ver := w.verifier()
-	ver.Now = func() time.Time { return w.now.Add(8 * 24 * time.Hour) }
-	if _, ref := ver.Check(w.request(nil)); ref == nil || ref.Code != protocol.ErrExpiredKey {
-		t.Errorf("expired: %v", ref)
+	ver.Now = func() time.Time { return w.now.Add(365 * 24 * time.Hour) }
+	if _, ref := ver.Check(w.request(nil)); ref != nil {
+		t.Errorf("a year later: %v", ref)
 	}
 	// The wrong kind of sealed envelope.
 	s := w.request(nil)
@@ -344,9 +343,8 @@ func (w *world) addMember(name string) *member {
 	}
 	m := &member{chain: other.User, device: other.Device, req: newKey(w.t)}
 	qpub, qx := m.req.PublicKeys()
-	exp := w.now.Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
 	v, err := m.chain.Propose(m.device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: name + " sandbox", Expires: &exp})
+		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: name + " sandbox"})
 	if err != nil {
 		w.t.Fatal(err)
 	}

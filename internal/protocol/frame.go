@@ -114,7 +114,6 @@ const (
 	ErrBadRequest   = "bad-request"
 	ErrBadSignature = "bad-signature"
 	ErrUnknownKey   = "unknown-key"
-	ErrExpiredKey   = "expired-key"
 	ErrNotMember    = "not-member"
 	ErrUnknownID    = "unknown-id"
 )
@@ -228,7 +227,7 @@ func (f *Frame) Validate() error {
 	case KindError:
 		if !oneOf(f.Error.Code, ErrBadFrame, ErrForbidden, ErrTooLarge, ErrUnsupportedVersion,
 			ErrOffline, ErrPending, ErrUnknownBlob, ErrUnknownKeyring, ErrNameTaken,
-			ErrNoAdvisor, ErrBusy, ErrBadRequest, ErrBadSignature, ErrUnknownKey, ErrExpiredKey, ErrNotMember, ErrUnknownID) {
+			ErrNoAdvisor, ErrBusy, ErrBadRequest, ErrBadSignature, ErrUnknownKey, ErrNotMember, ErrUnknownID) {
 			return fmt.Errorf("error: unknown code %q", f.Error.Code)
 		}
 		return checkText("error: text", f.Error.Text, MaxText, false)

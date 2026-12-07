@@ -412,9 +412,8 @@ In order of importance:
    for this case.
 2. **A stolen requester key.** A person who copies a requester key out
    of a sandbox can send requests as that agent. This stops when the
-   user removes the key, or at most 7 days after the key joined. Each
-   of these requests still needs an approval. The review shows the
-   requester and its user.
+   user removes the key. Each of these requests still needs an
+   approval. The review shows the requester and its user.
 3. **Which agent holds a requester key.** A requester key is a file in
    a sandbox. A user can copy it to another sandbox, or let another
    agent use it. Pasteless cannot prove which agent, or which agent
@@ -813,7 +812,7 @@ exact lines.
 | `declined ID` | A device declined it. |
 | `declined ID (REASON)` | The approval UI declined it because the advisor judged the declaration wrong, for example `the advisor judges this command irreversible`. Nothing ran. |
 | `rejected ID (REASON)` | Not run: `too long`, `control characters`, `diff too large`, `mode not allowed`, `no policy`, or a wrong declaration, for example `declared read, but kubectl delete writes`. |
-| `rejected (REASON)` | Not queued, no id: `unknown environment`, `environment offline`, `unknown key`, `expired key`, `not a member`, `bad signature`. `couldyou` also uses this line when it refuses a request before it sends it, for example for an unknown environment, a `why` that is too long or a requester that has not joined. |
+| `rejected (REASON)` | Not queued, no id: `unknown environment`, `environment offline`, `unknown key`, `not a member`, `bad signature`. `couldyou` also uses this line when it refuses a request before it sends it, for example for an unknown environment, a `why` that is too long or a requester that has not joined. |
 | `ignored ID (runner stopped)` | The runner stopped before a decision. Nothing ran. |
 
 ### 4.9 The links
@@ -1002,7 +1001,7 @@ A version:
  "first": "sha256:<pin>",
  "changes": [
    {"add": "requester", "key": "mldsa44:…", "enc": "mlkem768x25519:…",
-    "name": "nas sandbox", "expires": "2026-12-03T12:00:00Z"},
+    "name": "nas sandbox"},
    {"remove": "device", "key": "mldsa44:…"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
@@ -1012,8 +1011,7 @@ The state that the changes give:
 ```json
 {"name": "alice",
  "devices":    [{"key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "laptop"}],
- "requesters": [{"key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "nas sandbox",
-                 "expires": "2026-12-03T12:00:00Z"}],
+ "requesters": [{"key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "nas sandbox"}],
  "orgs":       [{"pin": "sha256:…", "name": "acme"}]}
 ```
 
@@ -1102,7 +1100,6 @@ When a request or a decision comes:
    pasteless.dev or through the relay. It verifies the chain from the pin,
    and keeps it.
 4. The key must be in the user keyring, and must not be in `excluded`.
-   A requester key must not be expired: else `rejected (expired key)`.
 5. The roles of the member decide what the key may do (section 6.10).
 
 Thus a runner keeps only the user keyrings of the users who use it.
@@ -1299,13 +1296,8 @@ pasteless.dev.
   nothing to recover on the runners. A block does not reach a local
   runner, which gets messages through the relay.
 - A removed key never comes back. Make a new key.
-- A requester key expires 7 days after it joined, whether it is used
-  or not. Use does not make the key live longer: a thief who uses a
-  stolen key does not keep it alive. One day before the expiry,
-  `couldyou` adds a line to each status: "this key expires on DATE; ask
-  the user for a new invite". After the expiry, the user makes a new
-  invite and the sandbox joins again with a new key. Automatic rotation
-  is open question 7.13.
+- A requester key does not expire (ADR 0045). It stays valid until the
+  user removes it. The user removes a requester that they do not use.
 
 **Recovery:**
 
@@ -1904,8 +1896,7 @@ sessions. A one-time invite then does not work for each session.
   key then lives in the settings of the cloud environment. Verify who
   can read these variables.
 - This breaks the rule that the private key never leaves the sandbox
-  (section 5.8). With keys that expire after 7 days, the user must also
-  update the variable each week.
+  (section 5.8).
 
 ### 7.5 History readers in an organization
 
@@ -2019,31 +2010,6 @@ identity system holds (section 3.4, item 14). Two ways reduce the risk:
 - **Recommendation:** not in version 1, which builds personal use.
   Decide with the first organization. The format must allow several
   signatures on a version from the start: DSSE already does.
-
-### 7.13 Automatic rotation of requester keys (later)
-
-In version 1, the user makes a new invite every 7 days for each
-sandbox. Automatic rotation can remove this work:
-
-1. Before the expiry, `couldyou` makes a new key and signs it with the
-   old key.
-2. The approval UI signs a version of the user keyring that replaces
-   the old key with the new key. It does this without a question to the
-   user, with two rules: a key can be replaced only one time, and the
-   old key stops at once.
-
-This also finds a theft. If a thief and the sandbox have the same key,
-only one of them can rotate it. If the thief rotates first, the sandbox
-gets `unknown key`, and the user sees it. If the thief rotates after
-the sandbox, the approval UI sees a second rotation of the same key,
-and alerts the user.
-
-Limits: the approval UI must run at the time of the rotation, else the
-key expires and the user joins again. A hosted sandbox with its key in
-a variable of the cloud environment (open question 7.4) cannot change
-that variable itself.
-
-- **Recommendation:** add it after version 1.
 
 ### 7.14 Aliases for environments (later)
 
@@ -2352,6 +2318,8 @@ it now.
   design simple. Also, in personal use only a device could sign the
   freshness, and a stolen device can sign it too. A separate key for
   freshness can come later (open question 7.7).
-- **Requester keys that live while they are used.** A thief who uses a
-  stolen key would keep it alive. A key expires 7 days after it
-  joined.
+- **Requester keys that expire.** A weekly invite is a burden for the
+  user, and a hosted sandbox needs a new variable each week. A renewal
+  does not find a theft: the stolen key and the real key look the same.
+  Each request needs an approval, and the user can remove the key
+  (ADR 0045).

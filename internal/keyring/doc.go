@@ -107,13 +107,6 @@ func CheckRoles(roles []string) error {
 	return nil
 }
 
-func checkExpiry(t time.Time) error {
-	if t.IsZero() || t.Location() != time.UTC || t.Nanosecond() != 0 {
-		return errors.New("keyring: expires must be a UTC time in whole seconds, written with Z")
-	}
-	return nil
-}
-
 func sortedKeys[V any](m map[protocol.SigKey]V) []protocol.SigKey {
 	out := make([]protocol.SigKey, 0, len(m))
 	for k := range m {

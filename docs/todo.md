@@ -70,7 +70,6 @@ says where the options are.
 | Admin control of devices and requesters | [design 7.10](design.md#710-admin-control-of-devices-and-requesters-later) | later |
 | Proof of the agent provider | [design 7.11](design.md#711-proof-of-the-agent-provider-later) | later |
 | Admin keys held by automation | [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
-| Automatic rotation of requester keys | [design 7.13](design.md#713-automatic-rotation-of-requester-keys-later) | later |
 | Aliases for environments | [design 7.14](design.md#714-aliases-for-environments-later) | later |
 | `couldyou mcp` | [design 7.15](design.md#715-couldyou-mcp-later) | later |
 | Checks after the run (strace) | [design 7.16](design.md#716-checks-after-the-run-later) | later |
@@ -88,7 +87,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | `golang.org/x/crypto` or AES-256-GCM; a way to change suites later | [ADR 0002](decisions/0002-encryption-format.md) | later |
 | Use a library for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | later |
 | A closed list of groups and names for `facts`; the schema as a table in the design | [ADR 0005](decisions/0005-message-schema-details.md) | later |
-| `set roles` with an empty list; remove an expired requester; rotation as a change kind | [ADR 0006](decisions/0006-keyring-format.md) | later |
+| `set roles` with an empty list; rotation as a change kind | [ADR 0006](decisions/0006-keyring-format.md) | later |
 | Is `watch` necessary; can a requester upload its keyring; check that only the relay sets `conn` | [ADR 0007](decisions/0007-wire-frames.md) | v1 |
 | `watch` gives the reviews once: new reviews reach devices through the routing of the relay, not through `watch` | [ADR 0007](decisions/0007-wire-frames.md) | v1 |
 | The relay tests wait with a fixed sleep (`settle`) for the relay to process frames: use a barrier, as a question that the relay answers | [ADR 0008](decisions/0008-relay-behavior.md) | later |
@@ -104,7 +103,8 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Large outputs: several blobs, or a limit from the policy | ADR 0012 | later |
 | The runner never removes old requests, statuses and blobs | ADR 0012 | later |
 | Exit code 125 for `withheld` | ADR 0012 | later |
-| The requester key lasts 7 days and has no rotation | ADR 0012, ADR 0011 | v1 |
+| No auto-accept for a requester that had no approved request for 14 days, and a fact with the time since its last use (needs the field `at` in the record) | [ADR 0045](decisions/0045-requester-keys-do-not-expire.md) | later |
+| The approval UI cannot remove a requester (a requester key does not expire) | [ADR 0045](decisions/0045-requester-keys-do-not-expire.md) | v1 |
 | Records are written but not sent | ADR 0012 | v1 |
 | Plain text approval UI: a review that the runner replaces while the user types an answer gets that answer | [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | Plain text approval UI: show the result of a request (`done`, the exit code) and reconnect to the relay when it drops | ADR 0012 | later |
