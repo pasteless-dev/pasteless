@@ -57,8 +57,8 @@ func newUser(t *testing.T, seed string) (*UserChain, *mldsa.PrivateKey) {
 	return c, k
 }
 
-func addRequester(seed string, expires time.Time) UserChange {
-	return UserChange{Add: "requester", Key: kid(seed), Enc: xid(seed), Name: seed, Expires: &expires}
+func addRequester(seed string) UserChange {
+	return UserChange{Add: "requester", Key: kid(seed), Enc: xid(seed), Name: seed}
 }
 
 func addDevice(seed string) UserChange {
@@ -70,8 +70,7 @@ func TestUserChain(t *testing.T) {
 	if c.Version() != 1 || c.Latest().Name != "alice" || len(c.Latest().Devices) != 1 {
 		t.Fatalf("%+v", c.Latest())
 	}
-	exp := t0.Add(7 * 24 * time.Hour)
-	v2 := must(c.Propose(laptop, addRequester("sandbox", exp), addDevice("phone")))
+	v2 := must(c.Propose(laptop, addRequester("sandbox"), addDevice("phone")))
 	if err := c.Append(v2); err != nil {
 		t.Fatal(err)
 	}
@@ -96,22 +95,18 @@ func TestUserChain(t *testing.T) {
 	if c2.Pin() != c.Pin() || c2.Latest().Hash() != c.Latest().Hash() {
 		t.Error("holders differ")
 	}
-	// Requester expiry.
-	if _, err := c.State(2).Requester(kid("sandbox").ID(), t0); err != nil {
+	// A requester does not expire.
+	if _, err := c.State(2).Requester(kid("sandbox").ID()); err != nil {
 		t.Error(err)
 	}
-	if _, err := c.State(2).Requester(kid("sandbox").ID(), exp); !errors.Is(err, ErrExpiredKey) {
-		t.Errorf("at the expiry: %v", err)
-	}
-	if _, err := c.State(2).Requester(kid("nobody").ID(), t0); !errors.Is(err, ErrUnknownKey) {
+	if _, err := c.State(2).Requester(kid("nobody").ID()); !errors.Is(err, ErrUnknownKey) {
 		t.Errorf("unknown: %v", err)
 	}
 }
 
 func TestUserChainRefusals(t *testing.T) {
 	c, laptop := newUser(t, "alice")
-	exp := t0.Add(7 * 24 * time.Hour)
-	v2 := must(c.Propose(laptop, addDevice("phone"), addRequester("sandbox", exp)))
+	v2 := must(c.Propose(laptop, addDevice("phone"), addRequester("sandbox")))
 	if err := c.Append(v2); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +172,7 @@ func TestUserChainRefusals(t *testing.T) {
 		if _, err := c1.Propose(l, addDevice("phone")); err == nil {
 			t.Fatal("re-added a device")
 		}
-		if _, err := c1.Propose(l, addRequester("phone", exp)); err == nil {
+		if _, err := c1.Propose(l, addRequester("phone")); err == nil {
 			t.Fatal("re-added as a requester")
 		}
 	})
@@ -194,21 +189,24 @@ func TestUserChainRefusals(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a requester with expires", func(t *testing.T) {
+		change := `{"add":"requester","key":"` + string(kid("a")) + `","enc":"` + string(xid("a")) +
+			`","name":"a","expires":"2026-12-04T12:00:00Z"}`
+		line := `{"version":1,"previous":null,"first":null,"changes":[` + change + `],"state":"sha256:` +
+			strings.Repeat("0", 64) + `"}`
+		var v UserVersion
+		if err := protocol.Unmarshal([]byte(line), &v); err == nil {
+			t.Error("the field expires is accepted")
+		}
+	})
 	t.Run("bad changes", func(t *testing.T) {
-		exp := exp
-		local := exp.In(time.FixedZone("x", 3600))
-		frac := exp.Add(time.Millisecond)
 		for name, ch := range map[string]UserChange{
-			"nothing":              {},
-			"add and remove":       {Add: "device", Remove: "device", Key: kid("a"), Enc: xid("a"), Name: "a"},
-			"device with expires":  {Add: "device", Key: kid("a"), Enc: xid("a"), Name: "a", Expires: &exp},
-			"requester no expires": {Add: "requester", Key: kid("a"), Enc: xid("a"), Name: "a"},
-			"extra field":          {Remove: "device", Key: kid("a"), Name: "x"},
-			"unknown kind":         {Add: "robot", Key: kid("a")},
-			"bad key":              {Add: "device", Key: "mldsa44:00", Enc: xid("a"), Name: "a"},
-			"local time":           {Add: "requester", Key: kid("a"), Enc: xid("a"), Name: "a", Expires: &local},
-			"fractional time":      {Add: "requester", Key: kid("a"), Enc: xid("a"), Name: "a", Expires: &frac},
-			"control in name":      {Add: "device", Key: kid("a"), Enc: xid("a"), Name: "a\nb"},
+			"nothing":         {},
+			"add and remove":  {Add: "device", Remove: "device", Key: kid("a"), Enc: xid("a"), Name: "a"},
+			"extra field":     {Remove: "device", Key: kid("a"), Name: "x"},
+			"unknown kind":    {Add: "robot", Key: kid("a")},
+			"bad key":         {Add: "device", Key: "mldsa44:00", Enc: xid("a"), Name: "a"},
+			"control in name": {Add: "device", Key: kid("a"), Enc: xid("a"), Name: "a\nb"},
 		} {
 			if _, err := c.Propose(laptop, ch); err == nil {
 				t.Errorf("%s: accepted", name)
@@ -226,13 +224,11 @@ func must0(err error) {
 // Changes to a signed version, made after signing, must be refused.
 func TestUserVersionTampering(t *testing.T) {
 	c, laptop := newUser(t, "alice")
-	exp := t0.Add(24 * time.Hour)
-	good := must(c.Propose(laptop, addRequester("sandbox", exp)))
+	good := must(c.Propose(laptop, addRequester("sandbox")))
 	payload, _ := good.Bytes()
 	for name, edit := range map[string]func(string) string{
 		"state hash": func(s string) string { return strings.Replace(s, `"state":"sha256:`, `"state":"sha256:0`, 1)[:len(s)] },
 		"name":       func(s string) string { return strings.Replace(s, `"name":"sandbox"`, `"name":"sandboy"`, 1) },
-		"expires":    func(s string) string { return strings.Replace(s, "2026-11-28", "2027-11-28", 1) },
 	} {
 		p := edit(string(payload))
 		if p == string(payload) {
@@ -259,7 +255,7 @@ func TestStateHashIsStable(t *testing.T) {
 	// If this test fails after a change, the format changed.
 	s := &UserState{Name: "alice",
 		Devices:    []Device{{kid("d"), xid("d"), "laptop"}},
-		Requesters: []Requester{{kid("r"), xid("r"), "sandbox", t0}},
+		Requesters: []Requester{{kid("r"), xid("r"), "sandbox"}},
 		Orgs:       []OrgRef{{protocol.Hash("sha256:" + strings.Repeat("a", 64)), "acme"}}}
 	h := s.Hash()
 	if !h.Valid() {

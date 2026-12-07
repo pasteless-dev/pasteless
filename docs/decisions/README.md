@@ -15,13 +15,13 @@ wins.
 | [0003](0003-dsse-envelope.md) | Signing envelope: DSSE | accepted |
 | [0004](0004-review-expiry.md) | Review expiry: 60 minutes, runner clock only | accepted |
 | [0005](0005-message-schema-details.md) | Message schema details that the design left open | accepted |
-| [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | accepted |
-| [0007](0007-wire-frames.md) | Wire frames and questions | accepted (0011 changes the `join` frame, 0012 adds error codes) |
+| [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | accepted (0045 removes `expires` of a requester) |
+| [0007](0007-wire-frames.md) | Wire frames and questions | accepted (0011 changes the `join` frame, 0012 adds error codes, 0045 removes `expired-key`) |
 | [0008](0008-relay-behavior.md) | Relay behavior | accepted (0015 renames `couldyou.sock`) |
 | [0009](0009-policy-message.md) | The policy message | accepted |
 | [0010](0010-key-and-state-storage.md) | Where keys and state are stored | accepted |
-| [0011](0011-invite-and-join.md) | The invite string and the `join` message | accepted |
-| [0012](0012-couldyou-and-runner.md) | `couldyou`, the runner and the plain text approval UI | accepted |
+| [0011](0011-invite-and-join.md) | The invite string and the `join` message | accepted (0045 removes the 7-day rule) |
+| [0012](0012-couldyou-and-runner.md) | `couldyou`, the runner and the plain text approval UI | accepted (0045 removes the 7-day rule and `expired-key`) |
 | [0013](0013-exposures.md) | Exposures: what a command may see of the host | accepted |
 | [0014](0014-verb-rules.md) | Verb rules | accepted |
 | [0015](0015-join-device-and-runner.md) | Join a device or a runner: `pasteless join`, and the name of the socket of the requesters | accepted |
@@ -54,3 +54,4 @@ wins.
 | [0042](0042-post-quantum-algorithms.md) | Post-quantum algorithms: ML-KEM for encryption, ML-DSA for signatures | accepted |
 | [0043](0043-network-exposure.md) | Network exposure: a command has no network by default | accepted |
 | [0044](0044-advisors-are-the-only-advice.md) | Advisors are the only way to get advice | accepted |
+| [0045](0045-requester-keys-do-not-expire.md) | Requester keys do not expire | accepted |

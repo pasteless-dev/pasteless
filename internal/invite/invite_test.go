@@ -415,8 +415,8 @@ func TestAcceptedChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch, err := acc.UserChanges(now)
-	if err != nil || len(ch) != 1 || ch[0].Add != "requester" || !ch[0].Expires.Equal(now.Add(7*24*time.Hour)) {
+	ch, err := acc.UserChanges()
+	if err != nil || len(ch) != 1 || ch[0].Add != "requester" {
 		t.Fatalf("%+v %v", ch, err)
 	}
 	if _, err := acc.OrgChanges(nil, false); err == nil {
@@ -452,16 +452,13 @@ func TestJoinWithKeyrings(t *testing.T) {
 	f, _ := NewJoin(req, joiner("sandbox", req))
 	acc, err := handle(t, inv, f, func(k protocol.SigKey) bool { _, ok := user.Latest().Device(k.ID()); return ok })
 	must0(err)
-	ch, _ := acc.UserChanges(now)
+	ch, _ := acc.UserChanges()
 	v2, err := user.Propose(adminKey, ch...)
 	must0(err)
 	must0(user.Append(v2))
 	key := acc.Key
-	if !InUserChain(user, req, key, now) {
+	if !InUserChain(user, req, key) {
 		t.Error("the requester does not find its key")
-	}
-	if InUserChain(user, req, key, now.Add(8*24*time.Hour)) {
-		t.Error("the requester finds an expired key")
 	}
 
 	// device
@@ -469,14 +466,14 @@ func TestJoinWithKeyrings(t *testing.T) {
 	f, _ = NewJoin(dev, joiner("phone", dev))
 	acc, err = handle(t, inv, f, nil)
 	must0(err)
-	ch, _ = acc.UserChanges(now)
+	ch, _ = acc.UserChanges()
 	v3, err := user.Propose(adminKey, ch...)
 	must0(err)
 	must0(user.Append(v3))
-	if !InUserChain(user, dev, acc.Key, now) {
+	if !InUserChain(user, dev, acc.Key) {
 		t.Error("the device does not find its key")
 	}
-	if InUserChain(user, req, acc.Key, now) {
+	if InUserChain(user, req, acc.Key) {
 		t.Error("a device was found as a requester")
 	}
 

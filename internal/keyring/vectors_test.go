@@ -5,7 +5,6 @@ import (
 	"flag"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
@@ -62,7 +61,6 @@ func craftUser(c *UserChain, signer string, mutate func(*UserVersion), changes .
 }
 
 func vectorCases(t *testing.T) []vectorCase {
-	exp := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	var cases []vectorCase
 	okUser := func(name string, c *UserChain) {
 		cases = append(cases, vectorCase{Name: name, Kind: "user", Chain: c.Envelopes(), Expect: "ok",
@@ -74,7 +72,7 @@ func vectorCases(t *testing.T) []vectorCase {
 
 	// A valid user chain of 3 versions.
 	alice, _ := newUser(t, "alice")
-	must0(alice.Append(must(alice.Propose(ed("alice-laptop"), addDevice("alice-phone"), addRequester("sandbox", exp)))))
+	must0(alice.Append(must(alice.Propose(ed("alice-laptop"), addDevice("alice-phone"), addRequester("sandbox")))))
 	must0(alice.Append(must(alice.Propose(ed("alice-phone"), UserChange{Remove: "device", Key: kid("alice-laptop")},
 		UserChange{Add: "org", Pin: h("a"), Name: "acme"}))))
 	okUser("user chain, 3 versions", alice)

@@ -136,7 +136,7 @@ func (w *world) startApprover() {
 			if err != nil {
 				continue
 			}
-			changes, err := acc.UserChanges(w.now())
+			changes, err := acc.UserChanges()
 			if err != nil {
 				continue
 			}

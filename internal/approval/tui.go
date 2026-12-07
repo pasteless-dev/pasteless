@@ -1130,13 +1130,8 @@ func (m *tuiModel) whoLines() []string {
 		l = append(l, fmt.Sprintf("  %-24s %s%s", safe(d.Name), shortKey(d.Key), mark))
 	}
 	section("Agents (the requesters of your sandboxes)")
-	now := m.now()
 	for _, r := range us.Requesters {
-		valid := "valid until " + r.Expires.Local().Format("2006-01-02")
-		if !now.Before(r.Expires) {
-			valid = styleBad.Render("expired")
-		}
-		l = append(l, fmt.Sprintf("  %-24s %s  %s", safe(r.Name), shortKey(r.Key), valid))
+		l = append(l, fmt.Sprintf("  %-24s %s", safe(r.Name), shortKey(r.Key)))
 	}
 	if len(us.Requesters) == 0 {
 		l = append(l, styleDim.Render("  none"))

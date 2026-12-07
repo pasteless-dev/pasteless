@@ -113,10 +113,8 @@ func (v *Verifier) Check(s *protocol.Sealed) (*Verified, *Refusal) {
 	if err != nil {
 		return nil, refuse(protocol.ErrUnknownKey, "the user keyring is not known")
 	}
-	rq, err := us.Requester(key, v.now())
+	rq, err := us.Requester(key)
 	switch {
-	case errors.Is(err, keyring.ErrExpiredKey):
-		return nil, refuse(protocol.ErrExpiredKey, "the key has expired")
 	case err != nil || !member.KeyAllowed(key):
 		return nil, refuse(protocol.ErrUnknownKey, "the key is not in the keyring")
 	}

@@ -85,8 +85,8 @@ func TestEscAddsNoRequester(t *testing.T) {
 	}
 }
 
-// An expired requester keeps its name in the keyring. Its sandbox must join again with it.
-func TestAnExpiredRequesterDoesNotKeepItsName(t *testing.T) {
+// A requester keeps its name in the keyring, so a new requester cannot have it.
+func TestARequesterKeepsItsName(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
 	l.join()
@@ -94,11 +94,7 @@ func TestAnExpiredRequesterDoesNotKeepItsName(t *testing.T) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.m.u.requesterNameError("test sandbox"); err == nil {
-		t.Error("a requester that has not expired can have the name again")
-	}
-	d.m.u.o.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
-	if err := d.m.u.requesterNameError("test sandbox"); err != nil {
-		t.Errorf("an expired requester keeps its name: %v", err)
+		t.Error("a requester can have the name again")
 	}
 	if err := d.m.u.requesterNameError(""); err == nil {
 		t.Error("an empty name")

@@ -40,7 +40,6 @@ const (
 	SecretBytes     = 32
 	DefaultLifetime = 10 * time.Minute
 	MaxLifetime     = 24 * time.Hour
-	RequesterLife   = 7 * 24 * time.Hour // a requester key lives 7 days (design 5.12)
 	MaxPending      = 16
 	MaxFailures     = 5
 	MaxName         = 64 // characters
@@ -394,14 +393,13 @@ func equalPtr(a, b *string) bool {
 
 // UserChanges returns the change of a user keyring for an accepted
 // requester or device.
-func (a *Accepted) UserChanges(now time.Time) ([]keyring.UserChange, error) {
+func (a *Accepted) UserChanges() ([]keyring.UserChange, error) {
 	switch a.Invite.Kind {
 	case KindDevice:
 		return []keyring.UserChange{{Add: "device", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name}}, nil
 	case KindRequester:
-		exp := now.UTC().Add(RequesterLife).Truncate(time.Second)
 		return []keyring.UserChange{{Add: "requester", Key: a.Join.Key, Enc: a.Join.Enc,
-			Name: a.Join.Name, Expires: &exp}}, nil
+			Name: a.Join.Name}}, nil
 	}
 	return nil, fmt.Errorf("invite: a %s does not join a user keyring", a.Invite.Kind)
 }
@@ -447,7 +445,7 @@ func (a *Accepted) MemberUserChange() (keyring.UserChange, error) {
 
 // InUserChain reports whether the user keyring has the key that joined, as
 // the kind of invite says.
-func InUserChain(c *keyring.UserChain, iv *Invite, key protocol.SigKey, now time.Time) bool {
+func InUserChain(c *keyring.UserChain, iv *Invite, key protocol.SigKey) bool {
 	if c.Pin() != iv.Pin {
 		return false
 	}
@@ -457,7 +455,7 @@ func InUserChain(c *keyring.UserChain, iv *Invite, key protocol.SigKey, now time
 		_, ok := s.Device(key.ID())
 		return ok
 	case KindRequester:
-		_, err := s.Requester(key.ID(), now)
+		_, err := s.Requester(key.ID())
 		return err == nil
 	}
 	return false

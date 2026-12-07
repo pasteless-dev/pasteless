@@ -221,9 +221,8 @@ func (e *e2e) joinRequester() {
 		e.t.Fatal(err)
 	}
 	pub, x := k.PublicKeys()
-	exp := time.Now().Add(7 * 24 * time.Hour).UTC().Truncate(time.Second)
 	v, err := e.id.User.Propose(e.id.Device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewSigKey(pub), Enc: protocol.NewEncKey(x), Name: "sandbox", Expires: &exp})
+		Key: protocol.NewSigKey(pub), Enc: protocol.NewEncKey(x), Name: "sandbox"})
 	if err != nil {
 		e.t.Fatal(err)
 	}

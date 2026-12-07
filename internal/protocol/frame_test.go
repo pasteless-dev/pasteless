@@ -252,7 +252,7 @@ func allFramesForFuzz() []*Frame {
 
 func TestErrorCodesOfADR0012(t *testing.T) {
 	for _, code := range []string{ErrBadRequest, ErrBadSignature, ErrUnknownKey,
-		ErrExpiredKey, ErrNotMember, ErrUnknownID} {
+		ErrNotMember, ErrUnknownID} {
 		line := []byte(`{"error":{"code":"` + code + `","text":"x"}}`)
 		f, err := ParseFrame(line)
 		if err != nil {

@@ -18,7 +18,6 @@ var reasons = map[string]string{
 	protocol.ErrBadRequest:     "bad request",
 	protocol.ErrBadSignature:   "bad signature",
 	protocol.ErrUnknownKey:     "unknown key",
-	protocol.ErrExpiredKey:     "expired key",
 	protocol.ErrNotMember:      "not a member",
 	protocol.ErrUnknownID:      "unknown id",
 	protocol.ErrUnknownKeyring: "unknown keyring",

@@ -168,15 +168,13 @@ func (u *UI) acceptJoin(jf *protocol.JoinFrame) *invite.Accepted {
 }
 
 // requesterNameError says why a name of a requester is not valid, or returns nil. A
-// requester that has not expired must not have the name: an old requester can keep its name
-// in the keyring, and its sandbox must be able to join again (design 5.8).
+// requester of the keyring must not have the name (design 5.8).
 func (u *UI) requesterNameError(name string) error {
 	if invite.CheckName(name) != nil {
 		return fmt.Errorf("the name has 1 to %d characters, and no control character", invite.MaxName)
 	}
-	now := u.now()
 	for _, r := range u.id.User.Latest().Requesters {
-		if r.Name == name && now.Before(r.Expires) {
+		if r.Name == name {
 			return fmt.Errorf("a requester has the name \"%s\" already", safe(name))
 		}
 	}
@@ -229,7 +227,7 @@ func (u *UI) addJoined(acc *invite.Accepted) bool {
 
 // joinUserKey adds a requester or a device to the user keyring.
 func (u *UI) joinUserKey(acc *invite.Accepted) bool {
-	changes, err := acc.UserChanges(u.now())
+	changes, err := acc.UserChanges()
 	if err != nil {
 		u.printf("\nI cannot add this key: %v\n", err)
 		return false

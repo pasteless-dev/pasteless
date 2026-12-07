@@ -68,7 +68,6 @@ func TestStatusLines(t *testing.T) {
 			"couldyou: ignored dev:1 (runner stopped)\ncouldyou: nothing ran; you can send the request again\n"},
 		{"unknown key", answer{errCode: protocol.ErrUnknownKey}, "couldyou: rejected (unknown key)\n"},
 		{"not member", answer{errCode: protocol.ErrNotMember}, "couldyou: rejected (not a member)\n"},
-		{"expired key", answer{errCode: protocol.ErrExpiredKey}, "couldyou: rejected (expired key)\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -155,19 +154,6 @@ func TestNotJoined(t *testing.T) {
 	_, errs, code := w.couldyou("ls")
 	if !strings.HasPrefix(errs, "couldyou: rejected (this requester has not joined") || code != NoResult {
 		t.Fatalf("stderr %q, exit %d", errs, code)
-	}
-}
-
-func TestExpiredKey(t *testing.T) {
-	w := newWorld(t)
-	w.runner.connect()
-	w.join()
-	cfg := w.config()
-	cfg.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
-	var out, errb strings.Builder
-	code := Execute([]string{"--why", "a test", "ls"}, &out, &errb, cfg)
-	if !strings.Contains(errb.String(), "expired key") || code != NoResult {
-		t.Fatalf("stderr %q, exit %d", errb.String(), code)
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"crypto/mldsa"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
@@ -20,12 +19,11 @@ type Device struct {
 	Name string          `json:"name"`
 }
 
-// Requester is a requester of the user. It expires (design 5.12).
+// Requester is a requester of the user. It does not expire (ADR 0045).
 type Requester struct {
-	Key     protocol.SigKey `json:"key"`
-	Enc     protocol.EncKey `json:"enc"`
-	Name    string          `json:"name"`
-	Expires time.Time       `json:"expires"`
+	Key  protocol.SigKey `json:"key"`
+	Enc  protocol.EncKey `json:"enc"`
+	Name string          `json:"name"`
 }
 
 // OrgRef is an organization that the user trusts.
@@ -59,7 +57,6 @@ func (s *UserState) Hash() protocol.Hash {
 		e.str(string(r.Key))
 		e.str(string(r.Enc))
 		e.str(r.Name)
-		e.time(r.Expires)
 	}
 	e.num(uint64(len(s.Orgs)))
 	for _, o := range s.Orgs {
@@ -80,24 +77,17 @@ func (s *UserState) Device(key protocol.KeyID) (Device, bool) {
 }
 
 // Requester returns the requester with this key, if it is in the state
-// and has not expired at time now (design 5.6, step 4). The key expires at
-// its `expires` time.
-func (s *UserState) Requester(key protocol.KeyID, now time.Time) (Requester, error) {
+// (design 5.6, step 4).
+func (s *UserState) Requester(key protocol.KeyID) (Requester, error) {
 	for _, r := range s.Requesters {
 		if r.Key.ID() == key {
-			if !now.Before(r.Expires) {
-				return Requester{}, ErrExpiredKey
-			}
 			return r, nil
 		}
 	}
 	return Requester{}, ErrUnknownKey
 }
 
-var (
-	ErrUnknownKey = errors.New("keyring: unknown key")
-	ErrExpiredKey = errors.New("keyring: expired key")
-)
+var ErrUnknownKey = errors.New("keyring: unknown key")
 
 // ---- a version and its changes ----
 
@@ -105,21 +95,20 @@ var (
 // and Set is given, with the fields of its kind:
 //
 //	add device       key, enc, name
-//	add requester    key, enc, name, expires
+//	add requester    key, enc, name
 //	add org          pin, name
 //	remove device    key
 //	remove requester key
 //	remove org       pin
 //	set name         name
 type UserChange struct {
-	Add     string          `json:"add,omitempty"`
-	Remove  string          `json:"remove,omitempty"`
-	Set     string          `json:"set,omitempty"`
-	Key     protocol.SigKey `json:"key,omitempty"`
-	Enc     protocol.EncKey `json:"enc,omitempty"`
-	Name    string          `json:"name,omitempty"`
-	Expires *time.Time      `json:"expires,omitempty"`
-	Pin     protocol.Hash   `json:"pin,omitempty"`
+	Add    string          `json:"add,omitempty"`
+	Remove string          `json:"remove,omitempty"`
+	Set    string          `json:"set,omitempty"`
+	Key    protocol.SigKey `json:"key,omitempty"`
+	Enc    protocol.EncKey `json:"enc,omitempty"`
+	Name   string          `json:"name,omitempty"`
+	Pin    protocol.Hash   `json:"pin,omitempty"`
 }
 
 // UserVersion is one version of a user keyring (design 5.3, 5.4). The
@@ -139,7 +128,6 @@ const (
 	fKey = 1 << iota
 	fEnc
 	fName
-	fExpires
 	fPin
 )
 
@@ -153,9 +141,6 @@ func (c *UserChange) fields() int {
 	}
 	if c.Name != "" {
 		n |= fName
-	}
-	if c.Expires != nil {
-		n |= fExpires
 	}
 	if c.Pin != "" {
 		n |= fPin
@@ -177,7 +162,7 @@ func (c *UserChange) kind() (verb, what string, want int, err error) {
 	case c.Add == "device":
 		return "add", "device", fKey | fEnc | fName, nil
 	case c.Add == "requester":
-		return "add", "requester", fKey | fEnc | fName | fExpires, nil
+		return "add", "requester", fKey | fEnc | fName, nil
 	case c.Add == "org":
 		return "add", "org", fPin | fName, nil
 	case c.Remove == "device" || c.Remove == "requester":
@@ -210,11 +195,6 @@ func (c *UserChange) validate() error {
 	}
 	if c.Pin != "" && !c.Pin.Valid() {
 		return errors.New("keyring: bad pin")
-	}
-	if c.Expires != nil {
-		if err := checkExpiry(*c.Expires); err != nil {
-			return err
-		}
 	}
 	return checkName("name", c.Name, false)
 }
@@ -297,7 +277,7 @@ func (w *userWork) apply(c *UserChange) error {
 		if what == "device" {
 			w.devices[c.Key] = Device{c.Key, c.Enc, c.Name}
 		} else {
-			w.requesters[c.Key] = Requester{c.Key, c.Enc, c.Name, *c.Expires}
+			w.requesters[c.Key] = Requester{c.Key, c.Enc, c.Name}
 		}
 	case "remove device":
 		if _, ok := w.devices[c.Key]; !ok {

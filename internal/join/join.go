@@ -213,7 +213,7 @@ func joinDevice(ctx context.Context, o *Options, iv *invite.Invite) error {
 		if chain.Pin() != iv.Pin {
 			return false, errors.New("the relay sent a keyring with another pin")
 		}
-		return invite.InUserChain(chain, iv, key.SigKey(), o.now()), nil
+		return invite.InUserChain(chain, iv, key.SigKey()), nil
 	})
 	if err != nil {
 		return err
