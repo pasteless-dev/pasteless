@@ -148,3 +148,5 @@ Note (2026-12-01): ADR 0021 adds the role `advisor`, the frame `ready`, the seal
 Note (2026-12-04): ADR 0042 changes the limit of a line to 256 KiB. The keys in `hello` are ids of encryption keys (`mlkem768x25519:<64 hex digits>`).
 
 Note (2026-12-07): ADR 0045 removes the error code `expired-key`.
+
+Note (2026-12-07): ADR 0046 adds the frame `auth` and the error codes `login-expired` and `blocked`. A server reads `auth` before `hello`. A relay refuses it.

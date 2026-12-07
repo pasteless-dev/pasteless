@@ -37,6 +37,8 @@ func main() {
 		runInvite(os.Args[2:])
 	case "join":
 		runJoin(os.Args[2:])
+	case "login":
+		runLogin(os.Args[2:])
 	case "label":
 		runLabel(os.Args[2:])
 	case "advise":
@@ -58,6 +60,7 @@ With no command, pasteless is the approval UI. Press ? in it for the keys.
 Commands (pasteless COMMAND --help lists the flags of a command):
   invite   make an invite for a requester, a device, a runner or an advisor, and wait for the join
   join     join this machine to your keyring, with an invite string
+  login    link this device to your account on the server
   serve    run a runner for an environment
   advisor  run an advisor: it gives advice on the requests of the runners of your organization
   advise   an advice command that asks a model through the OpenAI chat API, for pasteless advisor

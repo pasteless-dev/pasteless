@@ -16,7 +16,7 @@ wins.
 | [0004](0004-review-expiry.md) | Review expiry: 60 minutes, runner clock only | accepted |
 | [0005](0005-message-schema-details.md) | Message schema details that the design left open | accepted |
 | [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | accepted (0045 removes `expires` of a requester) |
-| [0007](0007-wire-frames.md) | Wire frames and questions | accepted (0011 changes the `join` frame, 0012 adds error codes, 0045 removes `expired-key`) |
+| [0007](0007-wire-frames.md) | Wire frames and questions | accepted (0011 changes the `join` frame, 0012 adds error codes, 0045 removes `expired-key`, 0046 adds `auth`) |
 | [0008](0008-relay-behavior.md) | Relay behavior | accepted (0015 renames `couldyou.sock`) |
 | [0009](0009-policy-message.md) | The policy message | accepted |
 | [0010](0010-key-and-state-storage.md) | Where keys and state are stored | accepted |
@@ -55,3 +55,4 @@ wins.
 | [0043](0043-network-exposure.md) | Network exposure: a command has no network by default | accepted |
 | [0044](0044-advisors-are-the-only-advice.md) | Advisors are the only way to get advice | accepted |
 | [0045](0045-requester-keys-do-not-expire.md) | Requester keys do not expire | accepted |
+| [0046](0046-challenge-and-login.md) | The challenge and the login | accepted |

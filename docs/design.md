@@ -838,7 +838,8 @@ exact lines.
   answers `rejected (environment offline)`.
 - A connection credential is a signature with a key that a keyring
   contains. pasteless.dev has a copy of the keyrings for this. Thus
-  there are no bearer tokens to steal.
+  there are no bearer tokens to steal. ADR 0046 defines the challenge
+  and the login.
 - The client has one server domain name, in one place. Nothing in the
   protocol depends on the name pasteless.dev.
 
@@ -1247,8 +1248,12 @@ network.
 ### 5.10 `pasteless login`
 
 `pasteless login` connects an approval UI to an account on
-pasteless.dev.
+pasteless.dev. ADR 0046 defines the messages of the login.
 
+- **The command.** `pasteless login` prints the URL, the code, the name of
+  the device and the first 16 digits of its key id, then waits. It does not
+  open a browser. It stops with an error when the URL is not `https`, when
+  the user denies the login, or when the login expires. It stores nothing.
 - **The user keyring belongs to the user.** It goes to the account as
   it is. pasteless.dev gets a copy. Nothing changes for its holders.
 - **An account that already has a user keyring,** made on another

@@ -129,6 +129,10 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |
 | Network exposure: a line from the runner for a network error; a host that cannot make a network namespace | [ADR 0043](decisions/0043-network-exposure.md) | later |
+| Challenge and login: how `couldyou` uses `auth` for each HTTPS request (the ADR of the transport) | ADR 0046 (Open questions) | v1 |
+| Challenge and login: a second device of a user whose account has a user keyring (design 5.10, a change of the keyring format) | ADR 0046 (Open questions) | v1 |
+| Challenge and login: a way to end a link before it expires (`pasteless logout`) | ADR 0046 (Open questions) | later |
+| Challenge and login: how a user resets a squatted account; a minimum for the limits of the server | ADR 0046 (Open questions) | v1 |
 
 ## Facts to check
 
