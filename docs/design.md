@@ -2193,6 +2193,27 @@ Three points are open:
   of a hosted sandbox (section 7.4), must pipe an answer. An option that accepts the
   suggestion may be needed.
 
+### 7.22 A mobile approval UI (later)
+
+An approval UI for Android and iOS is planned. It is a device of the user
+keyring. It makes its own key pair, joins with an invite (section 5.8),
+connects to pasteless.dev (section 4.9) and signs decisions.
+
+- **The protocol is the contract.** The app follows sections 4 and 5 and
+  the ADRs. It must pass the test vectors in `testdata/vectors`. A vector
+  that names a `stage` must be refused at that stage.
+- **Algorithms.** The app needs ML-DSA-44 and HPKE with MLKEM768-X25519
+  (ADR 0042). Whether Android and iOS offer them, or the app needs a
+  library, is not checked (ADR 0042, Consequences).
+- **Key storage.** ADR 0010 allows a key in an OS keyring or in hardware.
+  Where the app keeps the signing key is open.
+- **No local relay.** A phone does not reach the sockets of the runner
+  host. It works through pasteless.dev only. Thus the rule of section 8.2
+  applies: pasteless.dev must not be able to approve.
+
+- **Recommendation:** after version 1. First complete the vectors, then
+  decide the storage of the key.
+
 ## 8. Alternatives considered
 
 Each entry names an alternative, and says why this design does not use

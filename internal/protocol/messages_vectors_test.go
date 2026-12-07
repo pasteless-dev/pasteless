@@ -19,9 +19,18 @@ type messageCase struct {
 	Type      string   `json:"type"`       // the payload type that a reader expects
 	PublicKey SigKey   `json:"public_key"` // the key that must have signed
 	Envelope  Envelope `json:"envelope"`
-	Expect    string   `json:"expect"` // ok | refused
+	Expect    string   `json:"expect"`          // ok | refused
+	Stage     string   `json:"stage,omitempty"` // refused only: the step that refuses (see the comment of the file)
+	Why       string   `json:"why,omitempty"`   // refused only: the reason in one sentence. A reader does not check it
 	JobHash   Hash     `json:"job_hash,omitempty"`
 }
+
+// The steps of a reader, in order. A refused case names the first step that fails.
+const (
+	stageSignature = "signature" // the envelope: the payload type, the encoding, the signature, the signer
+	stagePayload   = "payload"   // the message: it is not valid
+	stageBinding   = "binding"   // the message is valid, but does not match the signer or the job
+)
 
 type messageVectors struct {
 	Comment string            `json:"comment"`
@@ -39,16 +48,48 @@ func makeMessageVectors(t *testing.T) messageVectors {
 		Comment: "Signed messages of the advisor pool (ADR 0017, ADR 0044) and of the login (ADR 0046). `job` is signed by a runner, `advice` by an advisor, `auth` and `login` by a device. " +
 			"A reader opens `envelope` with `public_key` and the payload type `type`. It must accept the cases `ok` " +
 			"and refuse the cases `refused`: a bad signature, a bad payload type, or a payload that is not valid. " +
+			"A reader works in three steps: `signature` (the envelope: payload type, encoding, signature by a known key), `payload` (the message is valid) and `binding` (the message matches the signer or the job, as the next sentences say). " +
+			"A refused case has the `stage` that must refuse it, and a `why`. A reader must refuse at this stage. It does not check `why`. " +
 			"For `advice`, the reader also checks that `advice.job` is `job_hash`. For `auth`, the reader also checks that `key` is the id of the signer. For `login`, the reader also checks that the id of the key in `sign` is the id of the signer. Keys come from the seeds (ML-DSA-44); signatures are deterministic.",
 		Seeds: map[string]string{"runner": seedHex("vector runner"), "advisor": seedHex("vector advisor"), "device": seedHex("vector device"), "requester": seedHex("vector requester")},
 	}
 	runner, advisor := testKey("vector runner"), testKey("vector advisor")
-	add := func(name, typ string, signer *mldsa.PrivateKey, pub SigKey, payload string, expect string, job Hash) {
+	add := func(name, typ string, signer *mldsa.PrivateKey, pub SigKey, payload string, job Hash) {
 		env, err := SignWith(typ, []byte(payload), signer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		v.Cases = append(v.Cases, messageCase{Name: name, Type: typ, PublicKey: pub, Envelope: env, Expect: expect, JobHash: job})
+		v.Cases = append(v.Cases, messageCase{Name: name, Type: typ, PublicKey: pub, Envelope: env, Expect: "ok", JobHash: job})
+	}
+	// refuse adds a case that the reader must refuse. The envelope has the type signedAs, and the
+	// reader expects the type typ.
+	refuseAs := func(name, typ, signedAs string, signer *mldsa.PrivateKey, pub SigKey, payload, stage, why string, job Hash) {
+		env, err := SignWith(signedAs, []byte(payload), signer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v.Cases = append(v.Cases, messageCase{Name: name, Type: typ, PublicKey: pub, Envelope: env,
+			Expect: "refused", Stage: stage, Why: why, JobHash: job})
+	}
+	refuse := func(name, typ string, signer *mldsa.PrivateKey, pub SigKey, payload, stage, why string, job Hash) {
+		refuseAs(name, typ, typ, signer, pub, payload, stage, why, job)
+	}
+	// A change of a good payload that a reader must refuse at the stage `payload`.
+	type change struct {
+		name, why string
+		edit      func(string) string
+	}
+	refuseAll := func(typ string, signer *mldsa.PrivateKey, pub SigKey, good string, job Hash, changes []change) {
+		for _, c := range changes {
+			bad := c.edit(good)
+			if bad == good {
+				t.Fatalf("%s: the change did nothing", c.name)
+			}
+			refuse(c.name, typ, signer, pub, bad, stagePayload, c.why, job)
+		}
+	}
+	replace := func(old, new string) func(string) string {
+		return func(s string) string { return strings.Replace(s, old, new, 1) }
 	}
 	rpub, apub := NewSigKey(runner.PublicKey()), NewSigKey(advisor.PublicKey())
 
@@ -58,17 +99,15 @@ func makeMessageVectors(t *testing.T) messageVectors {
 		t.Fatal(err)
 	}
 	good := string(jb)
-	add("a job", TypeJob, runner, rpub, good, "ok", "")
-	add("a job signed by another key", TypeJob, advisor, rpub, good, "refused", "")
-	add("a job, read as advice", TypeAdvice, runner, rpub, good, "refused", "")
-	for name, mutate := range map[string]func(string) string{
-		"a job with an id of another environment": func(s string) string { return strings.Replace(s, `"id":"prod:42"`, `"id":"dev:42"`, 1) },
-		"a job with a bad nonce":                  func(s string) string { return strings.Replace(s, job.Nonce, "xyz", 1) },
-		"a job with an unknown field":             func(s string) string { return strings.Replace(s, `{"id"`, `{"extra":1,"id"`, 1) },
-		"a job with a bad mode":                   func(s string) string { return strings.Replace(s, `"mode":"read"`, `"mode":"none"`, 1) },
-	} {
-		add(name, TypeJob, runner, rpub, mutate(good), "refused", "")
-	}
+	add("a job", TypeJob, runner, rpub, good, "")
+	refuse("a job signed by another key", TypeJob, advisor, rpub, good, stageSignature, "the signer is not the key that the reader expects", "")
+	refuseAs("a job, read as advice", TypeAdvice, TypeJob, runner, rpub, good, stageSignature, "the payload type is not the type that the reader expects", "")
+	refuseAll(TypeJob, runner, rpub, good, "", []change{
+		{"a job with an id of another environment", "the id does not start with the environment", replace(`"id":"prod:42"`, `"id":"dev:42"`)},
+		{"a job with a bad nonce", "the nonce is not 32 lowercase hex digits", replace(job.Nonce, "xyz")},
+		{"a job with an unknown field", "a field that the format does not have", replace(`{"id"`, `{"extra":1,"id"`)},
+		{"a job with a bad mode", "the mode is not one of the modes", replace(`"mode":"read"`, `"mode":"none"`)},
+	})
 
 	jobEnv, err := SignMessage(job, runner)
 	if err != nil {
@@ -85,11 +124,14 @@ func makeMessageVectors(t *testing.T) messageVectors {
 		t.Fatal(err)
 	}
 	goodAdvice := string(ab)
-	add("advice for a job", TypeAdvice, advisor, apub, goodAdvice, "ok", jh)
-	add("advice signed by another key", TypeAdvice, runner, apub, goodAdvice, "refused", jh)
-	add("advice with a bad recommendation", TypeAdvice, advisor, apub, strings.Replace(goodAdvice, `"accept"`, `"maybe"`, 1), "refused", jh)
-	add("advice with a bad job hash", TypeAdvice, advisor, apub, strings.Replace(goodAdvice, string(jh), "sha256:zz", 1), "refused", jh)
-	add("advice with an unknown field", TypeAdvice, advisor, apub, strings.Replace(goodAdvice, `{"job"`, `{"extra":1,"job"`, 1), "refused", jh)
+	add("advice for a job", TypeAdvice, advisor, apub, goodAdvice, jh)
+	refuse("advice signed by another key", TypeAdvice, runner, apub, goodAdvice, stageSignature, "the signer is not the key that the reader expects", jh)
+	refuse("advice for another job", TypeAdvice, advisor, apub, goodAdvice, stageBinding, "the job in the advice is not the job that the reader sent", HashOf(TypeJob, []byte("another job")))
+	refuseAll(TypeAdvice, advisor, apub, goodAdvice, jh, []change{
+		{"advice with a bad recommendation", "the recommendation is not `accept` or `decline`", replace(`"accept"`, `"maybe"`)},
+		{"advice with a bad job hash", "the job is not a hash", replace(string(jh), "sha256:zz")},
+		{"advice with an unknown field", "a field that the format does not have", replace(`{"job"`, `{"extra":1,"job"`)},
+	})
 
 	// The challenge and the login (ADR 0046).
 	device, other := testKey("vector device"), testKey("vector other device")
@@ -100,9 +142,9 @@ func makeMessageVectors(t *testing.T) messageVectors {
 		t.Fatal(err)
 	}
 	goodAuth := string(ab2)
-	add("an auth of a device", TypeAuth, device, dpub, goodAuth, "ok", "")
-	add("an auth signed by another key", TypeAuth, other, dpub, goodAuth, "refused", "")
-	add("an auth, read as a login", TypeLogin, device, dpub, goodAuth, "refused", "")
+	add("an auth of a device", TypeAuth, device, dpub, goodAuth, "")
+	refuse("an auth signed by another key", TypeAuth, other, dpub, goodAuth, stageSignature, "the signer is not the key that the reader expects", "")
+	refuseAs("an auth, read as a login", TypeLogin, TypeAuth, device, dpub, goodAuth, stageSignature, "the payload type is not the type that the reader expects", "")
 	// Each role of `hello` has an auth, signed by its own key.
 	requester := testKey("vector requester")
 	for _, r := range []struct {
@@ -113,50 +155,44 @@ func makeMessageVectors(t *testing.T) messageVectors {
 		if err != nil {
 			t.Fatal(err)
 		}
-		add("an auth with the role "+string(r.role), TypeAuth, r.key, NewSigKey(r.key.PublicKey()), string(b), "ok", "")
+		add("an auth with the role "+string(r.role), TypeAuth, r.key, NewSigKey(r.key.PublicKey()), string(b), "")
 	}
 	// The signer is the key in `key`.
 	other2, err := Marshal(&Auth{Host: "pasteless.example", Challenge: challenge, Role: RoleDevice, Key: NewKeyID(other.PublicKey())})
 	if err != nil {
 		t.Fatal(err)
 	}
-	add("an auth that names the key of another device", TypeAuth, device, dpub, string(other2), "refused", "")
-	for name, mutate := range map[string]func(string) string{
-		"an auth with a host in capitals":      func(s string) string { return strings.Replace(s, "pasteless.example", "Pasteless.example", 1) },
-		"an auth with a short challenge":       func(s string) string { return strings.Replace(s, challenge, "0707", 1) },
-		"an auth with a challenge in capitals": func(s string) string { return strings.Replace(s, challenge, strings.Repeat("0A", ChallengeBytes), 1) },
-		"an auth with a base64 challenge": func(s string) string {
-			return strings.Replace(s, challenge, "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=", 1)
-		},
-		"an auth with a challenge of 66 digits": func(s string) string { return strings.Replace(s, challenge, challenge+"07", 1) },
-		"an auth with an unknown role":          func(s string) string { return strings.Replace(s, `"device"`, `"admin"`, 1) },
-		"an auth with an unknown field":         func(s string) string { return strings.Replace(s, `{"host"`, `{"extra":1,"host"`, 1) },
-		"an auth with the full key as its id":   func(s string) string { return strings.Replace(s, `"key":"mldsa44:`, `"key":"mldsa44:00`, 1) },
-	} {
-		add(name, TypeAuth, device, dpub, mutate(goodAuth), "refused", "")
+	refuse("an auth that names the key of another device", TypeAuth, device, dpub, string(other2), stageBinding, "key is not the id of the signer", "")
+	// The same faults for auth and login: the host and the challenge.
+	common := func(kind string) []change {
+		return []change{
+			{kind + " with a host in capitals", "the host has a capital letter", replace("pasteless.example", "Pasteless.example")},
+			{kind + " with a short challenge", "the challenge has 4 digits, not 64", replace(challenge, "0707")},
+			{kind + " with a challenge in capitals", "the challenge has capital letters", replace(challenge, strings.Repeat("0A", ChallengeBytes))},
+			{kind + " with a challenge of 66 digits", "the challenge has 66 digits, not 64", replace(challenge, challenge+"07")},
+			{kind + " with an unknown field", "a field that the format does not have", replace(`{"host"`, `{"extra":1,"host"`)},
+		}
 	}
+	refuseAll(TypeAuth, device, dpub, goodAuth, "", append(common("an auth"), []change{
+		{"an auth with a base64 challenge", "the challenge is base64, not hex", replace(challenge, "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=")},
+		{"an auth with an unknown role", "the role is not one of the roles of `hello`", replace(`"device"`, `"admin"`)},
+		{"an auth with the full key as its id", "the key id has more than 64 digits", replace(`"key":"mldsa44:`, `"key":"mldsa44:00`)},
+	}...))
 	lb, err := Marshal(NewLogin("pasteless.example", challenge, device.PublicKey(), "laptop"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	goodLogin := string(lb)
-	add("a login of a device", TypeLogin, device, dpub, goodLogin, "ok", "")
+	add("a login of a device", TypeLogin, device, dpub, goodLogin, "")
 	lo, err := Marshal(NewLogin("pasteless.example", challenge, other.PublicKey(), "laptop"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	add("a login that names the key of another device", TypeLogin, device, dpub, string(lo), "refused", "")
-	for name, mutate := range map[string]func(string) string{
-		"a login with a host in capitals":       func(s string) string { return strings.Replace(s, "pasteless.example", "Pasteless.example", 1) },
-		"a login with a short challenge":        func(s string) string { return strings.Replace(s, challenge, "0707", 1) },
-		"a login with a challenge in capitals":  func(s string) string { return strings.Replace(s, challenge, strings.Repeat("0A", ChallengeBytes), 1) },
-		"a login with a challenge of 66 digits": func(s string) string { return strings.Replace(s, challenge, challenge+"07", 1) },
-		"a login with an unknown field":         func(s string) string { return strings.Replace(s, `{"host"`, `{"extra":1,"host"`, 1) },
-	} {
-		add(name, TypeLogin, device, dpub, mutate(goodLogin), "refused", "")
-	}
-	add("a login with a bad key", TypeLogin, device, dpub, strings.Replace(goodLogin, `"sign":"mldsa44:`, `"sign":"mldsa44:00`, 1), "refused", "")
-	add("a login with a control character in the name", TypeLogin, device, dpub, strings.Replace(goodLogin, "laptop", `lap\ntop`, 1), "refused", "")
+	refuse("a login that names the key of another device", TypeLogin, device, dpub, string(lo), stageBinding, "the key in sign is not the signer", "")
+	refuseAll(TypeLogin, device, dpub, goodLogin, "", append(common("a login"), []change{
+		{"a login with a bad key", "the key in sign has more than 2624 digits", replace(`"sign":"mldsa44:`, `"sign":"mldsa44:00`)},
+		{"a login with a control character in the name", "the name has a newline", replace("laptop", `lap\ntop`)},
+	}...))
 	return v
 }
 
@@ -197,18 +233,42 @@ func TestMessageVectors(t *testing.T) {
 		default:
 			t.Fatalf("%s: type %q", c.Name, c.Type)
 		}
-		_, err = c.Envelope.Open(m, lookup)
-		if err == nil && c.Type == TypeAdvice && m.(*AdviceAnswer).Job != c.JobHash {
-			err = errors.New("the advice is for another job")
-		}
-		if a, ok := m.(*Auth); ok && err == nil && a.Key != c.Envelope.Signatures[0].KeyID {
-			err = errors.New("the key in key is not the signer")
-		}
-		if l, ok := m.(*Login); ok && err == nil && l.KeyID() != c.Envelope.Signatures[0].KeyID {
-			err = errors.New("the key in sign is not the signer")
-		}
+		stage, err := openStage(c, m, lookup)
 		if (err == nil) != (c.Expect == "ok") {
 			t.Errorf("%s: expect %s, got %v", c.Name, c.Expect, err)
 		}
+		if c.Expect == "refused" && (c.Stage == "" || c.Why == "") {
+			t.Errorf("%s: a refused case needs a stage and a why", c.Name)
+		}
+		if err != nil && stage != c.Stage {
+			t.Errorf("%s: refused at the stage %s (%v), want %s", c.Name, stage, err, c.Stage)
+		}
 	}
+}
+
+// openStage does the steps of a reader, and says which step refuses.
+func openStage(c messageCase, m Message, lookup KeyLookup) (string, error) {
+	payload, signers, err := c.Envelope.Verify(c.Type, lookup)
+	if err != nil {
+		return stageSignature, err
+	}
+	if err := Unmarshal(payload, m); err != nil {
+		return stagePayload, err
+	}
+	signer := signers[0]
+	switch m := m.(type) {
+	case *AdviceAnswer:
+		if m.Job != c.JobHash {
+			return stageBinding, errors.New("the advice is for another job")
+		}
+	case *Auth:
+		if m.Key != signer {
+			return stageBinding, errors.New("the key in key is not the signer")
+		}
+	case *Login:
+		if m.KeyID() != signer {
+			return stageBinding, errors.New("the key in sign is not the signer")
+		}
+	}
+	return "", nil
 }
