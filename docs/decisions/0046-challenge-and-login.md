@@ -174,3 +174,5 @@ index of the ADRs.
 Note (2026-12-07): The field `sign` of the `login` message is the full public
 key as lowercase hex, as in the keyrings and in `join` (ADR 0042). It is not
 base64. The text above is wrong on this point.
+
+Note (2026-12-07): The challenge is 64 lowercase hex digits (32 random bytes), not base64, as the `nonce` of a request and the key ids are. The client refuses another form. The text above is wrong on this point.
