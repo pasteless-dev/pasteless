@@ -41,7 +41,8 @@ safe is not allowed.
 - `docs/design.md`: living doc. The protocol and the design, as they are now.
 - `docs/decisions/`: ADRs. They say why, and are not rewritten. A new ADR
   supersedes an old one. `README.md` there is the index with the status of
-  each ADR.
+  each ADR. Another repository refers to an ADR of this repository as
+  `CLI-NNNN`, for example `CLI-0047`.
 - `docs/todo.md`: the index of everything that is open. It has one row for
   each item, with a link to the place that explains it.
 - `packaging/`: the scripts that build the `.deb` and `.rpm` files (ADR 0033, 0040).
