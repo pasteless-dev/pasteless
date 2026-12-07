@@ -1260,6 +1260,11 @@ terminal, it stops. Open: a message from the server to the first device ("a
 device wants to join"), and a QR code of the invite (about 1,024 characters)
 for the mobile app.
 
+When a connection with `auth` gets `unknown-key`, the account has another user
+keyring. The client tells the user to run `pasteless invite --device` on a
+device that they use, and then `pasteless join STRING` on this machine. It does
+not offer a reset first.
+
 - **The command.** `pasteless login` prints the URL, the code, the name of
   the device and the first 16 digits of its key id, then waits. It does not
   open a browser. It stops with an error when the URL is not `https`, when
