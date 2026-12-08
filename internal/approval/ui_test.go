@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -238,12 +239,18 @@ func (l *lab) key(k string) {
 	l.driver().send(keyMsg(k))
 }
 
-// online tells if the header of the TUI names this runner.
+// online tells if the relay says that this runner is connected. The ID is on the screen for other
+// reasons too, for example in the notice that the UI added the runner.
 func (l *lab) online(id string) bool {
 	l.mu.Lock()
 	d := l.d
 	l.mu.Unlock()
-	return d != nil && strings.Contains(d.screen(), id)
+	if d == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Contains(d.m.online, id)
 }
 
 // invite makes an invite of the UI, as the key i does, and returns its text and
