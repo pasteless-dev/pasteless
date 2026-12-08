@@ -24,11 +24,11 @@ func (l *lab) joinOptions(data string) join.Options {
 		Wait: 10 * time.Second, Every: 20 * time.Millisecond}
 }
 
-func (l *lab) serveOn(data, name string) {
+func (l *lab) serveOn(data, id string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() {
-		served <- runner.Serve(ctx, runner.ServeOptions{Name: name, DataDir: data, RelayDir: filepath.Dir(l.paths.UI),
+		served <- runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: data, RelayDir: filepath.Dir(l.paths.UI),
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond,
 			AuditLog: "off"})
 	}()
@@ -40,22 +40,32 @@ func (l *lab) serveOn(data, name string) {
 func TestJoinARunnerAndApprove(t *testing.T) {
 	l := newLab(t)
 	l.start(l.options())
-	_, str := l.invite(InviteOptions{Kind: "runner", Env: "server1"})
+	_, str := l.invite(InviteOptions{Kind: "runner"})
 
 	// The server: its own data directory. It joins, and then it runs.
 	data2 := privateDir(t)
 	o := l.joinOptions(data2)
-	if err := join.Run(context.Background(), o, str); err != nil {
+	joined := make(chan error, 1)
+	go func() { joined <- join.Run(context.Background(), o, str) }()
+	// The runner proposes a name. The admin accepts it.
+	waitFor(t, "the question about the name", func() bool { return strings.Contains(l.screen(), "The runner proposes the name") })
+	l.key("enter")
+	if err := <-joined; err != nil {
 		t.Fatal(err)
 	}
-	if got := o.Out.(*syncBuf).String(); !strings.Contains(got, `The runner "server1" joined your keyring. Start it with: pasteless serve server1`) {
+	st2, _ := store.Open(data2, false)
+	rs, err := st2.ListRunners()
+	if err != nil || len(rs) != 1 {
+		t.Fatalf("%v %v", rs, err)
+	}
+	id := rs[0].Name
+	if got := o.Out.(*syncBuf).String(); !strings.Contains(got, "joined your keyring. Start it with: pasteless serve "+id) {
 		t.Errorf("message: %q", got)
 	}
 	waitFor(t, "the UI to say that it added the runner", func() bool {
-		return strings.Contains(l.screen(), `Added the runner "server1"`)
+		return strings.Contains(l.screen(), "Added the runner") && strings.Contains(l.screen(), id)
 	})
-	st2, _ := store.Open(data2, false)
-	rd, err := st2.Runner("server1")
+	rd, err := st2.Runner(id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,11 +80,11 @@ func TestJoinARunnerAndApprove(t *testing.T) {
 	}
 
 	// It serves, and a requester of the first machine uses it.
-	l.serveOn(data2, "server1")
+	l.serveOn(data2, id)
 	l.join()
 	waitFor(t, "the runner to connect", func() bool {
 		out, _, _ := l.couldyou("--environments")
-		return strings.Contains(out, "server1 online")
+		return strings.Contains(out, id+" online")
 	})
 	res := l.asyncCouldyou("echo", "from the server")
 	waitReview(t, l, res, "echo from the server")
@@ -101,13 +111,17 @@ func TestAJoinedDeviceApproves(t *testing.T) {
 	if _, err := store.FirstStart(st0, "alice", "laptop"); err != nil {
 		t.Fatal(err)
 	}
-	l.serveOn(l.dataDir, "dev")
-	rd0, _ := st0.Runner("dev")
+	rd0, err := runner.NewRunner(st0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.dev = rd0.Name
+	l.serveOn(l.dataDir, l.dev)
 	waitFor(t, "public.json", func() bool { _, err := os.Stat(filepath.Join(rd0.Path, "public.json")); return err == nil })
 	l.start(l.options())
-	waitFor(t, "the offer", func() bool { return strings.Contains(l.screen(), `Add the runner "dev" to your environments?`) })
+	waitFor(t, "the offer", func() bool { return strings.Contains(l.screen(), l.dev+`)" to your environments?`) })
 	l.key("y")
-	waitFor(t, "the runner", func() bool { return l.online("dev") })
+	waitFor(t, "the runner", func() bool { return l.online(l.dev) })
 
 	// The second machine joins as a device, and the requester joins.
 	data2 := privateDir(t)
@@ -120,7 +134,7 @@ func TestAJoinedDeviceApproves(t *testing.T) {
 	o2 := l.options()
 	o2.DataDir, o2.Out = data2, l2.out
 	l2.start(o2)
-	waitFor(t, "the second UI", func() bool { return l2.online("dev") })
+	waitFor(t, "the second UI", func() bool { return l2.online(l.dev) })
 
 	res := l.asyncCouldyou("echo", "approved by the second device")
 	// Both devices get the review. Only the second one answers.
@@ -137,13 +151,13 @@ func TestAJoinedDeviceApproves(t *testing.T) {
 	}
 	// The record names the device that approved.
 	st1, _ := store.Open(l.dataDir, false)
-	rd, _ := st1.Runner("dev")
+	rd, _ := st1.Runner(l.dev)
 	b, err := os.ReadFile(filepath.Join(rd.Path, "history.jsonl"))
 	if err != nil || !strings.Contains(string(b), "record") {
 		t.Fatalf("history: %v", err)
 	}
-	waitFor(t, "the answer on the second device", func() bool { return strings.Contains(l2.screen(), "Approved dev:1.") })
-	if strings.Contains(l.screen(), "Approved dev:1.") {
+	waitFor(t, "the answer on the second device", func() bool { return strings.Contains(l2.screen(), "Approved "+l.dev+":1.") })
+	if strings.Contains(l.screen(), "Approved "+l.dev+":1.") {
 		t.Errorf("the wrong device answered")
 	}
 }
@@ -160,8 +174,8 @@ func TestTheUISeesWhatAnotherProgramSigned(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- RunInvite(ctx, Options{DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI), Out: out, In: strings.NewReader("")},
-			InviteOptions{Kind: "runner", Env: "box"})
+		done <- RunInvite(ctx, Options{DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI), Out: out, In: strings.NewReader("\n")},
+			InviteOptions{Kind: "runner"})
 	}()
 	waitFor(t, "the invite", func() bool { return strings.Contains(out.String(), "pasteless-invite-v1.") })
 	text := out.String()
@@ -174,7 +188,7 @@ func TestTheUISeesWhatAnotherProgramSigned(t *testing.T) {
 	}
 	// The long-running UI has the runner in its next requester invite.
 	text, _ = l.invite(InviteOptions{})
-	if !strings.Contains(text, `sends its commands to "box"`) {
+	if !strings.Contains(text, `sends its commands to "mldsa44:`) {
 		t.Errorf("the UI did not see the runner that the other program added:\n%s", text)
 	}
 }

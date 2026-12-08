@@ -44,7 +44,7 @@ func runServe(args []string) {
 		}
 		*relayDir = d
 	}
-	opts := runner.ServeOptions{Name: fs.Arg(0), DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true,
+	opts := runner.ServeOptions{ID: fs.Arg(0), DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true,
 		LocalPolicy: *policyFile, RunTimeout: time.Duration(*timeout) * time.Second, AuditLog: *auditLog, AdviceTimeout: *adviceTimeout, Logf: log.Printf}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

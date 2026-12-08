@@ -17,9 +17,9 @@ import (
 
 // Review is a review that this device checked.
 type Review struct {
-	Msg   protocol.Review
-	Hash  protocol.Hash // the hash of the review message: the approval names it
-	Label string        // the label of the runner in the keyring (ADR 0038). "": none
+	Msg  protocol.Review
+	Hash protocol.Hash // the hash of the review message: the approval names it
+	Name string        // the name of the runner in the keyring (ADR 0038). "": none
 	// Advisor is the name of the advisor that gave the advice, from the keyring. "": the advice has
 	// none, or the keyring of this device does not list the advisor.
 	Advisor string
@@ -37,7 +37,7 @@ func VerifyReview(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain)
 	if err != nil {
 		return nil, fmt.Errorf("cannot open it: %w", err)
 	}
-	runner, ok := org.Latest().RunnerFor(s.Env)
+	runner, ok := org.Latest().RunnerKey(protocol.KeyID(s.Env))
 	if !ok {
 		return nil, fmt.Errorf("the environment %q has no runner in the keyring", s.Env)
 	}
@@ -69,20 +69,20 @@ func VerifyReview(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain)
 	if err != nil {
 		return nil, err
 	}
-	r := &Review{Msg: rv, Hash: h, Label: runner.Label}
+	r := &Review{Msg: rv, Hash: h, Name: runner.Name}
 	if a, ok := org.Latest().AdvisorKey(rv.Advisor); ok {
 		r.Advisor = a.Name
 	}
 	return r, nil
 }
 
-// title is how the UI shows a runner: the label and the ID, or the ID alone
+// title is how the UI shows a runner: the name and the ID, or the ID alone
 // (ADR 0038). It never hides the ID.
-func title(env, label string) string {
-	if label == "" {
+func title(env, name string) string {
+	if name == "" {
 		return safe(env)
 	}
-	return safe(label) + " (" + safe(env) + ")"
+	return safe(name) + " (" + safe(env) + ")"
 }
 
 // safe makes text from an agent or from a host safe to show in a terminal. It

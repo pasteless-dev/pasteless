@@ -18,7 +18,7 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/internal/runner"
 )
 
 // The full-screen approval UI (ADR 0025). It shows one review at a time, in the
@@ -144,8 +144,8 @@ type (
 	}
 )
 
-// naming is the question about the name of a requester. The input starts empty: enter accepts
-// the suggestion of the joiner, which is in acc.Join.Name.
+// naming is the question about the name of a requester or the name of a runner. The input
+// starts empty: enter accepts the suggestion of the joiner, which is in acc.Join.Name.
 type naming struct {
 	acc   *invite.Accepted
 	input string
@@ -168,20 +168,21 @@ func editInput(s *string, k tea.KeyMsg) bool {
 	return true
 }
 
-// nameKey handles the keys of the question about a name. enter adds the requester with the
+// nameKey handles the keys of the question about a name. enter adds the joiner with the
 // name, and esc does not add it.
 func (m *tuiModel) nameKey(k tea.KeyMsg) {
 	n := m.namings[0]
 	switch k.Type {
 	case tea.KeyEsc:
 		m.namings = m.namings[1:]
-		m.setNotice("I did not add the requester.")
+		who, _ := nameWords(n.acc.Invite.Kind)
+		m.setNotice("I did not add the " + who + ".")
 	case tea.KeyEnter:
 		name := strings.TrimSpace(n.input)
 		if name == "" {
 			name = n.acc.Join.Name
 		}
-		if err := m.u.requesterNameError(name); err != nil {
+		if err := m.u.nameError(n.acc.Invite.Kind, name); err != nil {
 			n.err = err.Error()
 			return
 		}
@@ -198,66 +199,88 @@ func (m *tuiModel) nameKey(k tea.KeyMsg) {
 }
 
 func (n *naming) lines() []string {
-	l := []string{styleBold.Render("Your invitation was used."),
-		fmt.Sprintf("The requester wants to join as \"%s\".", safe(n.acc.Join.Name)),
-		styleDim.Render("The sandbox chose this name: Pasteless does not check it."), ""}
+	who, what := nameWords(n.acc.Invite.Kind)
+	first, second := nameIntro(n.acc.Invite.Kind, n.acc.Join.Name)
+	l := []string{styleBold.Render("Your invitation was used."), first, styleDim.Render(second), ""}
 	shown := n.input
 	if shown == "" {
 		shown = n.acc.Join.Name
 	}
-	l = append(l, "  Name: "+safe(shown)+"█")
+	l = append(l, "  "+strings.ToUpper(what[:1])+what[1:]+": "+safe(shown)+"█")
 	if n.err != "" {
 		l = append(l, "", styleBad.Render("  "+n.err))
 	}
-	return append(l, "", styleDim.Render("  enter adds the requester with this name, esc does not add it"))
+	return append(l, "", styleDim.Render("  enter adds the "+who+" with this "+what+", esc does not add it"))
 }
 
-// ask is a question with the answers y and n. `replace` is the second question
-// about a runner: its name is taken.
+// ask is a question with the answers y and n, about a runner that is in no keyring.
 type ask struct {
 	p       *publicFile
-	replace bool
+	name    string // the name that the UI suggests, and that the admin can change (ADR 0048)
+	editing bool   // the admin types the name
+	err     string
 }
 
 func (a ask) text() string {
-	if a.replace {
-		return fmt.Sprintf("Another runner has the name %q in your keyring. Replace it?", a.p.Name)
+	if a.editing {
+		s := fmt.Sprintf("Name of the runner %s: %s█   (enter keeps it, esc goes back; empty gives no name)", a.p.Signing.ID(), safe(a.name))
+		if a.err != "" {
+			s += "\n" + a.err
+		}
+		return s
 	}
-	return fmt.Sprintf("Add the runner %q to your environments?", a.p.Name)
+	return fmt.Sprintf("Add the runner %q to your environments? Press e to change the name.", title(string(a.p.Signing.ID()), a.name))
 }
 
 // askToAdd makes one question for each local runner that is in no keyring.
 func (m *tuiModel) askToAdd() error {
 	ps, err := m.u.offers()
 	for _, p := range ps {
-		m.asks = append(m.asks, ask{p: p})
+		name, err := runner.NewName()
+		if err != nil {
+			return err
+		}
+		m.asks = append(m.asks, ask{p: p, name: name})
 	}
 	return err
 }
 
 // answer handles the keys of the first question. The user adds the runner with
 // y, and skips it with n or esc.
-func (m *tuiModel) answer(key string) {
-	a := m.asks[0]
-	switch key {
+func (m *tuiModel) answer(k tea.KeyMsg) {
+	a := &m.asks[0]
+	if a.editing {
+		switch k.Type {
+		case tea.KeyEsc:
+			a.editing, a.err = false, ""
+		case tea.KeyEnter:
+			if err := m.u.runnerNameError(a.name); err != nil {
+				a.err = err.Error()
+				return
+			}
+			a.editing, a.err = false, ""
+		default:
+			editInput(&a.name, k)
+		}
+		return
+	}
+	switch k.String() {
 	case "n", "esc":
 		m.asks = m.asks[1:]
+		return
+	case "e":
+		a.editing = true
 		return
 	case "y":
 	default:
 		return
 	}
 	m.asks = m.asks[1:]
-	err := m.u.addRunner(a.p, a.replace)
-	if errors.Is(err, store.ErrNameTaken) {
-		m.asks = append([]ask{{p: a.p, replace: true}}, m.asks...)
-		return
-	}
-	if err != nil {
+	if err := m.u.addRunner(a.p, a.name); err != nil {
 		m.setNotice(err.Error())
 		return
 	}
-	m.setNotice(fmt.Sprintf("Added the runner %q", safe(a.p.Name)))
+	m.setNotice("Added the runner " + safe(title(string(a.p.Signing.ID()), a.name)))
 }
 
 func newTUIModel(u *UI, nb *noticeBuffer, out io.Writer) *tuiModel {
@@ -323,7 +346,7 @@ func (m *tuiModel) onFrame(f *protocol.Frame) {
 		acc := m.u.acceptJoin(f.Join)
 		switch {
 		case acc == nil:
-		case acc.Invite.Kind == invite.KindRequester:
+		case acc.Invite.Kind == invite.KindRequester || acc.Invite.Kind == invite.KindRunner:
 			m.namings = append(m.namings, &naming{acc: acc}) // the user decides the name
 		case m.u.addJoined(acc) && m.overlay == overlayInvite:
 			m.overlay = overlayNone
@@ -615,10 +638,10 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 	}
 	m.cancelPending() // a key means that the user is here: no approval by the UI now
 	if len(m.asks) > 0 {
-		if key == "q" {
+		if key == "q" && !m.asks[0].editing {
 			return true, nil
 		}
-		m.answer(key)
+		m.answer(k)
 		return false, nil
 	}
 	if len(m.namings) > 0 {
@@ -732,7 +755,11 @@ func (m *tuiModel) startKey() tea.Cmd {
 		return nil
 	}
 	m.starting = true
-	m.setNotice("Starting the runner " + safe(name) + "…")
+	if name == "" {
+		m.setNotice("Starting a new runner…")
+	} else {
+		m.setNotice("Starting the runner " + safe(m.titleOf(name)) + "…")
+	}
 	ctx, u := m.ctx, m.u
 	if ctx == nil {
 		ctx = context.Background()
@@ -852,13 +879,21 @@ func (m *tuiModel) onStarted(msg startedMsg) {
 		return
 	}
 	m.u.stops = append(m.u.stops, msg.stop)
-	if r, ok := m.u.id.Org.Latest().RunnerFor(msg.name); !ok || r.Key != msg.p.Signing {
-		if err := m.u.addRunner(msg.p, false); err != nil {
+	name := ""
+	if r, ok := m.u.id.Org.Latest().RunnerKey(msg.p.Signing.ID()); ok && r.Key == msg.p.Signing {
+		name = r.Name
+	} else {
+		var err error
+		if name, err = runner.NewName(); err != nil {
+			m.setNotice(err.Error())
+			return
+		}
+		if err := m.u.addRunner(msg.p, name); err != nil {
 			m.setNotice(err.Error())
 			return
 		}
 	}
-	m.setNotice("Started the runner " + safe(msg.name))
+	m.setNotice("Started the runner " + safe(title(string(msg.p.Signing.ID()), name)))
 }
 
 // ---- the invite ----
@@ -882,7 +917,7 @@ func (m *tuiModel) inviteKey(k tea.KeyMsg) tea.Cmd {
 			m.makeInvite("")
 		case "n":
 			m.inv.kind = "runner"
-			m.inv.stage = invName
+			m.makeInvite("") // the runner proposes its name, and the admin confirms it at the join (ADR 0048)
 		}
 	case invName:
 		switch k.Type {
@@ -911,7 +946,7 @@ func (m *tuiModel) makeInvite(name string) {
 	text, str, err := m.u.newInvite(o)
 	if err != nil {
 		m.inv.err = err.Error()
-		if m.inv.stage == invPick {
+		if m.inv.stage == invPick && m.inv.kind == "requester" {
 			m.inv.stage = invName
 		}
 		return
@@ -979,7 +1014,7 @@ func reviewLines(r *Review, now time.Time, width int, auto string) []string {
 		}
 	}
 	var l []string
-	banner := fmt.Sprintf(" ON %s — %s ", strings.ToUpper(title(rv.Env, r.Label)), strings.ToUpper(string(rv.Mode)))
+	banner := fmt.Sprintf(" ON %s — %s ", strings.ToUpper(title(rv.Env, r.Name)), strings.ToUpper(string(rv.Mode)))
 	l = append(l, modeStyle(rv.Mode).Render(banner))
 	l = append(l, wrap(fmt.Sprintf("runs on host %s, as user %s, in %s", safe(place["host"]), safe(place["user"]), safe(place["directory"])), width, "")...)
 	if rv.Mode == protocol.ModeIrreversible {
@@ -1113,10 +1148,10 @@ func (m *tuiModel) whoLines() []string {
 	section("Runners")
 	for _, r := range os.Runners {
 		state := styleDim.Render("offline")
-		if isOnline(r.Env) {
+		if isOnline(string(r.Key.ID())) {
 			state = styleGood.Render("online")
 		}
-		l = append(l, fmt.Sprintf("  %-24s %s  %s", title(r.Env, r.Label), shortKey(r.Key), state))
+		l = append(l, fmt.Sprintf("  %-24s %s  %s", title(string(r.Key.ID()), r.Name), shortKey(r.Key), state))
 	}
 	if len(os.Runners) == 0 {
 		l = append(l, styleDim.Render("  none"))
@@ -1187,16 +1222,16 @@ func (m *tuiModel) inviteLines() []string {
 			"  n   a runner: a server (pasteless join, then pasteless serve)",
 			"",
 			styleDim.Render("  esc closes"))
-	case invName:
-		prompt := "Name of the runner"
-		if m.inv.kind == "requester" {
-			var names []string
-			for _, r := range m.u.id.Org.Latest().Runners {
-				names = append(names, r.Env)
-			}
-			sort.Strings(names)
-			prompt = "Environment of the requester (" + strings.Join(names, ", ") + ")"
+		if m.inv.err != "" {
+			l = append(l, "", styleBad.Render("  "+m.inv.err))
 		}
+	case invName:
+		var names []string
+		for _, r := range m.u.id.Org.Latest().Runners {
+			names = append(names, string(r.Key.ID())+nameSuffix(r.Name))
+		}
+		sort.Strings(names)
+		prompt := "Environment of the requester (" + strings.Join(names, ", ") + ")"
 		l = append(l, "  "+prompt+":", "  > "+safe(m.inv.input)+"█")
 		if m.inv.err != "" {
 			l = append(l, "", styleBad.Render("  "+m.inv.err))
@@ -1289,6 +1324,9 @@ func (m *tuiModel) header() string {
 		warn = " " + warn + " "
 		warnWidth = lipgloss.Width(warn)
 	}
+	if room := m.width - warnWidth - 2; lipgloss.Width(right) > room {
+		right = ansi.Truncate(right, max(1, room), "…") // a key ID is long: the line must fit
+	}
 	pad := m.width - lipgloss.Width(left) - lipgloss.Width(right) - warnWidth
 	if pad < 1 {
 		pad = 1
@@ -1301,16 +1339,16 @@ func (m *tuiModel) header() string {
 	return out
 }
 
-// titleOf is how the TUI shows a runner: the label and the ID, or the ID alone
+// titleOf is how the TUI shows a runner: the name and the ID, or the ID alone
 // (ADR 0038).
 func (m *tuiModel) titleOf(env string) string {
-	label := ""
+	name := ""
 	if m.u.id != nil {
-		if r, ok := m.u.id.Org.Latest().RunnerFor(env); ok {
-			label = r.Label
+		if r, ok := m.u.id.Org.Latest().RunnerKey(protocol.KeyID(env)); ok {
+			name = r.Name
 		}
 	}
-	return title(env, label)
+	return title(env, name)
 }
 
 // headerRight says which runner is on the screen, how to go to another one or to

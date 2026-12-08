@@ -8,7 +8,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
 // decisions gives the decisions among the frames that the UI sent.
@@ -42,9 +41,9 @@ func allowed(rv *protocol.Review) { rv.AutoAcceptable, rv.Blockers = true, []str
 
 func TestAutoStartsOff(t *testing.T) {
 	h := newTUIHarness(t)
-	delete(h.m.levels, "dev") // the default of the UI
+	delete(h.m.levels, h.w.dev) // the default of the UI
 	h.frames()
-	h.mustContain("runner dev", "dev · Auto-follow advice: off", "cycle with +/-")
+	h.mustContain("runner "+h.w.dev, h.w.dev+" · Auto-follow advice: off", "cycle with +/-")
 	h.review(advice("reject", "strong", true, "strong"))
 	if ds := h.decisions(); len(ds) != 0 {
 		t.Fatalf("decided at the start level: %+v", ds)
@@ -53,9 +52,9 @@ func TestAutoStartsOff(t *testing.T) {
 
 func TestAutoDeclinesAtStrongReject(t *testing.T) {
 	h := newTUIHarness(t)
-	h.level("dev", autoDeny)
+	h.level(h.w.dev, autoDeny)
 	h.frames()
-	h.mustContain("runner dev", "dev · Auto-follow advice: strong reject", "cycle with +/-")
+	h.mustContain("runner "+h.w.dev, h.w.dev+" · Auto-follow advice: strong reject", "cycle with +/-")
 	h.frames()
 	// A strong reject is declined at once, in any mode, and a weak one is not.
 	h.review(func(rv *protocol.Review) {
@@ -66,51 +65,51 @@ func TestAutoDeclinesAtStrongReject(t *testing.T) {
 	if len(ds) != 1 || ds[0].Decline == nil {
 		t.Fatalf("a strong reject was not declined: %+v", ds)
 	}
-	h.mustContain("Nothing is waiting on dev", `Declined dev:1 "kubectl get pods" by advice`)
+	h.mustContain("Nothing is waiting on "+h.w.dev, `Declined `+h.w.dev+`:1 "kubectl get pods" by advice`)
 	h.key("l")
-	h.mustContain("Decisions by advice", "dev:1", "declined", "advice reject, strong")
+	h.mustContain("Decisions by advice", h.w.dev+":1", "declined", "advice reject, strong")
 	h.key("esc")
 	h.review(func(rv *protocol.Review) { advice("reject", "weak", true, "strong")(rv) })
 	if ds := h.decisions(); len(ds) != 0 {
 		t.Fatalf("a weak reject was decided: %+v", ds)
 	}
-	h.mustContain("runner dev", "Auto: waits for you — the advice is weak")
+	h.mustContain("runner "+h.w.dev, "Auto: waits for you — the advice is weak")
 }
 
 func TestAutoOffWaitsForTheUser(t *testing.T) {
 	h := newTUIHarness(t)
 	h.frames()
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}})
 	h.frames()
 	h.mustContain("Auto-follow advice: off")
 	h.review(advice("reject", "strong", true, "strong"))
 	if ds := h.decisions(); len(ds) != 0 {
 		t.Fatalf("decided with the level off: %+v", ds)
 	}
-	h.mustContain("Auto: waits for you — following advice is off for dev (press + to turn it on)")
+	h.mustContain("Auto: waits for you — following advice is off for " + h.w.dev + " (press + to turn it on)")
 	// + turns strong reject on, and the review that waits is declined at once.
 	h.key("+")
 	ds := h.decisions()
 	if len(ds) != 1 || ds[0].Decline == nil {
 		t.Fatalf("+ did not decline the review that waits: %+v", ds)
 	}
-	h.mustContain("Auto-follow advice: strong reject", "Nothing is waiting on dev")
+	h.mustContain("Auto-follow advice: strong reject", "Nothing is waiting on "+h.w.dev)
 }
 
 func TestAutoApprovalWaitsThePauseAndThenApproves(t *testing.T) {
 	h := newTUIHarness(t)
-	h.level("dev", autoAcceptRead)
+	h.level(h.w.dev, autoAcceptRead)
 	h.frames()
 	h.review(func(rv *protocol.Review) { advice("accept", "strong", true, "strong")(rv); allowed(rv) })
-	h.mustContain("Approving dev:1 in 3 s — press space to decide yourself (any key works)",
+	h.mustContain("Approving "+h.w.dev+":1 in 3 s — press space to decide yourself (any key works)",
 		"Auto: approving in 3 s (press space to decide yourself)")
 	if ds := h.decisions(); len(ds) != 0 {
 		t.Fatalf("approved before the pause: %+v", ds)
 	}
 	h.advance(1 * time.Second)
-	h.mustContain("Approving dev:1 in 2 s")
+	h.mustContain("Approving " + h.w.dev + ":1 in 2 s")
 	h.advance(1500 * time.Millisecond)
-	h.mustContain("Approving dev:1 in 1 s")
+	h.mustContain("Approving " + h.w.dev + ":1 in 1 s")
 	if ds := h.decisions(); len(ds) != 0 {
 		t.Fatalf("approved during the pause: %+v", ds)
 	}
@@ -119,22 +118,22 @@ func TestAutoApprovalWaitsThePauseAndThenApproves(t *testing.T) {
 	if len(ds) != 1 || ds[0].Approve == nil {
 		t.Fatalf("not approved after the pause: %+v", ds)
 	}
-	h.mustContain("Nothing is waiting on dev", `Approved dev:1 "kubectl get pods" by advice (accept, strong · model)`)
-	h.mustNotContain("Approving dev")
+	h.mustContain("Nothing is waiting on "+h.w.dev, `Approved `+h.w.dev+`:1 "kubectl get pods" by advice (accept, strong · model)`)
+	h.mustNotContain("Approving " + h.w.dev)
 	h.key("l")
-	h.mustContain("dev:1", "approved", "read")
+	h.mustContain(h.w.dev+":1", "approved", "read")
 }
 
 func TestAnyKeyStopsTheApproval(t *testing.T) {
 	for _, k := range []string{" ", "x", "tab", "esc"} {
 		h := newTUIHarness(t)
-		h.level("dev", autoAcceptRead)
+		h.level(h.w.dev, autoAcceptRead)
 		h.frames()
 		h.review(func(rv *protocol.Review) { advice("accept", "strong", true, "strong")(rv); allowed(rv) })
 		h.mustContain("press space to decide yourself")
 		h.key(k)
 		h.mustContain("Stopped. Decide this review yourself.", "Auto: you took over this review")
-		h.mustNotContain("Approving dev")
+		h.mustNotContain("Approving " + h.w.dev)
 		h.advance(10 * time.Second)
 		if ds := h.decisions(); len(ds) != 0 {
 			t.Fatalf("key %q: approved after the user took over: %+v", k, ds)
@@ -147,7 +146,7 @@ func TestAnyKeyStopsTheApproval(t *testing.T) {
 	}
 	// A key that is a command still does its work: d declines at once.
 	h := newTUIHarness(t)
-	h.level("dev", autoAcceptRead)
+	h.level(h.w.dev, autoAcceptRead)
 	h.frames()
 	h.review(func(rv *protocol.Review) { advice("accept", "strong", true, "strong")(rv); allowed(rv) })
 	h.key("d")
@@ -158,12 +157,12 @@ func TestAnyKeyStopsTheApproval(t *testing.T) {
 
 func TestMinusStopsAnApprovalAtOnce(t *testing.T) {
 	h := newTUIHarness(t)
-	h.level("dev", autoAcceptRead)
+	h.level(h.w.dev, autoAcceptRead)
 	h.frames()
 	h.review(func(rv *protocol.Review) { advice("accept", "strong", true, "strong")(rv); allowed(rv) })
 	h.key("-")
 	h.mustContain("Auto-follow advice: strong reject")
-	h.mustNotContain("Approving dev")
+	h.mustNotContain("Approving " + h.w.dev)
 	h.advance(10 * time.Second)
 	if ds := h.decisions(); len(ds) != 0 {
 		t.Fatalf("approved after -: %+v", ds)
@@ -172,20 +171,20 @@ func TestMinusStopsAnApprovalAtOnce(t *testing.T) {
 
 func TestAutoWriteIsOneStep(t *testing.T) {
 	h := newTUIHarness(t)
-	h.level("dev", autoAcceptRead)
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
+	h.level(h.w.dev, autoAcceptRead)
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}})
 	h.frames()
 	h.review(func(rv *protocol.Review) {
 		advice("accept", "strong", true, "strong")(rv)
 		allowed(rv)
 		rv.Mode = protocol.ModeWrite
 	})
-	h.mustContain("Auto: waits for you — following strong accepts on writes is off for dev (press +)")
+	h.mustContain("Auto: waits for you — following strong accepts on writes is off for " + h.w.dev + " (press +)")
 	// One press turns it on, and the pause starts.
 	h.key("+")
-	h.mustContain("Approving dev:1 in 3 s")
+	h.mustContain("Approving " + h.w.dev + ":1 in 3 s")
 	h.mustNotContain("no diff")
-	if h.m.levelOf("dev") != autoAcceptWrite {
+	if h.m.levelOf(h.w.dev) != autoAcceptWrite {
 		t.Fatal("one press of + did not set the highest level")
 	}
 	if ds := h.decisions(); len(ds) != 0 {
@@ -202,7 +201,7 @@ func TestAutoWriteIsOneStep(t *testing.T) {
 	h.review(func(rv *protocol.Review) {
 		advice("accept", "strong", true, "strong")(rv)
 		allowed(rv)
-		rv.ID, rv.Mode = "dev:2", protocol.ModeWrite
+		rv.ID, rv.Mode = h.w.dev+":2", protocol.ModeWrite
 	})
 	h.advance(4 * time.Second)
 	if ds := h.decisions(); len(ds) != 1 || ds[0].Approve == nil {
@@ -210,16 +209,16 @@ func TestAutoWriteIsOneStep(t *testing.T) {
 	}
 	// Going down is one key too.
 	h.key("-")
-	h.mustContain("Automatic advice changed on dev.", "strong accept on readonly commands")
+	h.mustContain("Automatic advice changed on "+h.w.dev+".", "strong accept on readonly commands")
 	// The ends stop: + at the highest level, and - at "nothing", change nothing.
 	h.key("+")
 	h.key("+")
-	if h.m.levelOf("dev") != autoAcceptWrite {
+	if h.m.levelOf(h.w.dev) != autoAcceptWrite {
 		t.Error("+ went past the highest level")
 	}
-	h.level("dev", autoOff)
+	h.level(h.w.dev, autoOff)
 	h.key("-")
-	if h.m.levelOf("dev") != autoOff {
+	if h.m.levelOf(h.w.dev) != autoOff {
 		t.Error("- from nothing changed the level")
 	}
 }
@@ -237,7 +236,7 @@ func TestAutoNeverApprovesIrreversibleOrWhatTheFactsBlock(t *testing.T) {
 	}
 	for name, mutate := range cases {
 		h := newTUIHarness(t)
-		h.level("dev", autoAcceptWrite)
+		h.level(h.w.dev, autoAcceptWrite)
 		h.frames()
 		h.review(func(rv *protocol.Review) {
 			advice("accept", "strong", true, "strong")(rv)
@@ -248,11 +247,11 @@ func TestAutoNeverApprovesIrreversibleOrWhatTheFactsBlock(t *testing.T) {
 		if ds := h.decisions(); len(ds) != 0 {
 			t.Errorf("%s: approved: %+v", name, ds)
 		}
-		h.mustNotContain("Approving dev")
+		h.mustNotContain("Approving " + h.w.dev)
 	}
 	// The reasons are on the screen.
 	h := newTUIHarness(t)
-	h.level("dev", autoAcceptWrite)
+	h.level(h.w.dev, autoAcceptWrite)
 	h.review(func(rv *protocol.Review) {
 		advice("accept", "strong", true, "strong")(rv)
 		rv.AutoAcceptable, rv.Blockers = false, []string{"exposes a device"}
@@ -260,7 +259,7 @@ func TestAutoNeverApprovesIrreversibleOrWhatTheFactsBlock(t *testing.T) {
 	h.mustContain("Auto: waits for you — a fact blocks it: exposes a device")
 	// A strong reject of an irreversible request is declined: a decline cannot run anything.
 	h = newTUIHarness(t)
-	h.level("dev", autoDeny)
+	h.level(h.w.dev, autoDeny)
 	h.frames()
 	h.review(func(rv *protocol.Review) {
 		advice("reject", "strong", true, "strong")(rv)
@@ -273,22 +272,20 @@ func TestAutoNeverApprovesIrreversibleOrWhatTheFactsBlock(t *testing.T) {
 
 func TestAutoLevelsAreForEachRunner(t *testing.T) {
 	h := newTUIHarness(t)
-	prod, err := store.NewKeyPair()
-	if err != nil {
-		t.Fatal(err)
-	}
+	prod := h.secondRunner(t)
+	pid := string(prod.KeyID())
 	pub, x := prod.PublicKeys()
-	if err := h.w.id.AddLocalRunner("prod", pub, x, false); err != nil {
+	if err := h.w.id.AddLocalRunner("", pub, x); err != nil {
 		t.Fatal(err)
 	}
-	h.level("dev", autoAcceptRead)
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev", "prod"}}}})
+	h.level(h.w.dev, autoAcceptRead)
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev, pid}}}})
 	h.frames()
 	// The screen shows dev, and the status line is about dev only.
-	h.mustContain("runner dev, 1 of 2", "Auto-follow advice: strong reject, strong accept on readonly commands")
-	h.mustNotContain("prod accepts")
+	h.mustContain("runner "+h.w.dev+", 1 of 2", "Auto-follow advice: strong reject, strong accept on readonly commands")
+	h.mustNotContain(pid + " accepts")
 	// A strong accept on prod waits: prod has the default level.
-	s := h.w.review(prod, "prod", []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
+	s := h.w.review(prod, pid, []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
 		rv.Expires = h.now.Add(time.Hour)
 		rv.Why = "x"
 		advice("accept", "strong", true, "strong")(rv)
@@ -297,50 +294,51 @@ func TestAutoLevelsAreForEachRunner(t *testing.T) {
 	h.update(frameMsg{&protocol.Frame{Sealed: s}})
 	h.advance(10 * time.Second)
 	if ds := h.decisions(); len(ds) != 0 {
-		t.Fatalf("prod followed the level of dev: %+v", ds)
+		t.Fatalf(pid+" followed the level of "+h.w.dev+": %+v", ds)
 	}
 	// On prod, the status line is about prod, and the header says that dev accepts.
 	h.key("n")
-	h.mustContain("runner prod, 2 of 2", "ON PROD", "prod · Auto-follow advice: off", "cycle with +/-",
-		"dev accepts reads", "Auto: waits for you — following strong accepts is off for prod (press +)")
+	h.mustContain("runner "+pid+", 2 of 2", "ON "+strings.ToUpper(pid), pid+" · Auto-follow advice: off", "cycle with +/-",
+		h.w.dev+" accepts reads", "Auto: waits for you — following strong accepts is off for "+pid+" (press +)")
 	// + changes prod, and not dev. Two steps go from off to accepting reads.
 	h.key("+")
 	h.key("+")
-	h.mustContain("Approving prod:1", "dev accepts reads")
-	if h.m.levelOf("dev") != autoAcceptRead {
-		t.Error("dev changed")
+	h.mustContain("Approving "+pid+":1", h.w.dev+" accepts reads")
+	if h.m.levelOf(h.w.dev) != autoAcceptRead {
+		t.Error(h.w.dev + " changed")
 	}
 	h.advance(4 * time.Second)
 	if ds := h.decisions(); len(ds) != 1 || ds[0].Approve == nil {
-		t.Fatalf("prod was not approved: %+v", ds)
+		t.Fatalf(pid+" was not approved: %+v", ds)
 	}
 	// With nothing waiting, tab chooses the runner that the keys change.
-	h.mustContain("Nothing is waiting on prod.", "Last: prod:1 approved by advice")
+	h.mustContain("Nothing is waiting on "+pid+".", "Last: "+pid+":1 approved by advice")
 	h.key("tab")
-	h.mustContain("runner dev, 1 of 2", "prod accepts reads")
+	h.mustContain("runner "+h.w.dev+", 1 of 2", pid+" accepts reads")
 	h.key("-")
 	h.key("-")
-	if h.m.levelOf("dev") != autoOff || h.m.levelOf("prod") != autoAcceptRead {
+	if h.m.levelOf(h.w.dev) != autoOff || h.m.levelOf(pid) != autoAcceptRead {
 		t.Errorf("- changed the wrong runner: %v", h.m.levels)
 	}
-	h.mustContain("Auto-follow advice: off", "prod accepts reads")
+	h.mustContain("Auto-follow advice: off", pid+" accepts reads")
 }
 
 func TestAutoKeysAreTextInAPrompt(t *testing.T) {
 	h := newTUIHarness(t)
-	h.level("dev", autoOff)
+	h.level(h.w.dev, autoOff)
+	h.addSecondRunner(t)
 	h.key("i")
-	h.key("n")
+	h.key("r") // with two runners, the invite of a requester asks which one
 	h.typeText("web2+-")
 	h.mustContain("> web2+-")
-	if h.m.levelOf("dev") != autoOff {
+	if h.m.levelOf(h.w.dev) != autoOff {
 		t.Error("a key of the level changed it in a prompt")
 	}
 }
 
 func TestSettingsLineAtEachLevel(t *testing.T) {
 	h := newTUIHarness(t)
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}})
 	h.frames()
 	for lvl, want := range map[autoLevel]string{
 		autoOff:         "Auto-follow advice: off",
@@ -348,7 +346,7 @@ func TestSettingsLineAtEachLevel(t *testing.T) {
 		autoAcceptRead:  "Auto-follow advice: strong reject, strong accept on readonly commands",
 		autoAcceptWrite: "Auto-follow advice: strong reject, strong accept on reversible commands",
 	} {
-		h.level("dev", lvl)
+		h.level(h.w.dev, lvl)
 		h.mustContain(want)
 	}
 	// The line above the line of the keys is always this line, and it fills the width.
@@ -362,7 +360,7 @@ func TestSettingsLineAtEachLevel(t *testing.T) {
 // or says accept (design 6.3). A weak doubt about the mode does not.
 func TestAutoDeclinesAStrongWrongMode(t *testing.T) {
 	h := newTUIHarness(t)
-	h.level("dev", autoDeny)
+	h.level(h.w.dev, autoDeny)
 	h.frames()
 	h.review(func(rv *protocol.Review) { advice("accept", "weak", false, "strong")(rv) })
 	if ds := h.decisions(); len(ds) != 1 || ds[0].Decline == nil {
@@ -375,5 +373,5 @@ func TestAutoDeclinesAStrongWrongMode(t *testing.T) {
 	// With the level off, it waits, and the line says why.
 	h = newTUIHarness(t)
 	h.review(func(rv *protocol.Review) { advice("accept", "weak", false, "strong")(rv) })
-	h.mustContain("Auto: waits for you — following advice is off for dev (press + to turn it on)")
+	h.mustContain("Auto: waits for you — following advice is off for " + h.w.dev + " (press + to turn it on)")
 }

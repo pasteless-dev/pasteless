@@ -64,6 +64,8 @@ type lab struct {
 
 	mu sync.Mutex
 	d  *tuiDriver // the model of the TUI, when the UI has started
+
+	dev string // the ID of the runner of startWithRunner: the ID of its key (ADR 0048)
 }
 
 // tuiDriver runs a model of the TUI with no terminal. It runs the commands of
@@ -133,28 +135,32 @@ func (l *lab) startWithRunner(o Options) {
 	if _, err := store.FirstStart(st, "alice", "laptop"); err != nil { // a runner needs the keyring of the user
 		l.t.Fatal(err)
 	}
-	l.serve("dev")
-	rd, _ := st.Runner("dev")
+	rd, err := runner.NewRunner(st)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	l.dev = rd.Name
+	l.serve(l.dev)
 	waitFor(l.t, "public.json", func() bool { _, err := os.Stat(filepath.Join(rd.Path, "public.json")); return err == nil })
 	l.start(o)
 	waitFor(l.t, "the question", func() bool {
-		return strings.Contains(l.screen(), `Add the runner "dev" to your environments?`)
+		return strings.Contains(l.screen(), l.dev+`)" to your environments?`)
 	})
 	l.key("y")
-	waitFor(l.t, "the connection", func() bool { return l.online("dev") })
+	waitFor(l.t, "the connection", func() bool { return l.online(l.dev) })
 }
 
 // serve runs a runner in this process, as `pasteless serve` does.
-func (l *lab) serve(name string) func() {
+func (l *lab) serve(id string) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		err := runner.Serve(ctx, runner.ServeOptions{Name: name, DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI),
+		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI),
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: l.t.Logf,
 			AuditLog: "off"})
 		if err != nil {
-			l.t.Logf("serve %s: %v", name, err)
+			l.t.Logf("serve %s: %v", id, err)
 		}
 	}()
 	stop := func() { cancel(); <-done }
@@ -233,11 +239,11 @@ func (l *lab) key(k string) {
 }
 
 // online tells if the header of the TUI names this runner.
-func (l *lab) online(name string) bool {
+func (l *lab) online(id string) bool {
 	l.mu.Lock()
 	d := l.d
 	l.mu.Unlock()
-	return d != nil && strings.Contains(d.screen(), "runner "+name)
+	return d != nil && strings.Contains(d.screen(), id)
 }
 
 // invite makes an invite of the UI, as the key i does, and returns its text and
@@ -362,13 +368,13 @@ func get(t *testing.T, ch chan result) result {
 func TestApprove(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return l.online("dev") })
+	waitFor(t, "the runner to start", func() bool { return l.online(l.dev) })
 	l.join()
 
 	res := l.asyncCouldyou("echo", "hello")
 	waitReview(t, l, res, "a approve")
 	review := l.screen()
-	for _, want := range []string{"ON DEV — READ", "echo hello", "request dev:1", "Requested by: test sandbox (owner:"} {
+	for _, want := range []string{strings.ToUpper(l.dev), "— READ", "echo hello", "request " + l.dev + ":1", "Requested by: test sandbox (owner:"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("missing %q in the review:\n%s", want, review)
 		}
@@ -378,7 +384,7 @@ func TestApprove(t *testing.T) {
 	if r.out != "hello\n" || r.errs != "" || r.code != 0 {
 		t.Fatalf("%+v", r)
 	}
-	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.screen(), "Approved dev:1.") })
+	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.screen(), "Approved "+l.dev+":1.") })
 }
 
 func TestDecline(t *testing.T) {
@@ -390,7 +396,7 @@ func TestDecline(t *testing.T) {
 	waitReview(t, l, res, "echo no")
 	l.key("d")
 	r := get(t, res)
-	if !strings.HasPrefix(r.errs, "couldyou: declined dev:1") || r.code != couldyou.NoResult {
+	if !strings.HasPrefix(r.errs, "couldyou: declined "+l.dev+":1") || r.code != couldyou.NoResult {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -403,22 +409,25 @@ func TestOffersToAddARunnerThatWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	// `pasteless serve other` runs by itself, and waits for the keyring.
-	l.serve("other")
-	rd, _ := st.Runner("other")
+	rd, err := runner.NewRunner(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.serve(rd.Name)
 	waitFor(t, "public.json", func() bool { _, err := os.Stat(filepath.Join(rd.Path, "public.json")); return err == nil })
 
 	l.start(l.options())
 	waitFor(t, "the question", func() bool {
-		return strings.Contains(l.screen(), `Add the runner "other" to your environments?`)
+		return strings.Contains(l.screen(), rd.Name+`)" to your environments?`)
 	})
 	l.key("y")
-	waitFor(t, "the connection", func() bool { return l.online("other") })
+	waitFor(t, "the connection", func() bool { return l.online(rd.Name) })
 }
 
 func TestIgnoresAReviewThatIsNotValid(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return l.online("dev") })
+	waitFor(t, "the runner to start", func() bool { return l.online(l.dev) })
 
 	st, _ := store.Open(l.dataDir, false)
 	id, _ := store.LoadIdentity(st)
@@ -449,7 +458,7 @@ func TestIgnoresAReviewThatIsNotValid(t *testing.T) {
 func TestTheUIStopsWhenTheContextEnds(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return l.online("dev") })
+	waitFor(t, "the runner to start", func() bool { return l.online(l.dev) })
 	l.cancel()
 	select {
 	case err := <-l.done:
@@ -465,7 +474,7 @@ func TestAnInviteWorksOnce(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
 	text, _ := l.invite(InviteOptions{})
-	if !strings.Contains(text, `sends its commands to "dev"`) {
+	if !strings.Contains(text, `sends its commands to "`+l.dev+`"`) {
 		t.Errorf("the invite does not name the environment:\n%s", text)
 	}
 	str := l.join()
@@ -492,7 +501,7 @@ func TestRunInvite(t *testing.T) {
 	}
 	runnerKey, _ := store.NewKeyPair()
 	pub, x := runnerKey.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+	if err := id.AddLocalRunner("dev", pub, x); err != nil {
 		t.Fatal(err)
 	}
 	o := l.options()
@@ -547,7 +556,7 @@ func TestRunInviteExpires(t *testing.T) {
 	id, _ := store.FirstStart(st, "alice", "laptop")
 	k, _ := store.NewKeyPair()
 	pub, x := k.PublicKeys()
-	id.AddLocalRunner("dev", pub, x, false)
+	id.AddLocalRunner("dev", pub, x)
 	o := l.options()
 	// A clock that jumps: the invite expires at once.
 	now := time.Now()
@@ -565,32 +574,32 @@ func TestRunInviteExpires(t *testing.T) {
 	}
 }
 
-func TestRunLabelSetsTheLabelOfARunner(t *testing.T) {
+func TestRunNameSetsTheNameOfARunner(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
-	waitFor(t, "the runner to start", func() bool { return l.online("dev") })
+	waitFor(t, "the runner to start", func() bool { return l.online(l.dev) })
 	o := l.options()
 	o.In, o.Out = strings.NewReader(""), io.Discard
-	if err := RunLabel(context.Background(), o, "dev", "laptop, project b"); err != nil {
+	if err := RunName(context.Background(), o, l.dev, "laptop, project b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := RunLabel(context.Background(), o, "nobody", "x"); err == nil {
-		t.Error("a label for a runner that is not in the keyring")
+	if err := RunName(context.Background(), o, "nobody", "x"); err == nil {
+		t.Error("a name for a runner that is not in the keyring")
 	}
 	st, _ := store.Open(l.dataDir, true)
 	id, err := store.LoadIdentity(st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, _ := id.Org.Latest().RunnerFor("dev"); r.Label != "laptop, project b" {
-		t.Errorf("label %q", r.Label)
+	if r, _ := id.Org.Latest().RunnerKey(protocol.KeyID(l.dev)); r.Name != "laptop, project b" {
+		t.Errorf("name %q", r.Name)
 	}
-	if err := RunLabel(context.Background(), o, "dev", ""); err != nil { // none removes it
+	if err := RunName(context.Background(), o, l.dev, ""); err != nil { // none removes it
 		t.Fatal(err)
 	}
 	id, _ = store.LoadIdentity(st)
-	if r, _ := id.Org.Latest().RunnerFor("dev"); r.Label != "" {
-		t.Errorf("label %q after the removal", r.Label)
+	if r, _ := id.Org.Latest().RunnerKey(protocol.KeyID(l.dev)); r.Name != "" {
+		t.Errorf("name %q after the removal", r.Name)
 	}
 }
 

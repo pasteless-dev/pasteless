@@ -94,7 +94,8 @@ func (l *lab) start(data string) *ui {
 }
 
 // inviteOptions reads the words that a test gives: "invite", "invite device",
-// "invite runner NAME" and "invite runner NAME replace".
+// "invite runner" and "invite runner NAME". The name is what the admin types when the runner
+// joins.
 func inviteOptions(command string) approval.InviteOptions {
 	f := strings.Fields(command)[1:]
 	switch {
@@ -105,7 +106,17 @@ func inviteOptions(command string) approval.InviteOptions {
 	case f[0] == "advisor":
 		return approval.InviteOptions{Kind: "advisor"}
 	}
-	return approval.InviteOptions{Kind: "runner", Env: f[1], Replace: len(f) == 3}
+	return approval.InviteOptions{Kind: "runner"}
+}
+
+// answer is what the admin types when the runner joins: the name that the test gives, or enter
+// to keep the name that the runner proposes.
+func answer(command string) string {
+	f := strings.Fields(command)
+	if len(f) > 2 && f[1] == "runner" {
+		return f[2] + "\n"
+	}
+	return "\n"
 }
 
 // run starts the invite. It returns a channel for the end of the program.
@@ -116,7 +127,7 @@ func (u *ui) run(t *testing.T, command string) chan error {
 	done := make(chan error, 1)
 	go func() {
 		done <- approval.RunInvite(ctx, approval.Options{DataDir: u.data, RelayDir: u.l.relayDir, Out: u.out,
-			In: strings.NewReader(""), Wd: "/tmp", Settle: 15 * time.Second}, inviteOptions(command))
+			In: strings.NewReader(answer(command)), Wd: "/tmp", Settle: 15 * time.Second}, inviteOptions(command))
 	}()
 	return done
 }
@@ -193,20 +204,18 @@ func TestJoinADevice(t *testing.T) {
 	}
 }
 
-func TestReplaceARunner(t *testing.T) {
+// Each runner that joins is a new environment: its ID is the ID of its key, and two runners never
+// clash (ADR 0048). A runner that fails to join leaves no directory, because a directory with no
+// `org.json` would serve the personal organization.
+func TestRunnersJoinWithTheirKeyID(t *testing.T) {
 	l := newLab(t)
 	u := l.start(l.data1)
 	d2, d3 := privateDir(t), privateDir(t)
-	if err := Run(context.Background(), l.options(d2), u.invite(t, "invite runner box")); err != nil {
+	o2 := l.options(d2)
+	if err := Run(context.Background(), o2, u.invite(t, "invite runner box")); err != nil {
 		t.Fatal(err)
 	}
-	// Without `replace`, the program makes no invite.
-	err := <-u.run(t, "invite runner box")
-	if err == nil || !strings.Contains(err.Error(), `a runner has the name "box" already: use replace to replace it`) {
-		t.Errorf("the refusal: %v", err)
-	}
-	// With `replace`, the new runner takes its place.
-	if err := Run(context.Background(), l.options(d3), u.invite(t, "invite runner box replace")); err != nil {
+	if err := Run(context.Background(), l.options(d3), u.invite(t, "invite runner")); err != nil {
 		t.Fatal(err)
 	}
 	st1, _ := store.Open(l.data1, false)
@@ -214,12 +223,88 @@ func TestReplaceARunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(id.Org.Latest().Runners) != 2 {
+		t.Fatalf("the keyring: %+v", id.Org.Latest().Runners)
+	}
+	st2, _ := store.Open(d2, false)
+	rs, err := st2.ListRunners()
+	if err != nil || len(rs) != 1 {
+		t.Fatalf("%v %v", rs, err)
+	}
+	rd2, _ := st2.Runner(rs[0].Name)
+	key2, err := rd2.Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := id.Org.Latest().RunnerKey(key2.KeyID())
+	if !ok || r.Key != key2.SigKey() || r.Name != "box" {
+		t.Fatalf("the keyring: %+v", id.Org.Latest().Runners)
+	}
+	if got := o2.Out.(*syncBuf).String(); !strings.Contains(got, string(key2.KeyID())) {
+		t.Errorf("the message does not say the ID of the runner: %q", got)
+	}
+
+	// The runner of d3 kept the name that it proposed.
 	st3, _ := store.Open(d3, false)
-	rd3, _ := st3.Runner("box")
-	key3, _, _ := rd3.Key()
-	r, ok := id.Org.Latest().RunnerFor("box")
-	if !ok || r.Key != key3.SigKey() || len(id.Org.Latest().Runners) != 1 {
-		t.Fatalf("the keyring after the replace: %+v", id.Org.Latest().Runners)
+	rs3, _ := st3.ListRunners()
+	rd3, _ := st3.Runner(rs3[0].Name)
+	key3, _ := rd3.Key()
+	if r3, _ := id.Org.Latest().RunnerKey(key3.KeyID()); !strings.Contains(r3.Name, "@") {
+		t.Errorf("the name that the runner proposed: %q", r3.Name)
+	}
+
+	// A name that a runner has is refused when the runner joins. The admin gives no other
+	// answer, so the program stops, and the runner is not added.
+	d5 := privateDir(t)
+	before := u.out.String()
+	done := u.run(t, "invite runner box")
+	waitFor(t, "the invite", func() bool {
+		return strings.Count(u.out.String(), "-invite-v1.") > strings.Count(before, "-invite-v1.")
+	})
+	text := u.out.String()
+	str := strings.Fields(text[strings.LastIndex(text, "pasteless-invite-v1."):])[0]
+	o5 := l.options(d5)
+	o5.Wait = time.Second
+	if err := Run(context.Background(), o5, str); err == nil {
+		t.Error("a runner joined with a name that is taken")
+	}
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "no answer to the question about the name") ||
+		!strings.Contains(u.out.String(), `a runner has the name "box" already`) {
+		t.Errorf("a name that is taken: %v", err)
+	}
+	if rs, _ := st3.ListRunners(); len(rs) != 1 {
+		t.Errorf("runners of d3: %v", rs)
+	}
+
+	// `--name` is the proposal, and the admin keeps it with enter.
+	d6 := privateDir(t)
+	o6 := l.options(d6)
+	o6.Name = "dbserver"
+	if err := Run(context.Background(), o6, u.invite(t, "invite runner")); err != nil {
+		t.Fatal(err)
+	}
+	st6, _ := store.Open(d6, false)
+	rs6, _ := st6.ListRunners()
+	rd6, _ := st6.Runner(rs6[0].Name)
+	key6, _ := rd6.Key()
+	id, _ = store.LoadIdentity(st1)
+	if r6, _ := id.Org.Latest().RunnerKey(key6.KeyID()); r6.Name != "dbserver" {
+		t.Errorf("the name that --name proposed: %q", r6.Name)
+	}
+
+	// A join that fails leaves no runner behind.
+	d4 := privateDir(t)
+	o4 := l.options(d4)
+	o4.Wait = time.Second
+	bad, _ := invite.Parse(u.invite(t, "invite runner"))
+	other, _ := invite.NewInviter(nil).New(invite.Request{Kind: invite.KindDevice, Pin: id.User.Pin()})
+	bad.Secret = other.Secret
+	if err := Run(context.Background(), o4, bad.String()); err == nil {
+		t.Fatal("a wrong secret joined")
+	}
+	st4, _ := store.Open(d4, false)
+	if rs, _ := st4.ListRunners(); len(rs) != 0 {
+		t.Errorf("a runner that did not join stays: %v", rs)
 	}
 }
 
@@ -244,11 +329,12 @@ func TestJoinRefusals(t *testing.T) {
 	if err := Run(context.Background(), opt(), mem.String()); err == nil || !strings.Contains(err.Error(), "does not handle") {
 		t.Errorf("a member invite: %v", err)
 	}
-	// A runner has no nickname.
+	// `--name` is the name that a runner proposes. The admin confirms it. A name that a runner
+	// cannot have stops the join before it makes a key.
 	o := opt()
-	o.Name = "nick"
-	if err := Run(context.Background(), o, u.invite(t, "invite runner nicktest")); err == nil || !strings.Contains(err.Error(), "no nickname") {
-		t.Errorf("a runner with --name: %v", err)
+	o.Name = "acme/prod"
+	if err := Run(context.Background(), o, u.invite(t, "invite runner")); err == nil || !strings.Contains(err.Error(), "slash") {
+		t.Errorf("a runner name with a slash: %v", err)
 	}
 	// A wrong secret: the UI does not answer, and the joiner times out.
 	good := u.invite(t, "invite device")

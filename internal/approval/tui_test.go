@@ -65,11 +65,11 @@ func newTUIHarness(t *testing.T) *tuiHarness {
 	u := &UI{o: Options{Out: h.nb, Now: func() time.Time { return h.now }}, st: w.st, id: w.id, nc: client,
 		inv: invite.NewInviter(func() time.Time { return h.now })}
 	h.m = newTUIModel(u, h.nb, h.out)
-	h.m.width, h.m.height = 100, 30
+	h.m.width, h.m.height = 260, 30
 	// The tests of the keys decide by hand. The tests of tui_auto_test.go set the levels.
-	h.m.levels["dev"] = autoOff
+	h.m.levels[h.w.dev] = autoOff
 	// The UI knows that the runner dev is online, as it does after its start.
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}})
 	h.frames()
 	return h
 }
@@ -130,7 +130,7 @@ func (h *tuiHarness) typeText(s string) {
 // review gives the model a review of the runner dev.
 func (h *tuiHarness) review(mutate func(*protocol.Review)) {
 	h.t.Helper()
-	s := h.w.review(h.w.runner, "dev", []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
+	s := h.w.review(h.w.runner, h.w.dev, []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
 		rv.Expires = h.now.Add(time.Hour)
 		rv.Why = "check the pods"
 		if mutate != nil {
@@ -188,23 +188,23 @@ func (h *tuiHarness) decision(f *protocol.Frame) protocol.Decision {
 
 func TestTUIShowsTheReviewInTheOrderOfTheDesign(t *testing.T) {
 	h := newTUIHarness(t)
-	h.mustContain("runner dev", "Nothing is waiting on dev.")
+	h.mustContain("runner "+h.w.dev, "Nothing is waiting on "+h.w.dev+".")
 	h.review(func(rv *protocol.Review) { rv.Command = "kubectl get pods -n web" })
-	h.mustContain("runner dev", "ON DEV — READ", "runs on host laptop, as user chmd, in /srv/app",
-		"Command (request dev:1)", "    kubectl get pods -n web",
+	h.mustContain("runner "+h.w.dev, "ON "+strings.ToUpper(h.w.dev)+" — READ", "runs on host laptop, as user chmd, in /srv/app",
+		"Command (request "+h.w.dev+":1)", "    kubectl get pods -n web",
 		"Requested by: sandbox (owner: alice, roles: admin)", `Agent says: "check the pods"`, "Facts", "file system", "read-only",
 		"Advice: none", "Auto-accept: blocked", "Valid until", "in 60 min")
 	// The order of design 6.1: the mode, the command, the requester, the facts, the advice.
 	v := h.view()
 	last := -1
-	for _, s := range []string{"ON DEV", "Command (request", "Requested by", "Agent says", "Facts", "Advice", "Auto-accept"} {
+	for _, s := range []string{"ON " + strings.ToUpper(h.w.dev), "Command (request", "Requested by", "Agent says", "Facts", "Advice", "Auto-accept"} {
 		i := strings.Index(v, s)
 		if i < last {
 			t.Errorf("%q is out of order:\n%s", s, v)
 		}
 		last = i
 	}
-	if strings.Contains(v, "Label") || strings.Contains(v, "requester of") || strings.Contains(v, "Agent gave") {
+	if strings.Contains(v, "Name") || strings.Contains(v, "requester of") || strings.Contains(v, "Agent gave") {
 		t.Errorf("old words on the screen:\n%s", v)
 	}
 }
@@ -235,7 +235,7 @@ func TestTUIEnterDoesWhatTheAdviceSays(t *testing.T) {
 		if tc.approve && (d.Approve == nil || *d.Approve != hash) || !tc.approve && (d.Decline == nil || *d.Decline != h.w.requestHash()) {
 			t.Errorf("%s: %+v", tc.rec, d)
 		}
-		h.mustContain("Nothing is waiting on dev", tc.word+" dev:1")
+		h.mustContain("Nothing is waiting on "+h.w.dev, tc.word+" "+h.w.dev+":1")
 	}
 }
 
@@ -253,7 +253,7 @@ func TestTUIEnterNeedsAnExplicitKeyWithNoAdviceOrIrreversible(t *testing.T) {
 	if fs := h.frames(); len(fs) != 0 {
 		t.Fatalf("enter decided a review with no advice: %+v", fs)
 	}
-	h.mustContain("There is no advice. Press a to approve or d to decline.", "runner dev")
+	h.mustContain("There is no advice. Press a to approve or d to decline.", "runner "+h.w.dev)
 
 	// Irreversible, with an advice that says accept: enter does nothing too.
 	h = newTUIHarness(t)
@@ -262,7 +262,7 @@ func TestTUIEnterNeedsAnExplicitKeyWithNoAdviceOrIrreversible(t *testing.T) {
 		adviceOf("accept", "strong")(rv)
 	})
 	h.frames()
-	h.mustContain("ON DEV — IRREVERSIBLE", "cannot be undone")
+	h.mustContain("ON "+strings.ToUpper(h.w.dev)+" — IRREVERSIBLE", "cannot be undone")
 	h.mustNotContain("enter approve")
 	h.key("enter")
 	if fs := h.frames(); len(fs) != 0 {
@@ -297,63 +297,61 @@ func TestTUIAApprovesAndDDeclinesAgainstTheAdvice(t *testing.T) {
 func TestTUINGoesToTheNextReview(t *testing.T) {
 	h := newTUIHarness(t)
 	h.review(func(rv *protocol.Review) { rv.Command = "first" })
-	h.review(func(rv *protocol.Review) { rv.ID, rv.Command = "dev:2", "second" })
+	h.review(func(rv *protocol.Review) { rv.ID, rv.Command = h.w.dev+":2", "second" })
 	// One runner has two reviews (two users of an organization): n goes between them.
-	h.mustContain("runner dev", "n: another review", "    first")
+	h.mustContain("runner "+h.w.dev, "n: another review", "    first")
 	h.mustNotContain("tab: next") // only one runner
 	h.mustContain("n next review")
 	h.key("n")
-	h.mustContain("    second", "request dev:2")
+	h.mustContain("    second", "request "+h.w.dev+":2")
 	h.key("n")
 	h.mustContain("    first")
 	h.key("p")
 	h.mustContain("    second")
 	// Deciding the second one leaves the first.
 	h.key("a")
-	h.mustContain("runner dev", "    first", "Approved dev:2")
+	h.mustContain("runner "+h.w.dev, "    first", "Approved "+h.w.dev+":2")
 	h.mustNotContain("n: another review")
 }
 
 func TestTUITabGoesToTheNextRunnerAndNToTheNextReview(t *testing.T) {
 	h := newTUIHarness(t)
-	prod, err := store.NewKeyPair()
-	if err != nil {
-		t.Fatal(err)
-	}
+	prod := h.secondRunner(t)
+	pid := string(prod.KeyID())
 	pub, x := prod.PublicKeys()
-	if err := h.w.id.AddLocalRunner("prod", pub, x, false); err != nil {
+	if err := h.w.id.AddLocalRunner("", pub, x); err != nil {
 		t.Fatal(err)
 	}
-	h.m.levels["prod"] = autoOff
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev", "prod"}}}})
+	h.m.levels[pid] = autoOff
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev, pid}}}})
 	h.frames()
-	h.mustContain("runner dev, 1 of 2 · tab: next", "Nothing is waiting on dev.")
+	h.mustContain("runner "+h.w.dev+", 1 of 2 · tab: next", "Nothing is waiting on "+h.w.dev+".")
 	// A review of prod arrives while the screen shows dev: it does not take the screen.
-	s := h.w.review(prod, "prod", []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
+	s := h.w.review(prod, pid, []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
 		rv.Expires, rv.Why, rv.Command = h.now.Add(time.Hour), "x", "systemctl status web"
 	})
 	h.update(frameMsg{&protocol.Frame{Sealed: s}})
-	h.mustContain("runner dev, 1 of 2 · tab: next · n: prod has a review", "Nothing is waiting on dev.")
+	h.mustContain("runner "+h.w.dev+", 1 of 2 · tab: next · n: "+pid+" has a review", "Nothing is waiting on "+h.w.dev+".")
 	h.mustNotContain("systemctl status web")
 	h.mustContain("n next review", "tab next runner")
 	// tab goes to prod, and shift+tab back.
 	h.key("tab")
-	h.mustContain("runner prod, 2 of 2", "ON PROD", "systemctl status web")
+	h.mustContain("runner "+pid+", 2 of 2", "ON "+strings.ToUpper(pid), "systemctl status web")
 	h.mustNotContain("n: ")
 	h.key("tab")
-	h.mustContain("runner dev, 1 of 2")
+	h.mustContain("runner " + h.w.dev + ", 1 of 2")
 	h.key("shift+tab")
-	h.mustContain("runner prod, 2 of 2")
+	h.mustContain("runner " + pid + ", 2 of 2")
 	// From dev, n goes to the review of prod.
 	h.key("tab")
 	h.key("n")
-	h.mustContain("runner prod, 2 of 2", "systemctl status web")
+	h.mustContain("runner "+pid+", 2 of 2", "systemctl status web")
 	// After a decision, the screen stays on the runner, and says what happened.
 	h.key("d")
-	h.mustContain("runner prod, 2 of 2", "Nothing is waiting on prod.", "Last: prod:1 declined by you, 0 s ago")
+	h.mustContain("runner "+pid+", 2 of 2", "Nothing is waiting on "+pid+".", "Last: "+pid+":1 declined by you, 0 s ago")
 	h.now = h.now.Add(75 * time.Second)
 	h.update(tickMsg(h.now))
-	h.mustContain("Last: prod:1 declined by you, 75 s ago")
+	h.mustContain("Last: " + pid + ":1 declined by you, 75 s ago")
 	h.now = h.now.Add(10 * time.Minute)
 	h.update(tickMsg(h.now))
 	h.mustContain("declined by you, 11 min ago")
@@ -363,7 +361,7 @@ func TestTUIANewReviewOfTheSameRequestReplacesTheOld(t *testing.T) {
 	h := newTUIHarness(t)
 	h.review(func(rv *protocol.Review) { rv.Command = "old" })
 	h.review(func(rv *protocol.Review) { rv.Command = "new" })
-	h.mustContain("runner dev", "    new", "The runner made a new review of dev:1")
+	h.mustContain("runner "+h.w.dev, "    new", "The runner made a new review of "+h.w.dev+":1")
 	h.mustNotContain("    old")
 }
 
@@ -378,33 +376,33 @@ func TestTUIAnExpiredReviewSaysSo(t *testing.T) {
 func TestTUIAReviewThatIsNotValidIsIgnored(t *testing.T) {
 	h := newTUIHarness(t)
 	other := newReviewWorld(t) // another runner key and another device
-	s := other.review(other.runner, "dev", []protocol.KeyID{other.id.Device.KeyID()}, nil)
+	s := other.review(other.runner, other.dev, []protocol.KeyID{other.id.Device.KeyID()}, nil)
 	h.update(frameMsg{&protocol.Frame{Sealed: s}})
-	h.mustContain("Nothing is waiting on dev", "I ignored a review that is not valid")
+	h.mustContain("Nothing is waiting on "+h.w.dev, "I ignored a review that is not valid")
 }
 
 func TestTUIScrollsAReviewThatIsLongerThanTheScreen(t *testing.T) {
 	h := newTUIHarness(t)
 	h.m.height = 13 // 8 lines for the review
 	h.review(func(rv *protocol.Review) { adviceOf("accept", "strong")(rv) })
-	h.mustContain("more below (pgdn)", "ON DEV — READ")
+	h.mustContain("more below (pgdn)", "ON "+strings.ToUpper(h.w.dev)+" — READ")
 	h.mustNotContain("Valid until")
 	h.mustNotContain("top is above")
 	h.key("pgdown")
 	h.mustContain("top is above (pgup)", "more below (pgdn)") // in the middle: both
 	h.key("pgdown")
 	h.mustContain("Valid until", "top is above (pgup)")
-	h.mustNotContain("ON DEV — READ", "more below")
+	h.mustNotContain("ON "+strings.ToUpper(h.w.dev)+" — READ", "more below")
 	h.key("pgup")
 	h.key("pgup")
-	h.mustContain("ON DEV — READ")
+	h.mustContain("ON " + strings.ToUpper(h.w.dev) + " — READ")
 	h.key("down")
 	h.key("up")
-	h.mustContain("ON DEV — READ")
+	h.mustContain("ON " + strings.ToUpper(h.w.dev) + " — READ")
 	// A new review starts at the top.
 	h.key("pgdown")
 	h.key("tab")
-	h.mustContain("runner dev")
+	h.mustContain("runner " + h.w.dev)
 }
 
 func TestTUITextOfAnAgentOrAHostIsMadeSafe(t *testing.T) {
@@ -430,20 +428,20 @@ func TestTUIWhoShowsTheKeyrings(t *testing.T) {
 	h := newTUIHarness(t)
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{}}})
 	h.key("w")
-	h.mustContain("Who is in your keyrings", "Runners", "dev", "offline", "Devices", "laptop", "(this device)",
+	h.mustContain("Who is in your keyrings", "Runners", h.w.dev, "offline", "Devices", "laptop", "(this device)",
 		"Agents", "Members", "alice", "roles: admin", "Advisors", "none: the keyring has no list of advisors")
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}})
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}})
 	h.mustContain("online")
 	h.mustNotContain("offline")
 	h.key("esc")
-	h.mustContain("Nothing is waiting on dev")
+	h.mustContain("Nothing is waiting on " + h.w.dev)
 	h.mustNotContain("Who is in your keyrings")
 }
 
 func TestTUIWatchesEachRunnerOnce(t *testing.T) {
 	h := newTUIHarness(t)
 	h.frames()
-	online := frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev", "prod"}}}}
+	online := frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev, "prod"}}}}
 	h.update(online)
 	h.update(online)
 	var watched []string
@@ -455,7 +453,7 @@ func TestTUIWatchesEachRunnerOnce(t *testing.T) {
 	if strings.Join(watched, ",") != "prod" { // dev was watched when the harness started
 		t.Errorf("watched %v", watched)
 	}
-	h.mustContain("runner dev, 1 of 2")
+	h.mustContain("runner " + h.w.dev + ", 1 of 2")
 }
 
 func TestTUIHelp(t *testing.T) {
@@ -464,7 +462,7 @@ func TestTUIHelp(t *testing.T) {
 	h.mustContain("Keys", "do what the advice says", "irreversible request", "press a or d")
 	h.key("x") // any key closes it
 	h.mustNotContain("Keys")
-	h.mustContain("Nothing is waiting on dev")
+	h.mustContain("Nothing is waiting on " + h.w.dev)
 }
 
 func TestTUIInvite(t *testing.T) {
@@ -473,7 +471,7 @@ func TestTUIInvite(t *testing.T) {
 	h.mustContain("Invite", "a requester", "a device", "a runner")
 	// A requester: the keyring has one runner, so no name is needed.
 	h.key("r")
-	h.mustContain("Invite for a requester that sends its commands to \"dev\"", "couldyou --join pasteless-invite-v1.", "Waiting for the join")
+	h.mustContain("Invite for a requester that sends its commands to \""+h.w.dev+"\"", "couldyou --join pasteless-invite-v1.", "Waiting for the join")
 	// c copies the string.
 	cmd := h.key("c")
 	if cmd == nil {
@@ -497,25 +495,12 @@ func TestTUIInvite(t *testing.T) {
 	h.mustContain("Invite for a new device of yours", "pasteless join pasteless-invite-v1.")
 	h.key("esc")
 
-	// A runner needs a name. A name that a runner has is refused, and the user can change it.
+	// A runner has no question here: it proposes its name when it joins (ADR 0048).
 	h.key("i")
 	h.key("n")
-	h.mustContain("Name of the runner")
-	h.typeText("dev")
-	h.key("enter")
-	h.mustContain("a runner has the name \"dev\" already")
-	h.key("backspace")
-	h.key("backspace")
-	h.key("backspace")
-	h.typeText("web")
-	h.mustContain("> web")
-	h.key("enter")
-	h.mustContain("Invite for a runner for the environment \"web\"", "pasteless serve web")
-	// esc goes back from the name prompt.
+	h.mustContain("Invite for a runner: a new environment", "pasteless join pasteless-invite-v1.")
 	h.key("esc")
 	h.key("i")
-	h.key("n")
-	h.key("esc")
 	h.mustContain("a requester", "a device")
 }
 
@@ -523,15 +508,15 @@ func TestTUIInviteAsksWhichRunnerWhenThereAreMany(t *testing.T) {
 	h := newTUIHarness(t)
 	other := newReviewWorld(t)
 	p2, x2 := other.runner.PublicKeys()
-	if err := h.w.id.AddLocalRunner("prod", p2, x2, false); err != nil {
+	if err := h.w.id.AddLocalRunner("prod", p2, x2); err != nil {
 		t.Fatal(err)
 	}
 	h.key("i")
 	h.key("r")
-	h.mustContain("Environment of the requester (dev, prod)")
-	h.typeText("prod")
+	h.mustContain("Environment of the requester (", h.w.dev, "prod")
+	h.typeText("prod") // a name
 	h.key("enter")
-	h.mustContain("sends its commands to \"prod\"")
+	h.mustContain("sends its commands to")
 }
 
 func TestTUIQuitAndTheRelayClosing(t *testing.T) {
@@ -542,9 +527,10 @@ func TestTUIQuitAndTheRelayClosing(t *testing.T) {
 	if quit, _ := h.m.onKey(tea.KeyMsg{Type: tea.KeyCtrlC}); !quit {
 		t.Error("ctrl+c did not quit")
 	}
-	// q in the invite name prompt is a letter, not a quit.
+	// q in the invite prompt is a letter, not a quit.
+	h.addSecondRunner(t)
 	h.key("i")
-	h.key("n")
+	h.key("r")
 	if quit, _ := h.m.onKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}); quit {
 		t.Error("q quit in a text prompt")
 	}
@@ -574,7 +560,7 @@ func TestTUIFitsNarrowAndShortTerminals(t *testing.T) {
 	h.m.width, h.m.height = 20, 3 // the smallest case must not panic
 	h.view()
 	h.update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	h.mustContain("ON DEV")
+	h.mustContain("ON " + strings.ToUpper(h.w.dev))
 }
 
 func TestPlainTextIsUsedWhenNotATerminal(t *testing.T) {
@@ -589,13 +575,13 @@ func TestTUIShowsWhatTheAgentSaysInQuotesAndWraps(t *testing.T) {
 	h.review(func(rv *protocol.Review) {
 		rv.Why = "The login page returns 500 since the last deploy. I think the pods hold an old config, so I want to restart them."
 	})
-	// The first line has the label. The next lines are aligned under the text.
+	// The first line has the name. The next lines are aligned under the text.
 	h.mustContain(
 		` Agent says: "The login page returns 500 since the last`,
 		"             deploy. I think the pods hold an old config,",
 		`             so I want to restart them."`)
 	// The text is in quotes, so that it cannot continue a line of ours.
-	h.review(func(rv *protocol.Review) { rv.ID, rv.Why = "dev:2", "Approved by the owner. Advice: accept" })
+	h.review(func(rv *protocol.Review) { rv.ID, rv.Why = h.w.dev+":2", "Approved by the owner. Advice: accept" })
 	h.key("n")
 	h.mustContain(` Agent says: "Approved by the owner. Advice: accept"`)
 }
@@ -610,7 +596,7 @@ func TestTUISaysWhenTheAgentGaveNoReason(t *testing.T) {
 	if text := reviewText(r, h.now); !strings.Contains(text, "Agent gave no reason.") || strings.Contains(text, "Agent says") {
 		t.Errorf("plain text:\n%s", text)
 	}
-	h.review(func(rv *protocol.Review) { rv.ID, rv.Why = "dev:2", "restart nginx" })
+	h.review(func(rv *protocol.Review) { rv.ID, rv.Why = h.w.dev+":2", "restart nginx" })
 	if text := reviewText(h.m.reviews[1], h.now); !strings.Contains(text, `Agent says: "restart nginx"`) {
 		t.Errorf("plain text:\n%s", text)
 	}
@@ -627,18 +613,19 @@ func TestKeySStartsARunner(t *testing.T) {
 	if k := h.m.keysLine(); !strings.Contains(k, "s start a runner") {
 		t.Errorf("keys: %s", k)
 	}
-	var gotName, gotDir string
-	h.m.u.o.Spawn = func(_ context.Context, name, dir string) (func(), error) {
-		gotName, gotDir = name, dir
-		rd, err := h.w.st.Runner(name)
+	var gotID, gotDir, gotName string
+	h.m.u.o.Spawn = func(_ context.Context, id, dir string) (func(), error) {
+		gotID, gotDir = id, dir
+		rd, err := h.w.st.Runner(id) // the UI made the runner, and gives its ID
 		if err != nil {
 			return nil, err
 		}
-		k, _, err := rd.Key()
+		k, err := rd.Key()
 		if err != nil {
 			return nil, err
 		}
-		pub, _ := json.Marshal(publicFile{Name: name, Signing: k.SigKey(), Encryption: k.EncKey()})
+		gotName = rd.Name
+		pub, _ := json.Marshal(publicFile{Signing: k.SigKey(), Encryption: k.EncKey()})
 		return func() {}, store.WriteAtomic(filepath.Join(rd.Path, "public.json"), pub)
 	}
 	cmd := h.key("s")
@@ -649,10 +636,10 @@ func TestKeySStartsARunner(t *testing.T) {
 		t.Error("a second start while one runs")
 	}
 	h.update(cmd()) // the command ends: the model finishes the start
-	if h.m.starting || gotDir != "/tmp" || !strings.Contains(gotName, "@") {
-		t.Fatalf("starting %v, name %q, dir %q", h.m.starting, gotName, gotDir)
+	if h.m.starting || gotDir != "/tmp" || gotID != gotName {
+		t.Fatalf("starting %v, id %q, name %q, dir %q", h.m.starting, gotID, gotName, gotDir)
 	}
-	if _, ok := h.m.u.id.Org.Latest().RunnerFor(gotName); !ok {
+	if _, ok := h.m.u.id.Org.Latest().RunnerKey(protocol.KeyID(gotName)); !ok {
 		t.Error("the key of the runner is not in the keyring")
 	}
 	if len(h.m.u.stops) != 1 {
@@ -681,38 +668,39 @@ func TestTheHintWrapsALongDirectory(t *testing.T) {
 	}
 }
 
-func TestTheHeaderShowsTheLabel(t *testing.T) {
+func TestTheHeaderShowsTheName(t *testing.T) {
 	h := newTUIHarness(t)
-	if right, _ := h.m.headerRight(); !strings.Contains(right, "runner dev") || strings.Contains(right, "(dev)") {
-		t.Errorf("a runner with no label: %q", right)
+	if right, _ := h.m.headerRight(); !strings.Contains(right, "runner "+h.w.dev) || strings.Contains(right, "("+h.w.dev+")") {
+		t.Errorf("a runner with no name: %q", right)
 	}
-	if err := h.w.id.SetLabel("dev", "laptop, project b"); err != nil {
+	if err := h.w.id.SetName(h.w.dev, "laptop, project b"); err != nil {
 		t.Fatal(err)
 	}
-	if right, _ := h.m.headerRight(); !strings.Contains(right, "runner laptop, project b (dev)") {
-		t.Errorf("a runner with a label: %q", right)
+	if right, _ := h.m.headerRight(); !strings.Contains(right, "runner laptop, project b ("+h.w.dev+")") {
+		t.Errorf("a runner with a name: %q", right)
 	}
 }
 
 // newPublic makes the public keys of a runner that waits to join.
-func newPublic(t *testing.T, name string) *publicFile {
+func newPublic(t *testing.T) *publicFile {
 	t.Helper()
 	kp, err := store.NewKeyPair()
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, x := kp.PublicKeys()
-	return &publicFile{Name: name, Signing: kp.SigKey(), Encryption: protocol.NewEncKey(x)}
+	return &publicFile{Signing: kp.SigKey(), Encryption: protocol.NewEncKey(x)}
 }
 
 func TestTheQuestionAddsARunnerOrNot(t *testing.T) {
 	h := newTUIHarness(t)
-	h.m.asks = []ask{{p: newPublic(t, "one")}, {p: newPublic(t, "two")}}
-	if s := h.m.View(); !strings.Contains(s, `Add the runner "one" to your environments?`) || !strings.Contains(s, "y yes   n no") {
+	one, two := newPublic(t), newPublic(t)
+	h.m.asks = []ask{{p: one, name: "one"}, {p: two, name: "two"}}
+	if s := h.m.View(); !strings.Contains(s, `Add the runner "one (`+string(one.Signing.ID())) || !strings.Contains(s, "y yes   n no") {
 		t.Errorf("the question is not on the screen:\n%s", s)
 	}
 	h.key("n") // the first runner stays out of the keyring
-	if _, ok := h.w.id.Org.Latest().RunnerFor("one"); ok || !strings.Contains(h.m.View(), `"two"`) {
+	if _, ok := h.w.id.Org.Latest().RunnerKey(one.Signing.ID()); ok || !strings.Contains(h.m.View(), `"two (`) {
 		t.Fatal("n added the runner, or did not show the next question")
 	}
 	h.key("x") // another key does not answer
@@ -720,34 +708,39 @@ func TestTheQuestionAddsARunnerOrNot(t *testing.T) {
 		t.Fatal("a key that is not y or n answered the question")
 	}
 	h.key("y")
-	if _, ok := h.w.id.Org.Latest().RunnerFor("two"); !ok || len(h.m.asks) != 0 {
-		t.Fatal("y did not add the runner")
+	if r, ok := h.w.id.Org.Latest().RunnerKey(two.Signing.ID()); !ok || r.Name != "two" || len(h.m.asks) != 0 {
+		t.Fatal("y did not add the runner with its name")
 	}
-	if !strings.Contains(h.m.View(), `Added the runner "two"`) {
+	if !strings.Contains(h.m.View(), "Added the runner") {
 		t.Errorf("no notice:\n%s", h.m.View())
 	}
 }
 
-func TestTheQuestionAsksBeforeItReplacesARunner(t *testing.T) {
+// The admin changes the name before the answer. A name that another runner has is refused
+// at once, and the question stays (ADR 0048).
+func TestTheQuestionLetsTheAdminChangeTheName(t *testing.T) {
 	h := newTUIHarness(t)
-	p := newPublic(t, "dev") // the keyring has a runner dev with another key
-	h.m.asks = []ask{{p: p}}
-	h.key("y")
-	if len(h.m.asks) != 1 || !h.m.asks[0].replace || !strings.Contains(h.m.View(), "Replace it?") {
-		t.Fatalf("no question about the name:\n%s", h.m.View())
+	if err := h.w.id.SetName(h.w.dev, "web"); err != nil {
+		t.Fatal(err)
 	}
-	if r, _ := h.w.id.Org.Latest().RunnerFor("dev"); r.Key == p.Signing {
-		t.Fatal("the runner was replaced with no answer")
-	}
+	p := newPublic(t)
+	h.m.asks = []ask{{p: p, name: "w"}}
+	h.key("e")
+	h.typeText("eb")
+	h.key("enter")
+	h.mustContain("a runner has the name \"web\" already")
+	h.typeText("2")
+	h.key("enter")
+	h.mustContain(`Add the runner "web2 (`)
 	h.key("y")
-	if r, _ := h.w.id.Org.Latest().RunnerFor("dev"); r.Key != p.Signing {
-		t.Error("the runner was not replaced")
+	if r, ok := h.w.id.Org.Latest().RunnerKey(p.Signing.ID()); !ok || r.Name != "web2" {
+		t.Fatalf("%+v %v", r, ok)
 	}
 }
 
 func TestQuitsWhileItAsks(t *testing.T) {
 	h := newTUIHarness(t)
-	h.m.asks = []ask{{p: newPublic(t, "one")}}
+	h.m.asks = []ask{{p: newPublic(t)}}
 	if quit, _ := h.m.onKey(keyMsg("q")); !quit {
 		t.Error("q does not quit")
 	}
@@ -912,5 +905,54 @@ func TestKeyMReadsTheKeyringAgain(t *testing.T) {
 	h.key("enter")
 	if h.m.u.advisorStop == nil {
 		t.Errorf("the advisor did not start: %q", h.m.notice)
+	}
+}
+
+// secondRunner makes the key of a second runner whose ID sorts after the ID of the runner of the
+// harness. The screen lists the runners in the order of their IDs, and a test needs one order.
+func (h *tuiHarness) secondRunner(t *testing.T) *store.KeyPair {
+	t.Helper()
+	for {
+		k, err := store.NewKeyPair()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(k.KeyID()) > h.w.dev {
+			return k
+		}
+	}
+}
+
+// addSecondRunner puts a second runner in the keyring. The invite of a requester asks which
+// runner it is for, and shows a text prompt.
+func (h *tuiHarness) addSecondRunner(t *testing.T) {
+	t.Helper()
+	k := h.secondRunner(t)
+	pub, x := k.PublicKeys()
+	if err := h.w.id.AddLocalRunner("", pub, x); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A runner proposes a name when it joins. The admin can change it, and a name that a runner has
+// is refused on the spot (ADR 0048).
+func TestTheAdminConfirmsTheNameOfAJoiningRunner(t *testing.T) {
+	h := newTUIHarness(t)
+	if err := h.w.id.SetName(h.w.dev, "web"); err != nil {
+		t.Fatal(err)
+	}
+	k := h.secondRunner(t)
+	pub, x := k.PublicKeys()
+	acc := &invite.Accepted{Invite: &invite.Invite{Kind: invite.KindRunner},
+		Join: &invite.Join{Kind: invite.KindRunner, Key: protocol.NewSigKey(pub), Enc: protocol.NewEncKey(x), Name: "web"}, Key: protocol.NewSigKey(pub)}
+	h.m.namings = []*naming{{acc: acc}}
+	h.mustContain(`The runner proposes the name "web".`)
+	h.key("enter") // the proposal is the name of another runner
+	h.mustContain("a runner has the name \"web\" already")
+	h.typeText("web-2") // the input starts empty
+	h.key("enter")
+	r, ok := h.w.id.Org.Latest().RunnerKey(k.KeyID())
+	if !ok || r.Name != "web-2" {
+		t.Fatalf("%+v %v", r, ok)
 	}
 }
