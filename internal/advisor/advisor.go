@@ -303,7 +303,7 @@ func (s *session) advise(f *protocol.Frame) (*protocol.Frame, error) {
 	if _, err := env.Open(&job, func(id protocol.KeyID) (*mldsa.PublicKey, bool) { return pub, id == signer }); err != nil {
 		return nil, fmt.Errorf("the signature of the job does not verify: %w", err)
 	}
-	if job.Org.Pin != org.Pin() || job.Env != run.Env || f.Sealed.Env != run.Env {
+	if job.Org.Pin != org.Pin() || job.Env != string(run.Key.ID()) || f.Sealed.Env != string(run.Key.ID()) {
 		return nil, errors.New("the job is not for this organization, or the environment is not the one of its runner")
 	}
 	hash, err := env.Hash()

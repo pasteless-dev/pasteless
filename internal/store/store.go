@@ -347,21 +347,23 @@ func (k *KeyPair) file() ([]byte, error) {
 // CreateKey makes a new key pair and writes it to path. It fails with
 // ErrExists when the file exists: a key is never replaced.
 func CreateKey(path string) (*KeyPair, error) {
-	if err := mkdir(filepath.Dir(path)); err != nil {
-		return nil, err
-	}
 	k, err := NewKeyPair()
 	if err != nil {
 		return nil, err
 	}
+	return k, k.create(path)
+}
+
+// create writes the key pair to path. It fails with ErrExists when the file exists.
+func (k *KeyPair) create(path string) error {
+	if err := mkdir(filepath.Dir(path)); err != nil {
+		return err
+	}
 	b, err := k.file()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := createFile(path, b, 0o600); err != nil {
-		return nil, err
-	}
-	return k, nil
+	return createFile(path, b, 0o600)
 }
 
 // ReadKey reads a key file. It checks the owner and the mode of the file and
@@ -498,8 +500,25 @@ type RunnerDir struct {
 // ErrNameCollision is returned when two names make the same directory name.
 var ErrNameCollision = errors.New("store: two runner names make the same directory name")
 
-// Runner opens the directory of the runner with this name, and makes it when
-// it does not exist.
+// NewRunner makes a new runner: a new key pair, and the directory that has the ID of the key as
+// its name (ADR 0048). The directory has the key and no `org.json`.
+func (s *Store) NewRunner() (*RunnerDir, error) {
+	k, err := NewKeyPair()
+	if err != nil {
+		return nil, err
+	}
+	rd, err := s.Runner(string(k.KeyID()))
+	if err != nil {
+		return nil, err
+	}
+	if err := k.create(filepath.Join(rd.Path, "key.json")); err != nil {
+		return nil, err
+	}
+	return rd, nil
+}
+
+// Runner opens the directory of the runner with this ID, and makes it when it does not exist. The
+// ID is the key ID of the runner (ADR 0048).
 func (s *Store) Runner(name string) (*RunnerDir, error) {
 	if name == "" || len(name) > protocol.MaxEnv {
 		return nil, errors.New("store: bad runner name")
@@ -531,10 +550,20 @@ func (r *RunnerDir) SetWorkingDirectory(dir string) error {
 	return replaceFile(filepath.Join(r.Path, workingDirectoryFile), []byte(dir), 0o600)
 }
 
-// Key loads the key of the runner, or makes it at the first start.
-func (r *RunnerDir) Key() (k *KeyPair, created bool, err error) {
-	return LoadOrCreateKey(filepath.Join(r.Path, "key.json"))
+// Key loads the key of the runner. The key ID must be the name of the directory (ADR 0048).
+func (r *RunnerDir) Key() (*KeyPair, error) {
+	k, err := ReadKey(filepath.Join(r.Path, "key.json"))
+	if err != nil {
+		return nil, err
+	}
+	if string(k.KeyID()) != r.Name {
+		return nil, fmt.Errorf("store: the key in %s is not the key %s", r.Path, r.Name)
+	}
+	return k, nil
 }
+
+// Remove deletes the directory of the runner, with its key. A runner that did not join uses it.
+func (r *RunnerDir) Remove() error { return os.RemoveAll(r.Path) }
 
 // Lock takes the lock of the runner. It returns a *LockedError when another
 // runner with this name runs (design 2.1).

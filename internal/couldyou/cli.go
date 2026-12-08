@@ -35,7 +35,7 @@ func DefaultConfig() (Config, error) {
 const Help = `couldyou runs a command on another machine, after a user approves it.
 
 Usage:
-  couldyou [--on ENV] [--read | --write | --irreversible] [--unhide FILE]...
+  couldyou [--on ID] [--read | --write | --irreversible] [--unhide FILE]...
            [--expose WHAT]... [-t SECONDS] [--why TEXT] [--] COMMAND...
   couldyou --resume ID [-t SECONDS]
   couldyou --join STRING [--name TEXT]
@@ -50,6 +50,11 @@ Modes. Say what the command does:
   --irreversible  It changes something that you cannot undo. A user always
                   decides this one.
 A wrong declaration gets the request denied.
+
+Where. The command runs in the environment that your user chose for you. --on ID
+runs it in another one: ID is the ID of a runner, or its name. Run
+couldyou --environments to list them. A name that two environments have is an
+error: use the ID.
 
 Why. Say why you need the command, in one short sentence (at most 128
 characters): --why "the login page returns 500, so I check the pods". The user
@@ -237,11 +242,11 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 			if e.Online {
 				state = "online"
 			}
-			label := ""
-			if e.Label != "" {
-				label = " " + e.Label // after the ID and the state, which stay the first two words
+			name := ""
+			if e.Name != "" {
+				name = " " + e.Name // after the ID and the state, which stay the first two words
 			}
-			fmt.Fprintf(stdout, "%s %s%s\n", e.Env, state, label)
+			fmt.Fprintf(stdout, "%s %s%s\n", e.Env, state, name)
 		}
 		return 0, nil
 	}

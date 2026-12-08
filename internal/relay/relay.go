@@ -65,7 +65,7 @@ type Relay struct {
 	mu        sync.Mutex
 	nextConn  uint64
 	conns     map[uint64]*conn
-	runners   map[string]*conn // environment name -> runner
+	runners   map[string]*conn // environment ID -> runner
 	chains    map[protocol.Hash][]protocol.Envelope
 	policies  map[policyKey]protocol.PolicyFrame
 	listeners []net.Listener
@@ -414,7 +414,7 @@ func (c *conn) hello(f *protocol.Frame) bool {
 	}
 	r.mu.Unlock()
 	if taken {
-		c.sendErrorAndClose(f.Ref, protocol.ErrNameTaken, "a runner with this name is connected")
+		c.sendErrorAndClose(f.Ref, protocol.ErrNameTaken, "a runner with this ID is connected")
 		return false
 	}
 	return true

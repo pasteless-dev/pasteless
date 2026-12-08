@@ -291,7 +291,7 @@ func (k *ChainKeys) Upload() []*protocol.Frame {
 // InOrg reports whether a runner key is in the organization keyring, for this
 // environment.
 func (k *ChainKeys) InOrg(key protocol.KeyID) bool {
-	r, ok := k.Org().Latest().RunnerFor(k.env)
+	r, ok := k.Org().Latest().RunnerKey(protocol.KeyID(k.env))
 	return ok && r.Key.ID() == key
 }
 

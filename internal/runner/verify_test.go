@@ -65,7 +65,7 @@ func newWorld(t *testing.T) *world {
 	w := &world{t: t, id: id, runner: newKey(t), req: newKey(t), now: time.Now(),
 		users: map[protocol.Hash]*keyring.UserChain{}}
 	rpub, rx := w.runner.PublicKeys()
-	if err := id.AddLocalRunner("dev", rpub, rx, false); err != nil {
+	if err := id.AddLocalRunner("dev", rpub, rx); err != nil {
 		t.Fatal(err)
 	}
 	qpub, qx := w.req.PublicKeys()

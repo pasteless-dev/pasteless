@@ -58,14 +58,14 @@ func TestStatusLines(t *testing.T) {
 		a    answer
 		want string
 	}{
-		{"declined", answer{status: protocol.StatusDeclined}, "couldyou: declined dev:1\n"},
+		{"declined", answer{status: protocol.StatusDeclined}, "couldyou: declined " + devEnv + ":1\n"},
 		{"declined why", answer{status: protocol.StatusDeclined, reason: "the advisor judges this command irreversible"},
-			"couldyou: declined dev:1 (the advisor judges this command irreversible)\n"},
-		{"rejected", answer{status: protocol.StatusRejected, reason: "too long"}, "couldyou: rejected dev:1 (too long)\n"},
+			"couldyou: declined " + devEnv + ":1 (the advisor judges this command irreversible)\n"},
+		{"rejected", answer{status: protocol.StatusRejected, reason: "too long"}, "couldyou: rejected " + devEnv + ":1 (too long)\n"},
 		{"withheld", answer{status: protocol.StatusWithheld, exit: 2, reason: "secret value"},
-			"couldyou: withheld dev:1 exit=2 (secret value)\ncouldyou: the output is not shown; do not try to read it another way\n"},
+			"couldyou: withheld " + devEnv + ":1 exit=2 (secret value)\ncouldyou: the output is not shown; do not try to read it another way\n"},
 		{"ignored", answer{status: protocol.StatusIgnored},
-			"couldyou: ignored dev:1 (runner stopped)\ncouldyou: nothing ran; you can send the request again\n"},
+			"couldyou: ignored " + devEnv + ":1 (runner stopped)\ncouldyou: nothing ran; you can send the request again\n"},
 		{"unknown key", answer{errCode: protocol.ErrUnknownKey}, "couldyou: rejected (unknown key)\n"},
 		{"not member", answer{errCode: protocol.ErrNotMember}, "couldyou: rejected (not a member)\n"},
 		{"login expired", answer{errCode: protocol.ErrLoginExpired},
@@ -95,22 +95,22 @@ func TestPendingAndResume(t *testing.T) {
 	w.join()
 
 	out, errs, code := w.couldyou("-t", "1", "slow")
-	want := "couldyou: pending dev:1\ncouldyou: run couldyou --resume dev:1; do not send the request again\n"
+	want := "couldyou: pending " + devEnv + ":1\ncouldyou: run couldyou --resume " + devEnv + ":1; do not send the request again\n"
 	if out != "" || errs != want || code != NoResult {
 		t.Fatalf("stdout %q, stderr %q, exit %d", out, errs, code)
 	}
 	// The user has not decided yet: resume waits and says pending again.
-	_, errs, code = w.couldyou("--resume", "dev:1", "-t", "1")
-	if !strings.HasPrefix(errs, "couldyou: pending dev:1") || code != NoResult {
+	_, errs, code = w.couldyou("--resume", devEnv+":1", "-t", "1")
+	if !strings.HasPrefix(errs, "couldyou: pending "+devEnv+":1") || code != NoResult {
 		t.Fatalf("resume: stderr %q, exit %d", errs, code)
 	}
 	close(hold)
 	time.Sleep(50 * time.Millisecond)
-	out, errs, code = w.couldyou("--resume", "dev:1")
+	out, errs, code = w.couldyou("--resume", devEnv+":1")
 	if out != "late\n" || errs != "" || code != 0 {
 		t.Fatalf("resume: stdout %q, stderr %q, exit %d", out, errs, code)
 	}
-	_, errs, code = w.couldyou("--resume", "dev:99", "-t", "1")
+	_, errs, code = w.couldyou("--resume", devEnv+":99", "-t", "1")
 	if errs != "couldyou: rejected (unknown id)\n" && !strings.HasPrefix(errs, "couldyou: pending") {
 		t.Fatalf("unknown id: stderr %q, exit %d", errs, code)
 	}
@@ -167,10 +167,10 @@ func TestUntrustedStatusIsIgnored(t *testing.T) {
 	w.runner.extra = func(req *protocol.Request, h protocol.Hash, to hpke.PublicKey) []*protocol.Sealed {
 		other, _ := store.NewKeyPair()
 		exit := 0
-		st := &protocol.Status{ID: "dev:1", Request: h, To: protocol.NewKeyID(w.reqPub()), Status: protocol.StatusDone,
+		st := &protocol.Status{ID: devEnv + ":1", Request: h, To: protocol.NewKeyID(w.reqPub()), Status: protocol.StatusDone,
 			Exit: &exit, Flags: []string{}, Org: w.runner.org()}
 		e, _ := protocol.SignMessage(st, other.Signer())
-		s, _ := protocol.SealEnvelope(protocol.SealedStatus, "dev", []hpke.PublicKey{to}, e)
+		s, _ := protocol.SealEnvelope(protocol.SealedStatus, devEnv, []hpke.PublicKey{to}, e)
 		return []*protocol.Sealed{s}
 	}
 	w.join()
@@ -184,12 +184,12 @@ func TestEnvironments(t *testing.T) {
 	w := newWorld(t)
 	w.join()
 	out, _, code := w.couldyou("--environments")
-	if out != "dev offline\n" || code != 0 {
+	if out != devEnv+" offline dev\n" || code != 0 {
 		t.Fatalf("offline: %q, exit %d", out, code)
 	}
 	w.runner.connect()
 	out, _, code = w.couldyou("--environments")
-	if out != "dev online\n" || code != 0 {
+	if out != devEnv+" online dev\n" || code != 0 {
 		t.Fatalf("online: %q, exit %d", out, code)
 	}
 }
@@ -206,7 +206,7 @@ func TestJoinTimesOut(t *testing.T) {
 	w := newWorld(t)
 	// An invite that the approver does not know: nobody answers the join.
 	other := newWorld(t)
-	_, errs, code := w.couldyou("--join", other.newInvite("dev"), "-t", "1")
+	_, errs, code := w.couldyou("--join", other.newInvite(devEnv), "-t", "1")
 	if errs != "couldyou: the keyring "+string(other.id.User.Pin())+" is unknown\n" && !strings.Contains(errs, "was not approved in time") {
 		t.Fatalf("stderr %q, exit %d", errs, code)
 	}
@@ -220,7 +220,7 @@ func TestJoinWithExpiredInvite(t *testing.T) {
 	cfg := w.config()
 	cfg.Now = func() time.Time { return time.Now().Add(time.Hour) }
 	var out, errb strings.Builder
-	code := Execute([]string{"--join", w.newInvite("dev")}, &out, &errb, cfg)
+	code := Execute([]string{"--join", w.newInvite(devEnv)}, &out, &errb, cfg)
 	if errb.String() != "couldyou: the invite has expired: ask the user for a new one\n" || code != NoResult {
 		t.Fatalf("stderr %q, exit %d", errb.String(), code)
 	}
@@ -236,7 +236,7 @@ func TestOptionErrors(t *testing.T) {
 		{"--bogus", "ls"},
 		{"--on", "x", "--environments"},
 		{"--name", "x", "ls"},
-		{"--resume", "dev:1", "ls"},
+		{"--resume", devEnv + ":1", "ls"},
 	} {
 		out, errs, code := w.couldyou(args...)
 		if out != "" || !strings.HasPrefix(errs, "couldyou: ") || code != NoResult {
@@ -396,7 +396,7 @@ func TestExposeIsInTheRequest(t *testing.T) {
 		t.Fatalf("%q, exit %d", errs, code)
 	}
 	if _, errs, code = w.couldyou("--expose", "device:/etc/shadow", "ls"); code != NoResult {
-		t.Fatalf("a device outside /dev: %q, exit %d", errs, code)
+		t.Fatalf("a device outside /"+devEnv+": %q, exit %d", errs, code)
 	}
 }
 

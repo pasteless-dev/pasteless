@@ -126,15 +126,15 @@ func vectorCases(t *testing.T) []vectorCase {
 	}
 	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
 		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}},
-		OrgChange{Add: "runner", Key: kid("prod-runner"), Enc: xid("prod-runner"), Env: "prod"},
+		OrgChange{Add: "runner", Key: kid("prod-runner"), Enc: xid("prod-runner")},
 		OrgChange{Add: "advisor", Key: kid("night-advisor"), Enc: xid("night-advisor"), Name: "night advisor"})), w.lookup))
 	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
 		OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"admin", "sre"}})), w.lookup))
 	must0(org.Append(must(org.Propose(ed("bob-laptop"), ref(bob),
 		OrgChange{Add: "exclusion", User: aliceUser1.Pin(), Key: kid("stolen")})), w.lookup))
 	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
-		OrgChange{Set: "label", Key: kid("prod-runner"), Label: "production, Europe"})), w.lookup))
-	cases = append(cases, vectorCase{Name: "org chain, 5 versions, signed by two admins, a runner with a label, an advisor", Kind: "org", Users: users,
+		OrgChange{Set: "name", Key: kid("prod-runner"), Name: "production, Europe"})), w.lookup))
+	cases = append(cases, vectorCase{Name: "org chain, 5 versions, signed by two admins, a runner with a name, an advisor", Kind: "org", Users: users,
 		Chain: org.Envelopes(), Expect: "ok", Pin: org.Pin(), Version: org.Version(), StateHash: org.Latest().Hash()})
 
 	craftOrg := func(signer string, user protocol.KeyringRef, mutate func(*OrgVersion), changes ...OrgChange) protocol.Envelope {
@@ -154,13 +154,18 @@ func vectorCases(t *testing.T) []vectorCase {
 		if mutate != nil {
 			mutate(&v)
 		}
-		return must(protocol.SignMessage(&v, ed(signer)))
+		// Not SignMessage: it refuses a version that is not valid, and a case must be able to be.
+		raw, err := json.Marshal(&v)
+		if err != nil {
+			panic(err)
+		}
+		return must(protocol.SignWith(TypeOrgKeyring, raw, ed(signer)))
 	}
 	prefix := org.Envelopes()
 	with := func(e protocol.Envelope) []protocol.Envelope {
 		return append(append([]protocol.Envelope(nil), prefix...), e)
 	}
-	addRunner := OrgChange{Add: "runner", Key: kid("r2"), Enc: xid("r2"), Env: "staging"}
+	addRunner := OrgChange{Add: "runner", Key: kid("r2"), Enc: xid("r2")}
 	// A chain where bob has only the sre role:
 	org2, _ := NewOrgChain(org.Envelopes()[0], w.lookup)
 	must0(org2.Append(org.Envelopes()[1], w.lookup))
@@ -186,15 +191,15 @@ func vectorCases(t *testing.T) []vectorCase {
 		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
 			OrgChange{Set: "roles", User: aliceUser1.Pin(), Roles: []string{"sre"}},
 			OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"sre"}})))
-	bad("org: two runners for one environment", "org", users,
+	bad("org: a name that is a key ID", "org", users,
 		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
-			OrgChange{Add: "runner", Key: kid("r3"), Enc: xid("r3"), Env: "prod"})))
-	bad("org: a label equal to the ID of a runner", "org", users,
+			OrgChange{Add: "runner", Key: kid("r4"), Enc: xid("r4"), Name: string(kid("r4").ID())})))
+	bad("org: a name with a slash", "org", users,
 		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
-			OrgChange{Add: "runner", Key: kid("r4"), Enc: xid("r4"), Env: "staging", Label: "prod"})))
-	bad("org: a label equal to the label of a runner", "org", users,
+			OrgChange{Add: "runner", Key: kid("r4"), Enc: xid("r4"), Name: "acme/prod"})))
+	bad("org: a name equal to the name of a runner", "org", users,
 		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
-			OrgChange{Add: "runner", Key: kid("r5"), Enc: xid("r5"), Env: "staging", Label: "production, Europe"})))
+			OrgChange{Add: "runner", Key: kid("r5"), Enc: xid("r5"), Name: "production, Europe"})))
 	bad("org: two advisors with one name", "org", users,
 		with(craftOrg("alice-laptop", ref(aliceUser1), nil,
 			OrgChange{Add: "advisor", Key: kid("a2"), Enc: xid("a2"), Name: "night advisor"})))
@@ -213,7 +218,7 @@ func TestKeyringVectors(t *testing.T) {
 			"from version 1. `ok` cases must verify, and give the pin, the latest version and the hash of the " +
 			"latest state. `refused` cases must be refused as a whole. An org case also lists the user chains " +
 			"that the lookup of user keyrings knows: a user keyring is found by its pin, at the version that the " +
-			"org version names. Keys are ML-DSA-44 and MLKEM768-X25519 keys made from the SHA-256 of fixed labels " +
+			"org version names. Keys are ML-DSA-44 and MLKEM768-X25519 keys made from the SHA-256 of fixed names " +
 			"(see keyring_test.go). A signature can differ each time it is made: only its verification is fixed."
 		v.Cases = vectorCases(t)
 		b, err := json.MarshalIndent(v, "", "  ")

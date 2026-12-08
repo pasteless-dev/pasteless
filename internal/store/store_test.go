@@ -212,23 +212,23 @@ func TestEncodeName(t *testing.T) {
 
 func TestRunnerDir(t *testing.T) {
 	s := newStore(t)
-	r, err := s.Runner("chmd@laptop:code/b")
+	r, err := s.NewRunner()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if fi, _ := os.Stat(r.Path); fi.Mode().Perm() != 0o700 {
 		t.Error("mode")
 	}
-	k, created, err := r.Key()
-	if err != nil || !created {
-		t.Fatal(created, err)
+	k, err := r.Key()
+	if err != nil || r.Name != string(k.KeyID()) { // the ID of the runner is the ID of its key (ADR 0048)
+		t.Fatal(r.Name, err)
 	}
-	r2, _ := s.Runner("chmd@laptop:code/b")
-	k2, created, err := r2.Key()
-	if err != nil || created || k2.KeyID() != k.KeyID() {
-		t.Fatalf("second start: %v %v", created, err)
+	r2, _ := s.Runner(r.Name)
+	k2, err := r2.Key()
+	if err != nil || k2.KeyID() != k.KeyID() {
+		t.Fatalf("second start: %v", err)
 	}
-	// One runner for each name (design 2.1).
+	// One runner for each ID (design 2.1).
 	l, err := r.Lock()
 	if err != nil {
 		t.Fatal(err)
@@ -238,13 +238,30 @@ func TestRunnerDir(t *testing.T) {
 		t.Fatalf("second runner: %v", err)
 	}
 	l.Close()
-	// Two names that make one directory are found.
+	// Two IDs that make one directory are found.
 	os.WriteFile(filepath.Join(r.Path, "name"), []byte("another name"), 0o600)
-	if _, err := s.Runner("chmd@laptop:code/b"); !errors.Is(err, ErrNameCollision) {
+	if _, err := s.Runner(r.Name); !errors.Is(err, ErrNameCollision) {
 		t.Fatalf("collision: %v", err)
 	}
 	if _, err := s.Runner(""); err == nil {
 		t.Error("empty name")
+	}
+	// A directory that has the key of another runner is refused.
+	other, _ := s.NewRunner()
+	b, _ := os.ReadFile(filepath.Join(other.Path, "key.json"))
+	r3, _ := s.Runner("mldsa44:" + strings.Repeat("0", 64))
+	if err := os.WriteFile(filepath.Join(r3.Path, "key.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r3.Key(); err == nil {
+		t.Error("a key that is not the key of its directory")
+	}
+	// A runner that did not join is removed.
+	if err := other.Remove(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(other.Path); err == nil {
+		t.Error("the directory is still there")
 	}
 }
 
@@ -382,21 +399,22 @@ func FirstStartElsewhere(t *testing.T) (*keyring.UserChain, error) {
 func TestAddLocalRunner(t *testing.T) {
 	s := newStore(t)
 	id, _ := FirstStart(s, "alice", "laptop")
-	r, _ := s.Runner("chmd@laptop:code/b")
-	rk, _, _ := r.Key()
+	r, _ := s.NewRunner()
+	rk, _ := r.Key()
 	pub, x := rk.PublicKeys()
-	if err := id.AddLocalRunner("chmd@laptop:code/b", pub, x, false); err != nil {
+	env := r.Name // the ID of the environment is the key ID of the runner
+	if err := id.AddLocalRunner("chmd@laptop-3f9a1c", pub, x); err != nil {
 		t.Fatal(err)
 	}
 	if id.Org.Version() != 2 {
 		t.Fatalf("org version %d", id.Org.Version())
 	}
-	run, ok := id.Org.Latest().RunnerFor("chmd@laptop:code/b")
-	if !ok || run.Key != rk.SigKey() || run.Enc != rk.EncKey() {
+	run, ok := id.Org.Latest().RunnerKey(rk.KeyID())
+	if !ok || run.Key != rk.SigKey() || run.Enc != rk.EncKey() || run.Name != "chmd@laptop-3f9a1c" {
 		t.Fatalf("%+v", run)
 	}
 	// The default policy exists, and verifies against the keyrings.
-	e, version, err := s.LoadPolicy(id.Org.Pin(), "chmd@laptop:code/b")
+	e, version, err := s.LoadPolicy(id.Org.Pin(), env)
 	if err != nil || version != 1 {
 		t.Fatal(version, err)
 	}
@@ -405,33 +423,25 @@ func TestAddLocalRunner(t *testing.T) {
 		t.Fatalf("%+v %v", p, err)
 	}
 	// Again with the same key: nothing changes.
-	if err := id.AddLocalRunner("chmd@laptop:code/b", pub, x, false); err != nil || id.Org.Version() != 2 {
+	if err := id.AddLocalRunner("chmd@laptop-3f9a1c", pub, x); err != nil || id.Org.Version() != 2 {
 		t.Fatalf("same runner again: %v v%d", err, id.Org.Version())
 	}
-	// Another key with the same name is not added without replace.
-	r2, _ := s.Runner("other")
-	rk2, _, _ := r2.Key()
+	// A name that another runner has, or a name that is not valid, is an error. No runner
+	// is added.
+	r2, _ := s.NewRunner()
+	rk2, _ := r2.Key()
 	pub2, x2 := rk2.PublicKeys()
-	if err := id.AddLocalRunner("chmd@laptop:code/b", pub2, x2, false); !errors.Is(err, ErrNameTaken) {
-		t.Fatalf("name taken: %v", err)
+	for _, name := range []string{"chmd@laptop-3f9a1c", "acme/prod"} {
+		if err := id.AddLocalRunner(name, pub2, x2); err == nil || id.Org.Version() != 2 {
+			t.Fatalf("%q: %v v%d", name, err, id.Org.Version())
+		}
 	}
-	if id.Org.Version() != 2 {
-		t.Error("the keyring changed")
-	}
-	// With replace, the old runner is removed, in one version.
-	if err := id.AddLocalRunner("chmd@laptop:code/b", pub2, x2, true); err != nil {
+	// No name is allowed.
+	if err := id.AddLocalRunner("", pub2, x2); err != nil || id.Org.Version() != 3 {
 		t.Fatal(err)
 	}
-	run, _ = id.Org.Latest().RunnerFor("chmd@laptop:code/b")
-	if run.Key != rk2.SigKey() || id.Org.Version() != 3 || len(id.Org.Latest().Runners) != 1 {
-		t.Fatalf("%+v v%d", run, id.Org.Version())
-	}
-	// The old runner key can not come back.
-	if err := id.AddLocalRunner("chmd@laptop:code/b", pub, x, true); err == nil {
-		t.Error("a removed runner key came back")
-	}
 	// The policy stays, and the whole state reloads.
-	_, version, _ = s.LoadPolicy(id.Org.Pin(), "chmd@laptop:code/b")
+	_, version, _ = s.LoadPolicy(id.Org.Pin(), env)
 	if version != 1 {
 		t.Errorf("policy version %d", version)
 	}
@@ -510,10 +520,10 @@ func TestAddLocalRunnerWritesThePolicyBeforeTheChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("web", pub, x, false); err == nil {
+	if err := id.AddLocalRunner("web", pub, x); err == nil {
 		t.Fatal("the chain was written, but the test made it impossible")
 	}
-	if _, _, err := s.LoadPolicy(id.Org.Pin(), "web"); err != nil {
+	if _, _, err := s.LoadPolicy(id.Org.Pin(), string(k.KeyID())); err != nil {
 		t.Fatalf("the chain write failed, and the policy is not there: %v (the policy must come first)", err)
 	}
 }
@@ -542,30 +552,30 @@ func TestListRunnersHasTheWorkingDirectory(t *testing.T) {
 	}
 }
 
-func TestSetLabel(t *testing.T) {
+func TestSetName(t *testing.T) {
 	s := newStore(t)
 	id, _ := FirstStart(s, "alice", "laptop")
-	r, _ := s.Runner("dev")
-	rk, _, _ := r.Key()
+	r, _ := s.NewRunner()
+	rk, _ := r.Key()
 	pub, x := rk.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+	if err := id.AddLocalRunner("dev", pub, x); err != nil {
 		t.Fatal(err)
 	}
-	if err := id.SetLabel("dev", "laptop, project b"); err != nil {
+	if err := id.SetName(r.Name, "laptop, project b"); err != nil {
 		t.Fatal(err)
 	}
-	if run, _ := id.Org.Latest().RunnerFor("dev"); run.Label != "laptop, project b" {
-		t.Errorf("label %q", run.Label)
+	if run, _ := id.Org.Latest().RunnerKey(rk.KeyID()); run.Name != "laptop, project b" {
+		t.Errorf("name %q", run.Name)
 	}
-	if err := id.SetLabel("unknown", "x"); err == nil {
-		t.Error("a label for a runner that is not in the keyring")
+	if err := id.SetName("unknown", "x"); err == nil {
+		t.Error("a name for a runner that is not in the keyring")
 	}
-	// The label is kept on the disk.
+	// The name is kept on the disk.
 	id2, err := LoadIdentity(s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run, _ := id2.Org.Latest().RunnerFor("dev"); run.Label != "laptop, project b" {
-		t.Errorf("label after a load: %q", run.Label)
+	if run, _ := id2.Org.Latest().RunnerKey(rk.KeyID()); run.Name != "laptop, project b" {
+		t.Errorf("name after a load: %q", run.Name)
 	}
 }

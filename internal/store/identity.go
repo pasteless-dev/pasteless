@@ -137,30 +137,18 @@ func (id *Identity) OrgRef() protocol.KeyringRef {
 	return protocol.KeyringRef{Pin: id.Org.Pin(), Version: id.Org.Version()}
 }
 
-// ErrNameTaken is returned when the personal organization has a runner with
-// this environment name and another key (design 5.8).
-var ErrNameTaken = errors.New("store: another runner has this name")
-
-// AddLocalRunner adds a runner to the personal organization (design 5.9),
-// and signs the default policy for its environment. With replace, a runner
-// that has the name is removed first. It does nothing if this runner is in
-// the keyring already, with this name.
-func (id *Identity) AddLocalRunner(env string, key *mldsa.PublicKey, x hpke.PublicKey, replace bool) error {
-	keyID := protocol.NewSigKey(key)
-	if r, ok := id.Org.Latest().RunnerFor(env); ok {
-		if r.Key == keyID {
-			return id.ensurePolicy(env)
-		}
-		if !replace {
-			return fmt.Errorf("%w: %q", ErrNameTaken, env)
-		}
+// AddLocalRunner adds a runner to the personal organization (design 5.9), and signs the default
+// policy for its environment. The ID of the environment is the key ID of the runner (ADR 0048).
+// The admin gives the name (ADR 0048). It can be empty. A name that is not valid, or that
+// another runner has, is an error. It does nothing if this runner is in the keyring already.
+func (id *Identity) AddLocalRunner(name string, key *mldsa.PublicKey, x hpke.PublicKey) error {
+	sk := protocol.NewSigKey(key)
+	env := string(sk.ID())
+	if _, ok := id.Org.Latest().RunnerKey(sk.ID()); ok {
+		return id.ensurePolicy(env)
 	}
-	var changes []keyring.OrgChange
-	if r, ok := id.Org.Latest().RunnerFor(env); ok {
-		changes = append(changes, keyring.OrgChange{Remove: "runner", Key: r.Key})
-	}
-	changes = append(changes, keyring.OrgChange{Add: "runner", Key: keyID, Enc: protocol.NewEncKey(x), Env: env})
-	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(), changes...)
+	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(),
+		keyring.OrgChange{Add: "runner", Key: sk, Enc: protocol.NewEncKey(x), Name: name})
 	if err != nil {
 		return err
 	}
@@ -194,14 +182,14 @@ func (id *Identity) AddLocalAdvisor(name string, key *mldsa.PublicKey, x hpke.Pu
 	return id.Store.SaveOrgChain(id.Org)
 }
 
-// SetLabel sets the label of the runner of this environment ID in the
-// personal organization (ADR 0038). An empty label removes it.
-func (id *Identity) SetLabel(env, label string) error {
-	r, ok := id.Org.Latest().RunnerFor(env)
+// SetName sets the name of the runner of this environment ID in the
+// personal organization (ADR 0038). An empty name removes it.
+func (id *Identity) SetName(env, name string) error {
+	r, ok := id.Org.Latest().RunnerKey(protocol.KeyID(env))
 	if !ok {
 		return fmt.Errorf("no runner has the ID %q in your keyring", env)
 	}
-	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(), keyring.OrgChange{Set: "label", Key: r.Key, Label: label})
+	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(), keyring.OrgChange{Set: "name", Key: r.Key, Name: name})
 	if err != nil {
 		return err
 	}

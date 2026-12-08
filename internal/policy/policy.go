@@ -63,7 +63,7 @@ type ApproveSet struct {
 // History says who can read the history records of the environment.
 type History struct {
 	Roles   []string `json:"roles"`   // roles of members: their devices read
-	Runners []string `json:"runners"` // environment names, or ["*"]
+	Runners []string `json:"runners"` // environment IDs, or ["*"]
 }
 
 // Rules are the rules of a policy. A local policy file has only these.

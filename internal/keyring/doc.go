@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
@@ -49,7 +50,7 @@ var (
 //
 // The hash of a state must be the same in every implementation. JSON has
 // no single spelling, so the state is encoded in binary:
-//   label, then fields in the order of the code below, where
+//   name, then fields in the order of the code below, where
 //   a string is uvarint(len) || bytes, a number is a uvarint, a time is
 //   its Unix seconds as a uvarint, a list is uvarint(count) and its items,
 //   sorted as the code says. The hash is "sha256:" and the hex of the
@@ -81,6 +82,22 @@ func checkName(what, s string, required bool) error {
 		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
 			return fmt.Errorf("keyring: %s: control characters", what)
 		}
+	}
+	return nil
+}
+
+// CheckRunnerName checks the name of a runner (ADR 0038, ADR 0048). It can be empty. It is text for
+// people, so it has no control character. A client resolves it to a key ID, so it must not contain a
+// slash, which splits ORG/NAME, and it must not be a valid key ID.
+func CheckRunnerName(s string) error {
+	if err := checkName("name", s, false); err != nil {
+		return err
+	}
+	if strings.Contains(s, "/") {
+		return errors.New("keyring: name: has a slash")
+	}
+	if protocol.KeyID(s).Validate() == nil {
+		return errors.New("keyring: name: is a key ID")
 	}
 	return nil
 }

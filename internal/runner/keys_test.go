@@ -20,16 +20,16 @@ func TestChainKeysReloadFindsTheRunnerAndThePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, err := NewChainKeys(st, id.Org.Pin(), "dev", nil)
+	k := newKey(t)
+	keys, err := NewChainKeys(st, id.Org.Pin(), string(k.KeyID()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := newKey(t)
 	if keys.InOrg(k.KeyID()) || keys.Rules() != nil || keys.PolicyVersion() != 0 {
 		t.Fatal("a runner that nobody added has a place or a policy")
 	}
 	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+	if err := id.AddLocalRunner("dev", pub, x); err != nil {
 		t.Fatal(err)
 	}
 	if !keys.Reload() {
@@ -52,7 +52,7 @@ func TestChainKeysLocalPolicyNarrows(t *testing.T) {
 	id, _ := store.FirstStart(st, "alice", "laptop")
 	k := newKey(t)
 	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+	if err := id.AddLocalRunner("dev", pub, x); err != nil {
 		t.Fatal(err)
 	}
 	local, err := policy.ParseLocal([]byte(`{"request":[{"roles":["admin"],"modes":["read"],"expose":[]}],
@@ -61,7 +61,7 @@ func TestChainKeysLocalPolicyNarrows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, err := NewChainKeys(st, id.Org.Pin(), "dev", local)
+	keys, err := NewChainKeys(st, id.Org.Pin(), string(k.KeyID()), local)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,16 +83,16 @@ func TestRulesLooksForAPolicyThatCameLate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, err := NewChainKeys(st, id.Org.Pin(), "dev", nil)
+	k := newKey(t)
+	keys, err := NewChainKeys(st, id.Org.Pin(), string(k.KeyID()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if keys.Rules() != nil {
 		t.Fatal("rules before the runner is in the keyring")
 	}
-	k := newKey(t)
 	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+	if err := id.AddLocalRunner("dev", pub, x); err != nil {
 		t.Fatal(err)
 	}
 	// No Reload: the request path finds the policy by itself.
@@ -114,10 +114,10 @@ func TestRulesAsksTheRelayForAPolicyThatCameLate(t *testing.T) {
 	}
 	k := newKey(t)
 	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+	if err := id.AddLocalRunner("dev", pub, x); err != nil {
 		t.Fatal(err)
 	}
-	env, version, err := ui.LoadPolicy(id.Org.Pin(), "dev")
+	env, version, err := ui.LoadPolicy(id.Org.Pin(), string(k.KeyID()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestRulesAsksTheRelayForAPolicyThatCameLate(t *testing.T) {
 	if err := st.SaveOrgChain(id.Org); err != nil {
 		t.Fatal(err)
 	}
-	keys, err := NewChainKeys(st, id.Org.Pin(), "dev", nil)
+	keys, err := NewChainKeys(st, id.Org.Pin(), string(k.KeyID()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestRulesAsksTheRelayForAPolicyThatCameLate(t *testing.T) {
 		t.Fatal("rules with no policy and no network")
 	}
 	keys.SetFetch(func(protocol.Hash, int) ([]protocol.Envelope, []protocol.PolicyFrame, error) {
-		return nil, []protocol.PolicyFrame{{Env: "dev", Org: id.Org.Pin(), Version: version, Envelope: env}}, nil
+		return nil, []protocol.PolicyFrame{{Env: string(k.KeyID()), Org: id.Org.Pin(), Version: version, Envelope: env}}, nil
 	})
 	if keys.Rules() == nil || keys.PolicyVersion() == 0 {
 		t.Error("the runner did not ask the relay for the policy")

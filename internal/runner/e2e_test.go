@@ -56,7 +56,7 @@ func newE2E(t *testing.T) *e2e {
 	if err := (sandbox.Bwrap{}).Check(); err != nil {
 		t.Skipf("bwrap does not work here: %v", err)
 	}
-	e := &e2e{t: t, name: "dev", decide: func(*protocol.Review) string { return "approve" }}
+	e := &e2e{t: t, decide: func(*protocol.Review) string { return "approve" }}
 
 	r := relay.New(relay.Config{Dir: tmp(t, "e2")})
 	if err := r.Listen(); err != nil {
@@ -75,6 +75,11 @@ func newE2E(t *testing.T) *e2e {
 	if e.id, err = store.FirstStart(e.st, "alice", "laptop"); err != nil {
 		t.Fatal(err)
 	}
+	rd, err := runner.NewRunner(e.st) // the ID of the environment is the key ID of the runner (ADR 0048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.name = rd.Name
 	e.reqDir = tmp(t, "er")
 	e.startUI()
 	return e
@@ -164,7 +169,7 @@ func (e *e2e) startRunner() {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
 	e.done = make(chan error, 1)
-	opts := runner.ServeOptions{Name: e.name, DataDir: e.st.Dir(), RelayDir: filepath.Dir(e.paths.Runners),
+	opts := runner.ServeOptions{ID: e.name, DataDir: e.st.Dir(), RelayDir: filepath.Dir(e.paths.Runners),
 		RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: e.t.Logf,
 		// Not the default: the program of a test is not `pasteless`.
 		AuditLog: "off"}
@@ -180,17 +185,16 @@ func (e *e2e) startRunner() {
 	var b []byte
 	waitFor(e.t, "public.json", func() bool { b, _ = os.ReadFile(pubPath); return len(b) > 0 })
 	var pf struct {
-		Name       string          `json:"name"`
 		Signing    protocol.SigKey `json:"signing"`
 		Encryption protocol.EncKey `json:"encryption"`
 	}
 	if err := protocol.Decode(b, &pf); err != nil {
 		e.t.Fatal(err)
 	}
-	if _, ok := e.id.Org.Latest().RunnerFor(e.name); !ok {
+	if _, ok := e.id.Org.Latest().RunnerKey(protocol.KeyID(e.name)); !ok {
 		pub, _ := pf.Signing.PublicKey()
 		x, _ := pf.Encryption.PublicKey()
-		if err := e.id.AddLocalRunner(e.name, pub, x, false); err != nil {
+		if err := e.id.AddLocalRunner("", pub, x); err != nil {
 			e.t.Fatal(err)
 		}
 		e.publish(e.id.Org.Pin(), e.id.Org.Version(), e.id.Org.Envelopes()[e.id.Org.Version()-1:])
@@ -314,7 +318,7 @@ func TestEndToEnd(t *testing.T) {
 	// A sure write that is declared read is rejected by the verb rules, and
 	// nothing runs (ADR 0014).
 	_, errs, code = e.couldyou("touch", "pasteless-e2e-file")
-	if code != couldyou.NoResult || !strings.Contains(errs, "rejected dev:") ||
+	if code != couldyou.NoResult || !strings.Contains(errs, "rejected "+e.name+":") ||
 		!strings.Contains(errs, "(declared read, but touch writes)") {
 		t.Fatalf("the verb rules did not reject: %q exit %d", errs, code)
 	}
@@ -364,12 +368,12 @@ func TestEndToEndDeclineAndResume(t *testing.T) {
 	e.ready()
 
 	_, errs, code := e.couldyou("echo", "no")
-	if !strings.HasPrefix(errs, "couldyou: declined dev:") || code != couldyou.NoResult {
+	if !strings.HasPrefix(errs, "couldyou: declined "+e.name+":") || code != couldyou.NoResult {
 		t.Fatalf("decline: %q exit %d", errs, code)
 	}
 	// Nobody has decided yet: couldyou says pending, and --resume gets the result later.
 	_, errs, code = e.couldyou("-t", "1", "echo", "later")
-	if !strings.HasPrefix(errs, "couldyou: pending dev:") || code != couldyou.NoResult {
+	if !strings.HasPrefix(errs, "couldyou: pending "+e.name+":") || code != couldyou.NoResult {
 		t.Fatalf("pending: %q exit %d", errs, code)
 	}
 	id := strings.Fields(strings.SplitN(errs, "\n", 2)[0])[2]
@@ -398,7 +402,7 @@ func TestEndToEndRestart(t *testing.T) {
 	e.startRunner()
 	waitFor(t, "the runner online", func() bool {
 		out, _, _ := e.couldyou("--environments")
-		return strings.Contains(out, "dev online")
+		return strings.Contains(out, e.name+" online")
 	})
 	// The request that was open got the status ignored. IDs go on after it.
 	_, errs, code := e.couldyou("--resume", id)
