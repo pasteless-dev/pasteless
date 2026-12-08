@@ -1,6 +1,7 @@
 # 0039. The identity of an environment is its environment ID
 Status: accepted
 Date: 2026-12-03
+Note (ADR 0048): the environment ID is the key ID of the runner. No program chooses or generates it.
 
 ## Context
 The documents and the help text call the identity of an environment its "name".

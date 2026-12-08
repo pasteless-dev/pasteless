@@ -14,8 +14,8 @@ wins.
 | [0002](0002-encryption-format.md) | Encryption format: HPKE, one encapsulation per recipient | accepted |
 | [0003](0003-dsse-envelope.md) | Signing envelope: DSSE | accepted |
 | [0004](0004-review-expiry.md) | Review expiry: 60 minutes, runner clock only | accepted |
-| [0005](0005-message-schema-details.md) | Message schema details that the design left open | accepted |
-| [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | accepted (0045 removes `expires` of a requester) |
+| [0005](0005-message-schema-details.md) | Message schema details that the design left open | accepted (0048 changes the request ID) |
+| [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | accepted (0045 removes `expires` of a requester, 0048 removes `env`) |
 | [0007](0007-wire-frames.md) | Wire frames and questions | accepted (0011 changes the `join` frame, 0012 adds error codes, 0045 removes `expired-key`, 0046 adds `auth`) |
 | [0008](0008-relay-behavior.md) | Relay behavior | accepted (0015 renames `couldyou.sock`) |
 | [0009](0009-policy-message.md) | The policy message | accepted |
@@ -24,7 +24,7 @@ wins.
 | [0012](0012-couldyou-and-runner.md) | `couldyou`, the runner and the plain text approval UI | accepted (0045 removes the 7-day rule and `expired-key`) |
 | [0013](0013-exposures.md) | Exposures: what a command may see of the host | accepted |
 | [0014](0014-verb-rules.md) | Verb rules | accepted |
-| [0015](0015-join-device-and-runner.md) | Join a device or a runner: `pasteless join`, and the name of the socket of the requesters | accepted |
+| [0015](0015-join-device-and-runner.md) | Join a device or a runner: `pasteless join`, and the name of the socket of the requesters | accepted (0048 removes the ID of the invite) |
 | [0016](0016-advice-command.md) | The advice command | accepted |
 | [0017](0017-advisors.md) | Advisors | accepted |
 | [0018](0018-auto-acceptable.md) | The auto-accept check: `auto_acceptable` and `blockers` | accepted |
@@ -46,9 +46,9 @@ wins.
 | [0034](0034-apt-repository.md) | An apt repository on GitHub Pages | accepted |
 | [0035](0035-apt-publish-without-approval.md) | The apt repository publishes on each release, with no approval | accepted |
 | [0036](0036-runner-working-directory-file.md) | The runner records its working directory in its state directory | accepted |
-| [0037](0037-generated-environment-names.md) | A new environment gets a generated name, not the directory | accepted |
-| [0038](0038-runner-label.md) | A runner has an optional label in the organization keyring | accepted |
-| [0039](0039-environment-id.md) | The identity of an environment is its environment ID | accepted |
+| [0037](0037-generated-environment-names.md) | A new environment gets a generated name, not the directory | superseded by 0048 |
+| [0038](0038-runner-label.md) | A runner has an optional label in the organization keyring | accepted (0048 renames `label` to `name` and adds rules) |
+| [0039](0039-environment-id.md) | The identity of an environment is its environment ID | accepted (0048 sets the ID) |
 | [0040](0040-distribution-rpm.md) | Distribution: an .rpm file on the release | accepted |
 | [0041](0041-dnf-repository.md) | A dnf repository on GitHub Pages | accepted |
 | [0042](0042-post-quantum-algorithms.md) | Post-quantum algorithms: ML-KEM for encryption, ML-DSA for signatures | accepted |
@@ -57,3 +57,4 @@ wins.
 | [0045](0045-requester-keys-do-not-expire.md) | Requester keys do not expire | accepted |
 | [0046](0046-challenge-and-login.md) | The challenge and the login | accepted |
 | [0047](0047-join-replaces-the-keyring.md) | `pasteless join` replaces the keyring of a machine | accepted |
+| [0048](0048-environment-id-is-the-runner-key.md) | The environment ID is the key ID of its runner | accepted |

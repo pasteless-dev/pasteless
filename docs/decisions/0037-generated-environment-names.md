@@ -1,5 +1,5 @@
 # 0037. A new environment gets a generated name, not the directory
-Status: accepted
+Status: superseded by 0048
 Date: 2026-12-03
 
 ## Context

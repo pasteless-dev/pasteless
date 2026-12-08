@@ -1,6 +1,7 @@
 # 0005. Message schema details that the design left open
 Status: accepted
 Date: 2026-11-27
+Note (ADR 0048): the `ENV` of a request ID is a key ID. It contains a colon. A reader splits the ID at the last colon.
 
 ## Context
 Design 4.7 shows the fields of each message "to show the content" and says

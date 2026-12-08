@@ -34,9 +34,8 @@ programs.
 
 | Item | Where | When |
 |---|---|---|
-| `couldyou --env` accepts a label and resolves it to an ID | [ADR 0038](decisions/0038-runner-label.md) (Consequences) | later |
 | Stale local runners (the directory is gone, or the runner is not used): offer to remove them from the keyring | [design 5.12](design.md#512-removal) | later |
-| Generated environment names: is a name with 6 hexadecimal digits easy to recognize in a review, or does it need a word list? | [ADR 0037](decisions/0037-generated-environment-names.md) (Consequences) | later |
+| Generated names: is a name with 6 hexadecimal digits easy to recognize in a review, or does it need a word list? | [ADR 0037](decisions/0037-generated-environment-names.md) (Consequences) | later |
 | Audit log, open questions: other steps, secrets in the command, the length of a line with rsyslog (not tested) | [ADR 0030](decisions/0030-audit-log.md) (Open questions) | later |
 | The layer that `read` mode discards, what is left: a limit on the size of the layer, the paths that get a layer (`~/.cache`), the verb rules for a write under `read` | [ADR 0032](decisions/0032-read-mode-overlay.md) (Open questions) | later |
 | Output scanner, open questions: the rules that need a file name, false positives and a file of allowed values | [ADR 0031](decisions/0031-output-scanner.md) (Open questions) | later |
@@ -47,7 +46,7 @@ programs.
 | The diff (design 6.5): the snapshot store, the input of the advice command and the review. Version 0 has none | [ADR 0022](decisions/0022-no-diff-in-version-0.md) | later |
 | Follow strong advice, open questions: a kept level (when users ask), the length of the pause as a setting of the user, the place of the line "Auto:" | [ADR 0027](decisions/0027-follow-strong-advice.md) (Open questions) | later |
 | TUI, open questions: the history view `h` (a field `at` in the record, and the transport of the records), who is online for devices and advisors, the inbox of proposals from pasteless.dev, a key for the diff | [ADR 0025](decisions/0025-the-tui.md) (Open questions) | later |
-| Members and teams: design the proposal flow, so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
+| Members and teams: design the proposal flow (it includes the command that sets the name of a runner in a shared organization, [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md)), so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
@@ -155,3 +154,4 @@ when the fact is checked.
 | The paths of the sockets of containerd and of rootless Docker in the default list of hidden files (podman and Docker are tested) | [design 6.4](design.md#64-secrets) | check |
 | Practicality of attested GPU inference for the claims of an advisor operator | [ADR 0017](decisions/0017-advisors.md) | check |
 | Terms of the subscription providers for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |
+| How the user names an organization in `--on ORG/NAME`: the `name` in the user keyring, or the pin prefix | [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md) (Open questions) | v1 |
