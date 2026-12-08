@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
@@ -35,19 +36,23 @@ func TestChildProcess(t *testing.T) {
 	if _, err := store.FirstStart(ds, "alice", "laptop"); err != nil { // a runner needs the keyring of the user
 		t.Fatal(err)
 	}
-	stop, err := SpawnProcess(l.dataDir, filepath.Dir(l.paths.UI))(context.Background(), "dev", "/tmp") // the real one
+	rd, err := runner.NewRunner(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.dev = rd.Name
+	stop, err := SpawnProcess(l.dataDir, filepath.Dir(l.paths.UI))(context.Background(), l.dev, "/tmp") // the real one
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	rd, _ := ds.Runner("dev")
 	waitFor(t, "public.json", func() bool { _, err := os.Stat(filepath.Join(rd.Path, "public.json")); return err == nil })
 	l.start(o)
 	waitFor(t, "the question", func() bool {
-		return strings.Contains(l.screen(), `Add the runner "dev" to your environments?`)
+		return strings.Contains(l.screen(), l.dev+`)" to your environments?`)
 	})
 	l.key("y")
-	waitFor(t, "the connection", func() bool { return l.online("dev") })
+	waitFor(t, "the connection", func() bool { return l.online(l.dev) })
 	l.join()
 
 	res := l.asyncCouldyou("sh", "-c", "'echo [$PASTELESS_SECRET_FOR_THE_TEST]'")

@@ -79,9 +79,6 @@ func Run(ctx context.Context, o Options, str string) error {
 	case invite.KindDevice:
 		return joinDevice(ctx, &o, iv)
 	case invite.KindRunner:
-		if o.Name != "" {
-			return errors.New("a runner has no nickname: its name is the environment of the invite")
-		}
 		return joinRunner(ctx, &o, iv)
 	case invite.KindAdvisor:
 		return joinAdvisor(ctx, &o, iv)
@@ -324,8 +321,7 @@ func waitOrg(ctx context.Context, o *Options, c *conn, iv *invite.Invite, key *s
 
 // ---- a runner ----
 
-func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) error {
-	env := *iv.Env
+func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) (err error) {
 	dir, err := store.DataDir(o.DataDir)
 	if err != nil {
 		return err
@@ -334,23 +330,25 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) error {
 	if err != nil {
 		return err
 	}
-	rd, err := st.Runner(env)
-	if err != nil {
-		return err
-	}
-	lock, err := rd.Lock() // a runner that runs has the lock
-	if err != nil {
-		var le *store.LockedError
-		if errors.As(err, &le) {
-			return fmt.Errorf("the runner %q is running: stop it first", env)
+	name := o.Name // the admin can change it (ADR 0048)
+	if name == "" {
+		if name, err = runner.NewName(); err != nil {
+			return err
 		}
+	} else if err := keyring.CheckRunnerName(name); err != nil {
 		return err
 	}
-	defer lock.Close()
-	if runner.HasOrgFile(rd.Path) {
-		return fmt.Errorf("the runner %q has joined an organization already (%s)", env, filepath.Join(rd.Path, "org.json"))
+	rd, err := st.NewRunner() // a new key: a new environment (ADR 0048)
+	if err != nil {
+		return err
 	}
-	key, _, err := rd.Key()
+	joined := false
+	defer func() {
+		if !joined { // a runner with no org.json would serve the personal organization
+			rd.Remove()
+		}
+	}()
+	key, err := rd.Key()
 	if err != nil {
 		return err
 	}
@@ -361,7 +359,7 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) error {
 	}
 	defer c.close()
 	_, x := key.PublicKeys()
-	if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: truncate(env, invite.MaxName)}); err != nil {
+	if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: truncate(name, invite.MaxName)}); err != nil {
 		return err
 	}
 
@@ -381,7 +379,8 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) error {
 	if err := runner.WriteOrgFile(rd.Path, org.Pin()); err != nil {
 		return err
 	}
-	o.printf("The runner %q joined your keyring. Start it with: pasteless serve %s\n", env, shellWord(env))
+	joined = true
+	o.printf("The runner %s joined your keyring. Start it with: pasteless serve %s\n", rd.Name, shellWord(rd.Name))
 	return nil
 }
 

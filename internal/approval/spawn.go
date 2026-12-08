@@ -21,8 +21,8 @@ var executable = os.Executable
 // directory, as a child process (design 2.1). The child gets the environment of the user,
 // without the variables of Pasteless, and no open file of the UI. It writes
 // its log to serve.log in its own directory. SIGTERM stops it.
-func SpawnProcess(dataDir, relayDir string) func(ctx context.Context, name, dir string) (func(), error) {
-	return func(ctx context.Context, name, dir string) (func(), error) {
+func SpawnProcess(dataDir, relayDir string) func(ctx context.Context, id, dir string) (func(), error) {
+	return func(ctx context.Context, id, dir string) (func(), error) {
 		exe, err := executable()
 		if err != nil {
 			return nil, err
@@ -35,7 +35,7 @@ func SpawnProcess(dataDir, relayDir string) func(ctx context.Context, name, dir 
 		if err != nil {
 			return nil, err
 		}
-		rd, err := st.Runner(name)
+		rd, err := st.Runner(id)
 		if err != nil {
 			return nil, err
 		}
@@ -44,7 +44,7 @@ func SpawnProcess(dataDir, relayDir string) func(ctx context.Context, name, dir 
 			return nil, err
 		}
 		defer logf.Close() // the child has its own copy
-		cmd := exec.Command(exe, "serve", "--data-dir", dd, "--dir", relayDir, name)
+		cmd := exec.Command(exe, "serve", "--data-dir", dd, "--dir", relayDir, id)
 		cmd.Dir = dir
 		return startChild(cmd, logf, "the runner")
 	}

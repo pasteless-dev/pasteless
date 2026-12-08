@@ -18,7 +18,7 @@ func runJoin(args []string) {
 	fs := flag.NewFlagSet("join", flag.ExitOnError)
 	dataDir := fs.String("data-dir", "", "the data directory (default $PASTELESS_DATA_DIR, or ~/.local/share/pasteless)")
 	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless). PASTELESS_SOCKET names the socket of the requesters itself")
-	name := fs.String("name", "", "a device: its name (default: the name of the host)")
+	name := fs.String("name", "", "the name that the new key proposes: a device, an advisor or a runner (default: the name of the host, or for a runner the user, the host and 6 hexadecimal digits)")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: pasteless join [flags] STRING")
 		fs.PrintDefaults()

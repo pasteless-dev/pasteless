@@ -11,40 +11,64 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/keyring"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
 // InviteOptions say what invite to make (ADR 0011, ADR 0015).
 type InviteOptions struct {
-	Kind    string // "requester" (the default), "device", "runner" or "advisor"
-	Env     string // requester: the environment of its requests. runner: its name
-	Replace bool   // runner: it replaces the runner that has this name
-	Life    time.Duration
+	Kind string // "requester" (the default), "device", "runner" or "advisor"
+	Env  string // requester: the key ID or the name of the runner that gets its requests
+	Life time.Duration
 }
 
-// inviteEnv finds the environment for a requester invite: the one that the user
-// names, or the only runner of the keyring.
-func (u *UI) inviteEnv(name string) (string, error) {
+// inviteEnv finds the environment for a requester invite: the runner of the keyring that the user
+// names, by its key ID or by its name, or the only runner of the keyring. It returns the key ID.
+func (u *UI) inviteEnv(on string) (string, error) {
 	runners := u.id.Org.Latest().Runners
-	if name != "" {
+	if on != "" {
+		var found []string
 		for _, r := range runners {
-			if r.Env == name {
-				return name, nil
+			if string(r.Key.ID()) == on || (r.Name == on) {
+				found = append(found, string(r.Key.ID()))
 			}
 		}
-		return "", fmt.Errorf("no runner of your keyring has the environment %q", name)
+		if len(found) == 0 {
+			return "", fmt.Errorf("no runner of your keyring has the ID or the name %q", on)
+		}
+		return found[0], nil // a name is unique in a keyring (ADR 0038)
 	}
 	switch len(runners) {
 	case 0:
 		return "", errors.New("your keyring has no runner: start a runner first")
 	case 1:
-		return runners[0].Env, nil
+		return string(runners[0].Key.ID()), nil
 	}
 	var names []string
 	for _, r := range runners {
-		names = append(names, r.Env)
+		names = append(names, string(r.Key.ID())+nameSuffix(r.Name))
 	}
 	return "", fmt.Errorf("name the environment of the requester: %s", strings.Join(names, ", "))
+}
+
+// runnerNameError says why a name cannot be the name of a new runner: it is not valid, or a runner of
+// the keyring has it. It returns nil when the name is good.
+func (u *UI) runnerNameError(name string) error {
+	if err := keyring.CheckRunnerName(name); err != nil {
+		return err
+	}
+	for _, r := range u.id.Org.Latest().Runners {
+		if name != "" && r.Name == name {
+			return fmt.Errorf("a runner has the name %q already", name)
+		}
+	}
+	return nil
+}
+
+// nameSuffix is the name of a runner for a list, after its ID.
+func nameSuffix(name string) string {
+	if name == "" {
+		return ""
+	}
+	return " (" + name + ")"
 }
 
 // makeInvite makes an invite and prints it (design 5.8, ADR 0011, ADR 0015).
@@ -78,18 +102,9 @@ func (u *UI) newInvite(o InviteOptions) (text, str string, err error) {
 		what = "a new device of yours"
 		run = "On the new machine, run:\n\n    pasteless join %s\n\n"
 	case "runner":
-		if o.Env == "" {
-			return "", "", errors.New("name the environment of the runner: invite runner NAME")
-		}
-		if _, taken := u.id.Org.Latest().RunnerFor(o.Env); taken && !o.Replace {
-			return "", "", fmt.Errorf("a runner has the name %q already: use replace to replace it", o.Env)
-		}
-		req.Kind, req.Pin, req.Env, req.Replace = invite.KindRunner, u.id.Org.Pin(), o.Env, o.Replace
-		what = fmt.Sprintf("a runner for the environment %q", o.Env)
-		if o.Replace {
-			what += " that replaces the runner that has this name now"
-		}
-		run = "On the server, run:\n\n    pasteless join %s\n\nThen start the runner with: pasteless serve " + shellWord(o.Env) + "\n\n"
+		req.Kind, req.Pin = invite.KindRunner, u.id.Org.Pin()
+		what = "a runner: a new environment"
+		run = "On the server, run:\n\n    pasteless join %s\n\nThe command shows the ID of the runner. Start the runner with: pasteless serve ID\n\n"
 	case "advisor":
 		if m, ok := u.id.Org.Latest().Member(u.id.User.Pin()); !ok || !m.HasRole(keyring.RoleAdmin) {
 			return "", "", errors.New("only an admin of the organization can invite an advisor")
@@ -141,8 +156,8 @@ func (u *UI) onJoin(jf *protocol.JoinFrame) (bool, error) {
 	if acc == nil {
 		return false, nil
 	}
-	if acc.Invite.Kind == invite.KindRequester {
-		name, err := u.askName(acc.Join.Name)
+	if acc.Invite.Kind == invite.KindRequester || acc.Invite.Kind == invite.KindRunner {
+		name, err := u.askName(acc)
 		if err != nil {
 			return false, err
 		}
@@ -167,6 +182,33 @@ func (u *UI) acceptJoin(jf *protocol.JoinFrame) *invite.Accepted {
 	return acc
 }
 
+// nameWords gives the words of the question about the name of a joiner: who joins, and what
+// the user chooses. The user chooses the name of a requester and the name of a runner.
+func nameWords(kind string) (who, what string) {
+	if kind == invite.KindRunner {
+		return "runner", "name"
+	}
+	return "requester", "name"
+}
+
+// nameIntro gives the two lines that tell the user what the joiner proposes.
+func nameIntro(kind, suggestion string) (first, second string) {
+	if kind == invite.KindRunner {
+		return fmt.Sprintf("The runner proposes the name \"%s\".", safe(suggestion)),
+			"The runner chose this name: Pasteless does not check it."
+	}
+	return fmt.Sprintf("The requester wants to join as \"%s\".", safe(suggestion)),
+		"The sandbox chose this name: Pasteless does not check it."
+}
+
+// nameError says why a name of a requester, or a name of a runner, is not valid.
+func (u *UI) nameError(kind, name string) error {
+	if kind == invite.KindRunner {
+		return u.runnerNameError(name)
+	}
+	return u.requesterNameError(name)
+}
+
 // requesterNameError says why a name of a requester is not valid, or returns nil. A
 // requester of the keyring must not have the name (design 5.8).
 func (u *UI) requesterNameError(name string) error {
@@ -184,26 +226,28 @@ func (u *UI) requesterNameError(name string) error {
 // askName asks the user for the name of a requester, on the output and the input of the
 // program. Enter accepts the suggestion of the joiner. It asks again for a name that is not
 // valid. With no answer (the end of the input), it returns an error.
-func (u *UI) askName(suggestion string) (string, error) {
+func (u *UI) askName(acc *invite.Accepted) (string, error) {
+	suggestion := acc.Join.Name
+	who, what := nameWords(acc.Invite.Kind)
 	if u.in == nil {
 		u.in = bufio.NewReader(u.o.In)
 	}
-	u.printf("\nYour invitation was used. The requester wants to join as \"%s\".\n", safe(suggestion))
-	u.printf("The sandbox chose this name: Pasteless does not check it.\n")
+	first, second := nameIntro(acc.Invite.Kind, suggestion)
+	u.printf("\nYour invitation was used. %s\n%s\n", first, second)
 	for {
-		u.printf("Name: [%s] ", safe(suggestion))
+		u.printf("%s: [%s] ", strings.ToUpper(what[:1])+what[1:], safe(suggestion))
 		line, err := u.in.ReadString('\n')
 		if line == "" && err != nil {
-			return "", errors.New("no answer to the question about the name: I did not add the requester")
+			return "", fmt.Errorf("no answer to the question about the %s: I did not add the %s", what, who)
 		}
 		name := strings.TrimSpace(line)
 		if name == "" {
 			name = suggestion
 		}
-		if e := u.requesterNameError(name); e != nil {
+		if e := u.nameError(acc.Invite.Kind, name); e != nil {
 			u.printf("%v\n", e)
 			if err != nil {
-				return "", errors.New("no answer to the question about the name: I did not add the requester")
+				return "", fmt.Errorf("no answer to the question about the %s: I did not add the %s", what, who)
 			}
 			continue
 		}
@@ -267,20 +311,16 @@ func (u *UI) joinRunner(acc *invite.Accepted) bool {
 		u.printf("\nI cannot add this runner: %v\n", err)
 		return false
 	}
-	env := *acc.Invite.Env
 	have := u.id.Org.Version()
-	if err := u.id.AddLocalRunner(env, pub, x, acc.Replace); err != nil {
-		if errors.Is(err, store.ErrNameTaken) {
-			u.printf("\nI did not add the runner: a runner has the name %q already.\n", env)
-		} else {
-			u.printf("\nI could not sign the new version of your keyring: %v\n", err)
-		}
+	err = u.id.AddLocalRunner(acc.Join.Name, pub, x)
+	if err != nil {
+		u.printf("\nI could not sign the new version of your keyring: %v\n", err)
 		return false
 	}
 	if err := u.publishOrg(have); err != nil {
 		u.printf("\nI signed the version, but I could not send it to the relay: %v\n", err)
 	}
-	u.printf("\nAdded the runner %q to your keyring (version %d).\n", env, u.id.Org.Version())
+	u.printf("\nAdded the runner %s to your keyring (version %d).\n", safe(title(string(protocol.NewSigKey(pub).ID()), acc.Join.Name)), u.id.Org.Version())
 	return true
 }
 
@@ -314,9 +354,9 @@ func (u *UI) joinAdvisor(acc *invite.Accepted) bool {
 	return true
 }
 
-// RunLabel is `pasteless label`: it sets the label of a runner of your keyring
+// RunName is `pasteless name`: it sets the name of a runner of your keyring
 // and sends the new version to the relay (ADR 0038). It does not show reviews.
-func RunLabel(ctx context.Context, o Options, env, label string) error {
+func RunName(ctx context.Context, o Options, env, name string) error {
 	u, ctx, done, err := open(ctx, o)
 	if err != nil {
 		return err
@@ -326,7 +366,7 @@ func RunLabel(ctx context.Context, o Options, env, label string) error {
 		return err
 	}
 	have := u.id.Org.Version()
-	if err := u.id.SetLabel(env, label); err != nil {
+	if err := u.id.SetName(env, name); err != nil {
 		return err
 	}
 	return u.publishOrg(have)

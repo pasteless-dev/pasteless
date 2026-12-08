@@ -28,6 +28,7 @@ type reviewWorld struct {
 	st     *store.Store
 	id     *store.Identity
 	runner *store.KeyPair
+	dev    string // the ID of the environment of the runner: the ID of its key (ADR 0048)
 }
 
 func newReviewWorld(t *testing.T) *reviewWorld {
@@ -44,10 +45,10 @@ func newReviewWorld(t *testing.T) *reviewWorld {
 		t.Fatal(err)
 	}
 	pub, x := r.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x, false); err != nil {
+	if err := id.AddLocalRunner("", pub, x); err != nil {
 		t.Fatal(err)
 	}
-	return &reviewWorld{t: t, st: st, id: id, runner: r}
+	return &reviewWorld{t: t, st: st, id: id, runner: r, dev: string(r.KeyID())}
 }
 
 // review makes a sealed review. mutate changes the message before it is signed.
@@ -82,7 +83,7 @@ func TestVerifyReview(t *testing.T) {
 	me := []protocol.KeyID{w.id.Device.KeyID()}
 	stranger, _ := store.NewKeyPair()
 
-	r, err := VerifyReview(w.review(w.runner, "dev", me, nil), w.id.Device, w.id.Org)
+	r, err := VerifyReview(w.review(w.runner, w.dev, me, nil), w.id.Device, w.id.Org)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,16 +94,16 @@ func TestVerifyReview(t *testing.T) {
 	bad := map[string]*protocol.Sealed{
 		"signed by a key that is not the runner": w.review(stranger, "dev", me, nil),
 		"an environment with no runner":          w.review(w.runner, "prod", me, nil),
-		"another organization": w.review(w.runner, "dev", me, func(r *protocol.Review) {
+		"another organization": w.review(w.runner, w.dev, me, func(r *protocol.Review) {
 			r.Org.Pin = protocol.Hash("sha256:" + strings.Repeat("e", 64))
 		}),
-		"this device is not in to": w.review(w.runner, "dev", []protocol.KeyID{stranger.KeyID()}, nil),
+		"this device is not in to": w.review(w.runner, w.dev, []protocol.KeyID{stranger.KeyID()}, nil),
 	}
 	// The environment of the envelope and of the message must be the same.
-	mixed := w.review(w.runner, "dev", me, func(r *protocol.Review) { r.Env = "dev" })
+	mixed := w.review(w.runner, w.dev, me, func(r *protocol.Review) { r.Env = w.dev })
 	mixed.Env = "prod"
 	bad["envelope of another environment"] = mixed
-	notReview := w.review(w.runner, "dev", me, nil)
+	notReview := w.review(w.runner, w.dev, me, nil)
 	notReview.Type = protocol.SealedStatus
 	bad["not a review"] = notReview
 	for name, s := range bad {
@@ -112,7 +113,7 @@ func TestVerifyReview(t *testing.T) {
 	}
 	// A review for another device cannot be opened.
 	other, _ := store.NewKeyPair()
-	if _, err := VerifyReview(w.review(w.runner, "dev", me, nil), other, w.id.Org); err == nil {
+	if _, err := VerifyReview(w.review(w.runner, w.dev, me, nil), other, w.id.Org); err == nil {
 		t.Error("another device opened a review")
 	}
 }
@@ -128,7 +129,7 @@ func TestReviewTextShowsWhereTheAdviceComes(t *testing.T) {
 	if err := w.id.AddLocalAdvisor("gpu-box", pub, x); err != nil {
 		t.Fatal(err)
 	}
-	r, err := VerifyReview(w.review(w.runner, "dev", me, func(rv *protocol.Review) {
+	r, err := VerifyReview(w.review(w.runner, w.dev, me, func(rv *protocol.Review) {
 		rv.Advice = &protocol.Advice{Name: "qwen3-8b", Recommendation: "accept", Strength: "strong", ModeCorrect: true,
 			ModeStrength: "strong", Explanation: "reads only"}
 		rv.Origin, rv.Advisor = protocol.OriginAdvisor, adv.KeyID()
@@ -148,7 +149,7 @@ func TestReviewText(t *testing.T) {
 	w := newReviewWorld(t)
 	me := []protocol.KeyID{w.id.Device.KeyID()}
 	now := time.Now()
-	r, _ := VerifyReview(w.review(w.runner, "dev", me, func(rv *protocol.Review) {
+	r, _ := VerifyReview(w.review(w.runner, w.dev, me, func(rv *protocol.Review) {
 		rv.Mode = protocol.ModeIrreversible
 		rv.Expose = []string{"device:/dev/sda", "processes"}
 		rv.Command = "echo ‮gnp.exe"
@@ -156,8 +157,8 @@ func TestReviewText(t *testing.T) {
 	}), w.id.Device, w.id.Org)
 	text := reviewText(r, now)
 	for _, want := range []string{
-		"ON DEV — IRREVERSIBLE", "runs on host laptop, as user chmd, in /srv/app", "cannot be undone",
-		"request dev:1", "the device /dev/sda", "host processes", "Requested by: sandbox (owner: alice, roles: admin)", `Agent says: "check the pods"`,
+		"ON " + strings.ToUpper(w.dev) + " — IRREVERSIBLE", "runs on host laptop, as user chmd, in /srv/app", "cannot be undone",
+		"request " + w.dev + ":1", "the device /dev/sda", "host processes", "Requested by: sandbox (owner: alice, roles: admin)", `Agent says: "check the pods"`,
 		"enforcement  file system  read-only", "Advice: none",
 		"Auto-accept: blocked — the mode is irreversible; exposes a device; no advice", "Valid until",
 	} {
@@ -175,7 +176,7 @@ func TestReviewText(t *testing.T) {
 	}
 }
 
-func TestTitleShowsTheLabelAndTheID(t *testing.T) {
+func TestTitleShowsTheNameAndTheID(t *testing.T) {
 	if got := title("prod", ""); got != "prod" {
 		t.Errorf("%q", got)
 	}
@@ -187,28 +188,28 @@ func TestTitleShowsTheLabelAndTheID(t *testing.T) {
 	}
 }
 
-func TestTheBannerShowsTheLabelAndTheID(t *testing.T) {
+func TestTheBannerShowsTheNameAndTheID(t *testing.T) {
 	w := newReviewWorld(t)
 	me := []protocol.KeyID{w.id.Device.KeyID()}
-	if err := w.id.SetLabel("dev", "laptop, project b"); err != nil {
+	if err := w.id.SetName(w.dev, "laptop, project b"); err != nil {
 		t.Fatal(err)
 	}
-	r, err := VerifyReview(w.review(w.runner, "dev", me, nil), w.id.Device, w.id.Org)
+	r, err := VerifyReview(w.review(w.runner, w.dev, me, nil), w.id.Device, w.id.Org)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Label != "laptop, project b" {
-		t.Fatalf("label %q", r.Label)
+	if r.Name != "laptop, project b" {
+		t.Fatalf("name %q", r.Name)
 	}
-	if text := reviewText(r, time.Now()); !strings.Contains(text, "ON LAPTOP, PROJECT B (DEV)") {
+	if text := reviewText(r, time.Now()); !strings.Contains(text, "ON LAPTOP, PROJECT B ("+strings.ToUpper(w.dev)+")") {
 		t.Errorf("Format:\n%s", text)
 	}
-	if text := strings.Join(reviewLines(r, time.Now(), 80, ""), "\n"); !strings.Contains(text, "ON LAPTOP, PROJECT B (DEV)") {
+	if text := strings.Join(reviewLines(r, time.Now(), 200, ""), "\n"); !strings.Contains(text, "ON LAPTOP, PROJECT B ("+strings.ToUpper(w.dev)+")") {
 		t.Errorf("TUI:\n%s", text)
 	}
 }
 
 // reviewText is the text of a review, as the TUI shows it.
 func reviewText(r *Review, now time.Time) string {
-	return strings.Join(reviewLines(r, now, 100, ""), "\n")
+	return strings.Join(reviewLines(r, now, 200, ""), "\n")
 }

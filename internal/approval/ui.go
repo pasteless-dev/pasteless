@@ -33,10 +33,10 @@ type Options struct {
 	In         io.Reader
 	Out        io.Writer
 	Wd         string // the working directory. "": the current directory
-	// Spawn starts a runner with this name in this directory, and returns the
+	// Spawn starts the runner with this ID in this directory, and returns the
 	// function that stops it. nil: a child process of `pasteless serve`
 	// (SpawnProcess).
-	Spawn func(ctx context.Context, name, dir string) (stop func(), err error)
+	Spawn func(ctx context.Context, id, dir string) (stop func(), err error)
 	// ModelURL is the chat completions URL of the model server of the advisor that the key m
 	// starts. "": the default of `pasteless advise`, Ollama on this machine.
 	ModelURL string
@@ -252,11 +252,12 @@ func (u *UI) publishOrg(have int) error {
 		}
 	}
 	for _, r := range org.Latest().Runners {
-		env, v, err := u.st.LoadPolicy(org.Pin(), r.Env)
+		id := string(r.Key.ID())
+		env, v, err := u.st.LoadPolicy(org.Pin(), id)
 		if err != nil {
 			continue
 		}
-		if err := u.send(&protocol.Frame{Policy: &protocol.PolicyFrame{Env: r.Env, Org: org.Pin(), Version: v, Envelope: env}}); err != nil {
+		if err := u.send(&protocol.Frame{Policy: &protocol.PolicyFrame{Env: id, Org: org.Pin(), Version: v, Envelope: env}}); err != nil {
 			return err
 		}
 	}
@@ -305,7 +306,6 @@ func (u *UI) online(ctx context.Context) ([]string, error) {
 // ---- the runners ----
 
 type publicFile struct {
-	Name       string          `json:"name"`
 	Signing    protocol.SigKey `json:"signing"`
 	Encryption protocol.EncKey `json:"encryption"`
 }
@@ -323,10 +323,8 @@ func readPublic(path string) (*publicFile, error) {
 }
 
 // addRunner adds a runner to the personal organization (design 5.9), and
-// publishes the new version and the policy. With `replace`, it takes the place
-// of a runner that has the name. Without it, a name that is taken is an error
-// that wraps store.ErrNameTaken.
-func (u *UI) addRunner(p *publicFile, replace bool) error {
+// publishes the new version and the policy. The admin gives the name (ADR 0048).
+func (u *UI) addRunner(p *publicFile, name string) error {
 	pub, err := p.Signing.PublicKey()
 	if err != nil {
 		return err
@@ -336,8 +334,8 @@ func (u *UI) addRunner(p *publicFile, replace bool) error {
 		return err
 	}
 	have := u.id.Org.Version()
-	if err := u.id.AddLocalRunner(p.Name, pub, x, replace); err != nil {
-		return fmt.Errorf("the runner %q was not added: %w", p.Name, err)
+	if err := u.id.AddLocalRunner(name, pub, x); err != nil {
+		return fmt.Errorf("the runner %s was not added: %w", p.Signing.ID(), err)
 	}
 	return u.publishOrg(have)
 }
@@ -352,10 +350,10 @@ func (u *UI) offers() ([]*publicFile, error) {
 	var out []*publicFile
 	for _, info := range infos {
 		p, err := readPublic(info.Path)
-		if err != nil || p.Name != info.Name {
+		if err != nil || string(p.Signing.ID()) != info.Name {
 			continue
 		}
-		if r, ok := u.id.Org.Latest().RunnerFor(p.Name); ok && r.Key == p.Signing {
+		if r, ok := u.id.Org.Latest().RunnerKey(p.Signing.ID()); ok && r.Key == p.Signing {
 			continue
 		}
 		out = append(out, p)
@@ -372,10 +370,10 @@ func tilde(p string) string {
 	return p
 }
 
-// runnerToStart gives the name of the runner that the TUI offers to start: the
-// runner that started last in the current directory, or else a new name (ADR
-// 0037). `existing` says which one.
-func (u *UI) runnerToStart() (name string, existing bool, err error) {
+// runnerToStart gives the ID of the runner that the TUI offers to start: the
+// runner that started last in the current directory (ADR 0036). When there is
+// none, existing is false and the key s makes a new runner (ADR 0048).
+func (u *UI) runnerToStart() (id string, existing bool, err error) {
 	infos, err := u.st.ListRunners()
 	if err != nil {
 		return "", false, err
@@ -383,28 +381,34 @@ func (u *UI) runnerToStart() (name string, existing bool, err error) {
 	if r, ok := runner.LastIn(infos, u.o.Wd); ok {
 		return r.Name, true, nil
 	}
-	name, err = runner.NewName()
-	return name, false, err
+	return "", false, nil
 }
 
-// spawnRunner starts the runner with this name in this directory, and waits
-// until it writes its public keys. It returns the function that stops it, and
-// the keys. The runner is a child process, and stops when the UI stops. The
-// caller adds the keys to the keyring with no question, because the UI started
-// the runner.
-func (u *UI) spawnRunner(ctx context.Context, name, dir string) (func(), *publicFile, error) {
-	stop, err := u.o.Spawn(ctx, name, dir)
+// spawnRunner starts the runner with this ID in this directory, and waits
+// until it writes its public keys. With no ID, it makes a new runner first. It
+// returns the function that stops it, and the keys. The runner is a child
+// process, and stops when the UI stops. The caller adds the keys to the keyring
+// with no question, because the UI started the runner.
+func (u *UI) spawnRunner(ctx context.Context, id, dir string) (func(), *publicFile, error) {
+	if id == "" {
+		rd, err := runner.NewRunner(u.st)
+		if err != nil {
+			return nil, nil, err
+		}
+		id = rd.Name
+	}
+	stop, err := u.o.Spawn(ctx, id, dir)
 	if err != nil {
 		return nil, nil, err
 	}
-	rd, err := u.st.Runner(name)
+	rd, err := u.st.Runner(id)
 	if err != nil {
 		stop()
 		return nil, nil, err
 	}
 	deadline := time.Now().Add(u.o.Settle)
 	for time.Now().Before(deadline) {
-		if p, err := readPublic(rd.Path); err == nil && p.Name == name {
+		if p, err := readPublic(rd.Path); err == nil && string(p.Signing.ID()) == id {
 			return stop, p, nil
 		}
 		select {
@@ -415,7 +419,7 @@ func (u *UI) spawnRunner(ctx context.Context, name, dir string) (func(), *public
 		}
 	}
 	stop()
-	return nil, nil, fmt.Errorf("the runner %q did not start: look at %s", name, filepath.Join(rd.Path, "serve.log"))
+	return nil, nil, fmt.Errorf("the runner %s did not start: look at %s", id, filepath.Join(rd.Path, "serve.log"))
 }
 
 // canStartAdvisor says whether the key m is on: the organization has one member. In a bigger
