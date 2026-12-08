@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
@@ -58,9 +57,8 @@ var (
 
 type encoder struct{ b []byte }
 
-func (e *encoder) str(s string)     { e.num(uint64(len(s))); e.b = append(e.b, s...) }
-func (e *encoder) num(n uint64)     { e.b = binary.AppendUvarint(e.b, n) }
-func (e *encoder) time(t time.Time) { e.num(uint64(t.Unix())) }
+func (e *encoder) str(s string) { e.num(uint64(len(s))); e.b = append(e.b, s...) }
+func (e *encoder) num(n uint64) { e.b = binary.AppendUvarint(e.b, n) }
 
 func (e *encoder) hash() protocol.Hash {
 	return protocol.HashBytes(e.b)

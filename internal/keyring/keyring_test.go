@@ -7,7 +7,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
@@ -32,8 +31,6 @@ func x(seed string) hpke.PublicKey {
 
 func kid(seed string) protocol.SigKey { return protocol.NewSigKey(ed(seed).PublicKey()) }
 func xid(seed string) protocol.EncKey { return protocol.NewEncKey(x(seed)) }
-
-var t0 = time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
 
 func must[T any](v T, err error) T {
 	if err != nil {

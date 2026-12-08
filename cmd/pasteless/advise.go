@@ -65,5 +65,7 @@ func runAdvise(args []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	json.NewEncoder(os.Stdout).Encode(a)
+	if err := json.NewEncoder(os.Stdout).Encode(a); err != nil {
+		log.Fatal(err)
+	}
 }

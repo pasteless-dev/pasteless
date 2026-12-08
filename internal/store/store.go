@@ -146,17 +146,17 @@ func writeTemp(dir string, data []byte, mode os.FileMode) (string, error) {
 		return "", err
 	}
 	if _, err := f.Write(data); err != nil {
-		f.Close()
-		os.Remove(tmp)
+		_ = f.Close()
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
-		os.Remove(tmp)
+		_ = f.Close()
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if err := f.Close(); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	return tmp, nil
@@ -170,7 +170,7 @@ func createFile(path string, data []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp)
+	defer func() { _ = os.Remove(tmp) }()
 	if err := os.Link(tmp, path); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return ErrExists
@@ -188,7 +188,7 @@ func replaceFile(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp)
 		return err
 	}
 	return syncDir(dir)
@@ -245,14 +245,20 @@ func TryLock(path string) (*Lock, error) {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			e := &LockedError{Path: path}
 			if b, rerr := readFile(path, 64); rerr == nil {
-				fmt.Sscanf(strings.TrimSpace(string(b)), "%d", &e.PID)
+				_, _ = fmt.Sscanf(strings.TrimSpace(string(b)), "%d", &e.PID)
 			}
 			return nil, e
 		}
 		return nil, err
 	}
-	f.Truncate(0)
-	fmt.Fprintf(f, "%d\n", os.Getpid())
+	if err := f.Truncate(0); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if _, err := fmt.Fprintf(f, "%d\n", os.Getpid()); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
 	return &Lock{f}, nil
 }
 

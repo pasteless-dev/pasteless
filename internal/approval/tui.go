@@ -317,7 +317,7 @@ func tick() tea.Cmd {
 func (m *tuiModel) askOnline() {
 	m.u.nextRef++
 	ref := m.u.nextRef
-	m.u.send(&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}})
+	_ = m.u.send(&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}})
 }
 
 func (m *tuiModel) Init() tea.Cmd {
@@ -372,7 +372,7 @@ func (m *tuiModel) watchNew() {
 		m.watched[env] = true
 		m.u.nextRef++
 		ref := m.u.nextRef
-		m.u.send(&protocol.Frame{Ref: &ref, Watch: &protocol.WatchFrame{Env: env}})
+		_ = m.u.send(&protocol.Frame{Ref: &ref, Watch: &protocol.WatchFrame{Env: env}})
 	}
 }
 

@@ -40,7 +40,7 @@ func EnsureRunning(dir string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("relay: cannot start the relay: %w", err)
 	}
-	go cmd.Wait() // no zombie, if the relay stops before this program does
+	go func() { _ = cmd.Wait() }() // no zombie, if the relay stops before this program does
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if canDial(p.Runners) {

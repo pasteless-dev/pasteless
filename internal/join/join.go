@@ -280,7 +280,7 @@ func savePolicies(st *store.Store, org *keyring.OrgChain, lookup keyring.UserLoo
 			continue
 		}
 		if p, err := policy.Verify(pf.Envelope, org, lookup); err == nil {
-			st.SavePolicy(org.Pin(), p.Env, p.Version, pf.Envelope)
+			_ = st.SavePolicy(org.Pin(), p.Env, p.Version, pf.Envelope)
 		}
 	}
 }
@@ -345,7 +345,7 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) (err error) 
 	joined := false
 	defer func() {
 		if !joined { // a runner with no org.json would serve the personal organization
-			rd.Remove()
+			_ = rd.Remove()
 		}
 	}()
 	key, err := rd.Key()

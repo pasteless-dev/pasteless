@@ -68,7 +68,7 @@ func (f *fakeServer) handle(w http.ResponseWriter, r *http.Request) {
 			return pub, err == nil
 		})
 		if err != nil || len(signers) != 1 || l.Host != f.host() || l.Challenge != f.challenge {
-			http.Error(w, "refused", 403)
+			http.Error(w, "refused", http.StatusForbidden)
 			return
 		}
 		f.got = &l
@@ -87,7 +87,7 @@ func (f *fakeServer) handle(w http.ResponseWriter, r *http.Request) {
 		f.polls++
 		switch s {
 		case "429":
-			http.Error(w, "slow down", 429)
+			http.Error(w, "slow down", http.StatusTooManyRequests)
 		case "done":
 			reply(map[string]any{"status": "done", "name": "alice\x1b[31m", "expires": "2027-01-01T00:00:00Z"})
 		default:

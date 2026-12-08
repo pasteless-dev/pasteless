@@ -305,7 +305,7 @@ func TestEndToEnd(t *testing.T) {
 	// A read request cannot change the host. The verb rules do not see this write (a
 	// redirection is only a probable write), so the sandbox stops it: the write fails, or, with the
 	// layer of ADR 0032, it works and is lost.
-	_, errs, code = e.couldyou("sh", "-c", "'echo x > ./pasteless-e2e-file'")
+	_, _, code = e.couldyou("sh", "-c", "'echo x > ./pasteless-e2e-file'")
 	_, probe := (sandbox.Bwrap{}).ProbeLayer()
 	if layer := probe == nil; (code == 0) != layer {
 		os.Remove("pasteless-e2e-file")

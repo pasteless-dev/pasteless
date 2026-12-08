@@ -112,7 +112,7 @@ func (b Bwrap) ProbeLayer() (Bwrap, error) {
 	if err != nil {
 		return b, fmt.Errorf("sandbox: %w", err)
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	p := b
@@ -334,7 +334,7 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		defer os.Remove(n)
+		defer func() { _ = os.Remove(n) }()
 		s.Notice = n
 	}
 	// The options go through a pipe (--args 3), and not in the command line: PID 1 of the
@@ -349,7 +349,7 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 	defer argsR.Close()
 	go func() {
 		defer argsW.Close()
-		argsW.Write([]byte(strings.Join(opts, "\x00") + "\x00")) // a write error: bwrap did not start
+		_, _ = argsW.Write([]byte(strings.Join(opts, "\x00") + "\x00")) // a write error: bwrap did not start
 	}()
 	cmd := exec.CommandContext(ctx, b.program(), append([]string{"--args", "3"}, command...)...)
 	cmd.ExtraFiles = []*os.File{argsR}
@@ -413,7 +413,7 @@ func writeNotice() (string, error) {
 		err = cerr
 	}
 	if err != nil {
-		os.Remove(f.Name())
+		_ = os.Remove(f.Name())
 		return "", fmt.Errorf("sandbox: %w", err)
 	}
 	return f.Name(), nil

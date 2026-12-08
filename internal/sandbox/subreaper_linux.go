@@ -15,5 +15,5 @@ var subreaperOnce sync.Once
 // no pid namespace can leave a process that its parent no longer holds. With a sub-reaper, that
 // process is still a descendant of the runner, and killLeft finds it.
 func becomeSubreaper() {
-	subreaperOnce.Do(func() { syscall.RawSyscall(syscall.SYS_PRCTL, prSetChildSubreaper, 1, 0) })
+	subreaperOnce.Do(func() { _, _, _ = syscall.RawSyscall(syscall.SYS_PRCTL, prSetChildSubreaper, 1, 0) })
 }

@@ -68,11 +68,6 @@ type Effects struct {
 	Finished []*Entry
 }
 
-func (e *Effects) add(o *Effects) {
-	e.Reviews = append(e.Reviews, o.Reviews...)
-	e.Finished = append(e.Finished, o.Finished...)
-}
-
 func (c *Core) orgRef() protocol.KeyringRef {
 	o := c.Keys.Org()
 	return protocol.KeyringRef{Pin: o.Pin(), Version: o.Version()}

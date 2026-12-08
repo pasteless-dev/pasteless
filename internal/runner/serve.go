@@ -174,11 +174,11 @@ func NewRunner(st *store.Store) (*store.RunnerDir, error) {
 	}
 	pub, err := newPublic(rd)
 	if err != nil {
-		rd.Remove()
+		_ = rd.Remove()
 		return nil, err
 	}
 	if err := store.WriteAtomic(filepath.Join(rd.Path, "public.json"), pub); err != nil {
-		rd.Remove()
+		_ = rd.Remove()
 		return nil, err
 	}
 	return rd, nil
@@ -284,7 +284,11 @@ func Serve(ctx context.Context, o ServeOptions) error {
 	if err != nil {
 		return err
 	}
-	defer closeAudit()
+	defer func() {
+		if err := closeAudit(); err != nil {
+			o.logf("cannot close the audit log: %v", err)
+		}
+	}()
 	core.Audit = auditLog
 	auditStart(auditLog, env, key.KeyID(), core.orgRef(), keys.PolicyVersion())
 	core.Verifier = &Verifier{Env: env, Key: key, Keys: keys}

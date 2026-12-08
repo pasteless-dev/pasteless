@@ -68,7 +68,7 @@ func (c *Command) Run(ctx context.Context, in *Input, logf func(string, ...any))
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	ctx, cancel := context.WithTimeout(ctx, c.timeout())
 	defer cancel()
 

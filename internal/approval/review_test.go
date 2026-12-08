@@ -152,7 +152,7 @@ func TestReviewText(t *testing.T) {
 	r, _ := VerifyReview(w.review(w.runner, w.dev, me, func(rv *protocol.Review) {
 		rv.Mode = protocol.ModeIrreversible
 		rv.Expose = []string{"device:/dev/sda", "processes"}
-		rv.Command = "echo ‮gnp.exe"
+		rv.Command = "echo \u202egnp.exe"
 		rv.Blockers = []string{"the mode is irreversible", "exposes a device", "no advice"}
 	}), w.id.Device, w.id.Org)
 	text := reviewText(r, now)
@@ -167,7 +167,7 @@ func TestReviewText(t *testing.T) {
 		}
 	}
 	// A direction mark does not change how the command looks.
-	if strings.Contains(text, "‮") || !strings.Contains(text, `\u{202E}`) {
+	if strings.Contains(text, "\u202e") || !strings.Contains(text, `\u{202E}`) {
 		t.Errorf("the direction mark is not shown as text:\n%s", text)
 	}
 	// An old review says so.

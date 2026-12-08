@@ -88,11 +88,11 @@ func killLeft(root int, keep map[int]bool) {
 			return
 		}
 		for _, p := range found {
-			syscall.Kill(p, syscall.SIGKILL)
+			_ = syscall.Kill(p, syscall.SIGKILL)
 		}
 		for _, p := range found {
 			if par[p] == me && p != root { // exec.Cmd waits for root
-				syscall.Wait4(p, nil, syscall.WNOHANG, nil)
+				_, _ = syscall.Wait4(p, nil, syscall.WNOHANG, nil)
 			}
 		}
 		time.Sleep(5 * time.Millisecond)

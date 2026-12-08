@@ -124,16 +124,6 @@ func (u *UI) newInvite(o InviteOptions) (text, str string, err error) {
 	return text, fmt.Sprint(iv), nil
 }
 
-// shellWord quotes a name for a command line, if it needs it.
-func shellWord(s string) string {
-	if strings.IndexFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("@%+=:,./-_", r))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 // exists tells the invite code whether a key is in the user keyring.
 func (u *UI) exists(k protocol.SigKey) bool {
 	s := u.id.User.Latest()
@@ -288,7 +278,7 @@ func (u *UI) joinUserKey(acc *invite.Accepted) bool {
 		return false
 	}
 	for _, f := range protocol.ChainFrames(u.id.User.Pin(), u.id.User.Version(), []protocol.Envelope{v}) {
-		u.send(f)
+		_ = u.send(f)
 	}
 	extra := ""
 	if acc.Invite.Kind == invite.KindRequester {
@@ -357,7 +347,7 @@ func (u *UI) joinAdvisor(acc *invite.Accepted) bool {
 // RunName is `pasteless name`: it sets the name of a runner of your keyring
 // and sends the new version to the relay (ADR 0038). It does not show reviews.
 func RunName(ctx context.Context, o Options, env, name string) error {
-	u, ctx, done, err := open(ctx, o)
+	u, _, done, err := open(ctx, o)
 	if err != nil {
 		return err
 	}

@@ -172,7 +172,7 @@ func TestRunInviteAsksForTheName(t *testing.T) {
 	}
 
 	l.out = &syncBuf{}
-	out = runInviteJoin(t, l, "", "third")
+	runInviteJoin(t, l, "", "third")
 	if got := requesterNames(t, l); len(got) != 2 {
 		t.Errorf("a requester was added with no answer: %q", got)
 	}

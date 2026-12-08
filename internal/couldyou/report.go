@@ -81,8 +81,8 @@ func Report(r *Result) (lines []string, exit int) {
 // Render writes the output of the command, then the lines of couldyou, and
 // returns the exit code.
 func Render(r *Result, stdout, stderr io.Writer) int {
-	stdout.Write(r.Stdout)
-	stderr.Write(r.Stderr)
+	_, _ = stdout.Write(r.Stdout)
+	_, _ = stderr.Write(r.Stderr)
 	lines, exit := Report(r)
 	for _, l := range lines {
 		fmt.Fprintln(stderr, l)

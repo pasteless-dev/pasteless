@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/keyring"
 	"github.com/pasteless-dev/pasteless/internal/policy"
@@ -66,16 +65,8 @@ type Verifier struct {
 	Env  string
 	Key  *store.KeyPair
 	Keys Keyrings
-	Now  func() time.Time // nil: the real clock
 	// Device says whether a path is a device node of the host. nil: DeviceNode.
 	Device func(path string) error
-}
-
-func (v *Verifier) now() time.Time {
-	if v.Now != nil {
-		return v.Now()
-	}
-	return time.Now()
 }
 
 func refuse(code, format string, a ...any) *Refusal {

@@ -264,45 +264,6 @@ func (u *UI) publishOrg(have int) error {
 	return nil
 }
 
-// await reads frames until one answers the question with this ref. The other
-// frames are kept for the loop.
-func (u *UI) await(ctx context.Context, ref uint64, timeout time.Duration) (*protocol.Frame, error) {
-	deadline := time.After(timeout)
-	for {
-		select {
-		case f, ok := <-u.frames:
-			if !ok {
-				return nil, errors.New("the connection to the relay closed")
-			}
-			if f.Ref != nil && *f.Ref == ref {
-				return f, nil
-			}
-			u.early = append(u.early, f)
-		case <-deadline:
-			return nil, errors.New("no answer from the relay")
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-}
-
-// online asks which runners are connected to the relay.
-func (u *UI) online(ctx context.Context) ([]string, error) {
-	u.nextRef++
-	ref := u.nextRef
-	if err := u.send(&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}}); err != nil {
-		return nil, err
-	}
-	f, err := u.await(ctx, ref, 5*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	if f.Online == nil {
-		return nil, errors.New("the relay gave a wrong answer")
-	}
-	return f.Online.Envs, nil
-}
-
 // ---- the runners ----
 
 type publicFile struct {

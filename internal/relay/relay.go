@@ -204,7 +204,7 @@ func (r *Relay) Close() {
 		c.close()
 	}
 	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI, r.paths.Advisors} {
-		os.Remove(p)
+		_ = os.Remove(p)
 	}
 }
 

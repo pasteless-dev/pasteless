@@ -1,0 +1,28 @@
+version: "2"
+
+# The defaults of golangci-lint, with these changes:
+# - errcheck skips the calls whose error nobody can use. Any other call must check
+#   its error, or write `_ =` to say that the error does not matter.
+# - errcheck skips the test files. A failed setup call makes the test fail later.
+# - staticcheck skips QF1001. It rewrites a test of characters in a way that is harder to read.
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        - (net.Conn).Close
+        - (net.Conn).SetReadDeadline
+        - (net.Conn).SetWriteDeadline
+        - (net.Listener).Close
+        - (io.ReadCloser).Close
+        - (*os.File).Close
+        - (*github.com/pasteless-dev/pasteless/internal/store.Lock).Close
+        - (*flag.FlagSet).Parse # the flag sets use ExitOnError
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    staticcheck:
+      checks: ["all", "-ST1000", "-ST1003", "-ST1016", "-ST1020", "-ST1021", "-ST1022", "-QF1001"]
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [errcheck]

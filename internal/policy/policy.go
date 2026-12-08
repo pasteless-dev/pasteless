@@ -295,20 +295,6 @@ func intersects(a, b []string) bool {
 
 // ---- narrowing (ADR 0009) ----
 
-var allModes = []protocol.Mode{protocol.ModeIrreversible, protocol.ModeRead, protocol.ModeWrite}
-
-// rolesFor returns the roles that the rules allow to request in a mode.
-func (r *Rules) rolesFor(mode protocol.Mode) []string {
-	var out []string
-	for _, rule := range r.Request {
-		if slices.Contains(rule.Modes, mode) {
-			out = append(out, rule.Roles...)
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
-
 func intersect(a, b []string) []string {
 	out := []string{}
 	for _, x := range a {

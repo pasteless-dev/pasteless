@@ -173,7 +173,7 @@ var unicodeEscape = regexp.MustCompile(`U\+([0-9A-Fa-f]{4})\s?|(?i:\\{1,2}u([0-9
 // decodeUnicode replaces each U+XXXX and each \uXXXX by its character.
 func decodeUnicode(s string) string {
 	return unicodeEscape.ReplaceAllStringFunc(s, func(m string) string {
-		h := strings.TrimLeft(strings.TrimRight(m, " \t\n\r\f\v"), `U+\uU`)
+		h := strings.TrimLeft(strings.TrimRight(m, " \t\n\r\f\v"), `U+\u`)
 		n, err := strconv.ParseUint(h, 16, 32)
 		if err != nil {
 			return m

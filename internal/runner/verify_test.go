@@ -82,7 +82,7 @@ func newWorld(t *testing.T) *world {
 }
 
 func (w *world) verifier() *Verifier {
-	return &Verifier{Env: "dev", Key: w.runner, Keys: testKeys{w}, Now: func() time.Time { return w.now },
+	return &Verifier{Env: "dev", Key: w.runner, Keys: testKeys{w},
 		Device: func(p string) error {
 			if p == "/dev/sda" || p == "/dev/null" {
 				return nil
@@ -188,12 +188,6 @@ func TestCheckRefusals(t *testing.T) {
 		if ref == nil || ref.Code != c.code {
 			t.Errorf("%s: got %v %+v, want %s", c.name, ref, v, c.code)
 		}
-	}
-	// A requester key does not expire.
-	ver := w.verifier()
-	ver.Now = func() time.Time { return w.now.Add(365 * 24 * time.Hour) }
-	if _, ref := ver.Check(w.request(nil)); ref != nil {
-		t.Errorf("a year later: %v", ref)
 	}
 	// The wrong kind of sealed envelope.
 	s := w.request(nil)

@@ -113,7 +113,7 @@ func (k *ChainKeys) refreshUser(pin protocol.Hash) *keyring.UserChain {
 		k.users[pin] = next
 	}
 	k.mu.Unlock()
-	k.st.SaveUserChain(next) // a failure to write does not stop the runner
+	_ = k.st.SaveUserChain(next) // a failure to write does not stop the runner
 	return next
 }
 
@@ -181,7 +181,7 @@ func (k *ChainKeys) RefreshOrg() bool {
 			k.mu.Lock()
 			k.org = next
 			k.mu.Unlock()
-			k.st.SaveOrgChain(next)
+			_ = k.st.SaveOrgChain(next)
 			grew = true
 		}
 	}
@@ -203,7 +203,7 @@ func (k *ChainKeys) AcceptPolicies(frames []protocol.PolicyFrame) {
 		p, err := k.holder.Accept(pf.Envelope, org, k.lookup)
 		k.polMu.Unlock()
 		if err == nil {
-			k.st.SavePolicy(org.Pin(), k.env, p.Version, pf.Envelope) // a newer file only
+			_ = k.st.SavePolicy(org.Pin(), k.env, p.Version, pf.Envelope) // a newer file only
 		}
 	}
 }
@@ -216,7 +216,7 @@ func (k *ChainKeys) loadPolicy() {
 	}
 	org := k.Org()
 	k.polMu.Lock()
-	k.holder.Accept(env, org, k.lookup)
+	_, _ = k.holder.Accept(env, org, k.lookup)
 	k.polMu.Unlock()
 }
 
