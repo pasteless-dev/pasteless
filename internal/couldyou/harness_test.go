@@ -70,9 +70,9 @@ func newWorld(t *testing.T) *world {
 	}
 	w.reqDir = tempDir(t, "cr")
 
-	w.runner = newFakeRunner(w, "dev")
+	w.runner = newFakeRunner(w)
 	pub, x := w.runner.key.PublicKeys()
-	if err := w.id.AddLocalRunner("dev", pub, x, false); err != nil {
+	if err := w.id.AddLocalRunner("dev", pub, x); err != nil {
 		t.Fatal(err)
 	}
 	w.startApprover()
@@ -166,7 +166,7 @@ func (w *world) config() Config {
 func (w *world) join() {
 	w.t.Helper()
 	var out, errb bytes.Buffer
-	if code := Execute([]string{"--join", w.newInvite("dev"), "--name", "test sandbox"}, &out, &errb, w.config()); code != 0 {
+	if code := Execute([]string{"--join", w.newInvite(devEnv), "--name", "test sandbox"}, &out, &errb, w.config()); code != 0 {
 		w.t.Fatalf("join: exit %d: %s", code, errb.String())
 	}
 	if !strings.Contains(out.String(), "couldyou --resume ID") {
@@ -229,12 +229,32 @@ type fakeRunner struct {
 	extra func(req *protocol.Request, reqHash protocol.Hash, to hpke.PublicKey) []*protocol.Sealed
 }
 
-func newFakeRunner(w *world, env string) *fakeRunner {
-	k, err := store.NewKeyPair()
+// devEnv is the ID of the environment of the fake runner: the ID of its key (ADR 0048). The key
+// comes from fixed seeds, so that the ID is the same in each test.
+var devEnv = string(fixedKey().KeyID())
+
+func fixedKey() *store.KeyPair {
+	dir, err := os.MkdirTemp("", "ck")
 	if err != nil {
-		w.t.Fatal(err)
+		panic(err)
 	}
-	return &fakeRunner{w: w, env: env, key: k, byID: map[string]*protocol.Sealed{},
+	defer os.RemoveAll(dir)
+	path := dir + "/key.json"
+	sign, enc := strings.Repeat("11", 32), strings.Repeat("22", 32)
+	body := `{"format":"pasteless-key-v1","signing":"` + sign + `","encryption":"` + enc + `"}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		panic(err)
+	}
+	k, err := store.ReadKey(path)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+func newFakeRunner(w *world) *fakeRunner {
+	k := fixedKey()
+	return &fakeRunner{w: w, env: devEnv, key: k, byID: map[string]*protocol.Sealed{},
 		ids: map[protocol.Hash]string{}, blob: map[protocol.Hash]*protocol.Sealed{},
 		script: func(string) answer { return answer{stdout: "ok\n"} }}
 }

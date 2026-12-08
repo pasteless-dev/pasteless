@@ -59,7 +59,7 @@ func makeVectors(t *testing.T) inviteVectors {
 		"the HMAC context and the HMAC for the fields of a join, and a signed frame that a reader must accept. " +
 		"An implementation that makes a join must produce the same context and MAC. `sequences`: join frames " +
 		"given in order to an approval UI that has the invite, each accepted or ignored. Keys come from " +
-		"SHA-256 of fixed labels (see invite_test.go); signatures are deterministic."}
+		"SHA-256 of fixed names (see invite_test.go); signatures are deterministic."}
 	for _, k := range []string{KindRequester, KindDevice, KindRunner, KindMember, KindAdvisor} {
 		iv := fixed(k)
 		v.Invites = append(v.Invites, inviteVector{Name: "a " + k + " invite", String: iv.String(), Expect: "ok", ID: iv.ID()})

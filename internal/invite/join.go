@@ -49,7 +49,7 @@ func (j *Join) Validate() error {
 	if err := checkText("name", j.Name, MaxName); err != nil {
 		return err
 	}
-	if wantEnv := j.Kind == KindRequester || j.Kind == KindRunner; wantEnv == (j.Env == nil) {
+	if wantEnv := j.Kind == KindRequester; wantEnv == (j.Env == nil) {
 		return errors.New("join: wrong env for this kind")
 	}
 	if j.Env != nil {
@@ -124,7 +124,7 @@ func (j *Join) mac(iv *Invite) ([]byte, error) {
 type Joiner struct {
 	Signer crypto.Signer        // the new signing key
 	Enc    hpke.PublicKey       // the new key to receive
-	Name   string               // the name that the review shows
+	Name   string               // the name that the review shows. A runner: the name that it proposes (ADR 0048)
 	User   *protocol.KeyringRef // a member: their user keyring
 }
 

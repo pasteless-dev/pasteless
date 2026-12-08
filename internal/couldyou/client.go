@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/keyring"
@@ -285,21 +286,33 @@ type target struct {
 	User   *keyring.UserChain
 }
 
-// findRunner finds the runner of the environment (design 5.7).
-func findRunner(env string, user *keyring.UserChain, orgs []*keyring.OrgChain) (*target, error) {
+// findRunner finds the runner that `on` names (design 5.7, 4.11). `on` is the key ID of a runner,
+// or the name of a runner in the keyrings that the user trusts. A key ID is unambiguous. A name
+// that two runners have is an error that lists their IDs: it never picks one (ADR 0048).
+func findRunner(on string, user *keyring.UserChain, orgs []*keyring.OrgChain) (*target, error) {
+	if strings.Contains(on, "/") {
+		return nil, fail("--on %q: ORG/NAME is not available yet: use the ID of the runner", on)
+	}
+	byID := protocol.KeyID(on).Validate() == nil
 	var found []*target
 	for _, o := range orgs {
-		if r, ok := o.Latest().RunnerFor(env); ok {
-			found = append(found, &target{Env: env, Runner: r, Org: o, User: user})
+		for _, r := range o.Latest().Runners {
+			if (byID && string(r.Key.ID()) == on) || (!byID && on != "" && r.Name == on) {
+				found = append(found, &target{Env: string(r.Key.ID()), Runner: r, Org: o, User: user})
+			}
 		}
 	}
 	switch len(found) {
 	case 0:
-		return nil, fail("unknown environment %q", env)
+		return nil, fail("unknown environment %q", on)
 	case 1:
 		return found[0], nil
 	}
-	return nil, fail("ambiguous environment %q: two organizations have it", env)
+	var list []string
+	for _, t := range found {
+		list = append(list, t.Env+" ("+t.Org.Latest().Name+")")
+	}
+	return nil, fail("ambiguous environment %q: use one of these IDs: %s", on, strings.Join(list, ", "))
 }
 
 // checkOwnKey says why the key of this requester is not valid, or nil.

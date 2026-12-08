@@ -110,9 +110,9 @@ func (iv *Invite) Validate() error {
 	}
 	wantEnv, wantOrg, wantRoles := false, false, false
 	switch iv.Kind {
-	case KindRequester, KindRunner:
+	case KindRequester:
 		wantEnv = true
-	case KindDevice, KindAdvisor:
+	case KindDevice, KindRunner, KindAdvisor:
 	case KindMember:
 		wantOrg, wantRoles = true, true
 	default:
@@ -211,7 +211,6 @@ type pending struct {
 	inv      *Invite
 	used     bool
 	failures int
-	replace  bool // a runner may replace the runner of its environment (ADR 0015)
 }
 
 // NewInviter makes an Inviter. now can be nil for the real clock.
@@ -226,14 +225,10 @@ func NewInviter(now func() time.Time) *Inviter {
 type Request struct {
 	Kind     string
 	Pin      protocol.Hash
-	Env      string   // requester, runner
+	Env      string   // requester: the ID of the environment that its requests go to
 	Org      string   // member
 	Roles    []string // member
 	Lifetime time.Duration
-	// Replace lets a joining runner replace the runner that has its environment.
-	// The invite string does not carry it: the joiner must not choose it
-	// (ADR 0015).
-	Replace bool
 }
 
 // ErrTooManyPending is returned when the Inviter has MaxPending invites.
@@ -266,9 +261,6 @@ func (i *Inviter) New(r Request) (*Invite, error) {
 	if err := i.Add(iv); err != nil {
 		return nil, err
 	}
-	i.mu.Lock()
-	i.pending[iv.ID()].replace = r.Replace
-	i.mu.Unlock()
 	return iv, nil
 }
 
@@ -307,10 +299,9 @@ func (i *Inviter) Pending() int {
 
 // Accepted is a join that passed all the checks.
 type Accepted struct {
-	Invite  *Invite
-	Join    *Join
-	Key     protocol.SigKey
-	Replace bool // the invite lets a runner replace the runner of its environment
+	Invite *Invite
+	Join   *Join
+	Key    protocol.SigKey
 }
 
 // Why a join was ignored. The approval UI never sends these to the sender
@@ -379,7 +370,7 @@ func (i *Inviter) Handle(f *protocol.JoinFrame, exists func(protocol.SigKey) boo
 		return nil, ErrKeyExists
 	}
 	p.used = true
-	return &Accepted{Invite: iv, Join: &j, Key: j.Key, Replace: p.replace}, nil
+	return &Accepted{Invite: iv, Join: &j, Key: j.Key}, nil
 }
 
 func equalPtr(a, b *string) bool {
@@ -405,20 +396,12 @@ func (a *Accepted) UserChanges() ([]keyring.UserChange, error) {
 }
 
 // OrgChanges returns the changes of an organization keyring for an accepted
-// runner or member. For a runner whose environment has a runner already, it
-// returns an error unless replace is true, and then it removes the old one.
-func (a *Accepted) OrgChanges(state *keyring.OrgState, replace bool) ([]keyring.OrgChange, error) {
+// runner or member. The name of a runner is the `name` of its join. The caller sets it to the
+// name that the admin confirmed (ADR 0048). The keyring refuses a name that another runner has.
+func (a *Accepted) OrgChanges(state *keyring.OrgState) ([]keyring.OrgChange, error) {
 	switch a.Invite.Kind {
 	case KindRunner:
-		env := *a.Invite.Env
-		var out []keyring.OrgChange
-		if old, ok := state.RunnerFor(env); ok {
-			if !replace {
-				return nil, fmt.Errorf("invite: a runner has the name %q already", env)
-			}
-			out = append(out, keyring.OrgChange{Remove: "runner", Key: old.Key})
-		}
-		return append(out, keyring.OrgChange{Add: "runner", Key: a.Join.Key, Enc: a.Join.Enc, Env: env}), nil
+		return []keyring.OrgChange{{Add: "runner", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name}}, nil
 	case KindAdvisor:
 		for _, adv := range state.Advisors {
 			if adv.Name == a.Join.Name {
@@ -470,8 +453,8 @@ func InOrgChain(c *keyring.OrgChain, iv *Invite, key protocol.SigKey, user proto
 	s := c.Latest()
 	switch iv.Kind {
 	case KindRunner:
-		r, ok := s.RunnerFor(*iv.Env)
-		return ok && r.Key == key
+		_, ok := s.RunnerKey(key.ID())
+		return ok
 	case KindAdvisor:
 		_, ok := s.AdvisorKey(key.ID())
 		return ok

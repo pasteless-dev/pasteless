@@ -17,21 +17,21 @@ import (
 
 var now = time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 
-func seed(label string) []byte {
-	s := sha256.Sum256([]byte("invite test: " + label))
+func seed(name string) []byte {
+	s := sha256.Sum256([]byte("invite test: " + name))
 	return s[:]
 }
 
-func edKey(label string) *mldsa.PrivateKey {
-	k, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), seed(label))
+func edKey(name string) *mldsa.PrivateKey {
+	k, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), seed(name))
 	if err != nil {
 		panic(err)
 	}
 	return k
 }
 
-func xKey(label string) hpke.PublicKey {
-	k, _ := hpke.MLKEM768X25519().NewPrivateKey(seed("x " + label))
+func xKey(name string) hpke.PublicKey {
+	k, _ := hpke.MLKEM768X25519().NewPrivateKey(seed("x " + name))
 	return k.PublicKey()
 }
 
@@ -42,7 +42,7 @@ func ptr(s string) *string { return &s }
 func fixed(kind string) *Invite {
 	iv := &Invite{Kind: kind, Pin: hash("a"), Secret: b64(seed("secret " + kind)), Expires: now.Add(10 * time.Minute)}
 	switch kind {
-	case KindRequester, KindRunner:
+	case KindRequester:
 		iv.Env = ptr("chmd@laptop:code/b")
 	case KindMember:
 		iv.Org = ptr("acme")
@@ -51,8 +51,8 @@ func fixed(kind string) *Invite {
 	return iv
 }
 
-func joiner(label string, iv *Invite) Joiner {
-	j := Joiner{Signer: edKey(label), Enc: xKey(label), Name: "nas sandbox"}
+func joiner(name string, iv *Invite) Joiner {
+	j := Joiner{Signer: edKey(name), Enc: xKey(name), Name: "nas sandbox"}
 	if iv.Kind == KindMember {
 		j.User = &protocol.KeyringRef{Pin: hash("b"), Version: 3}
 	}
@@ -207,7 +207,7 @@ func TestJoinForEachKind(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
-		if acc.Key != protocol.NewSigKey(edKey("new").PublicKey()) || acc.Join.Name != "nas sandbox" {
+		if acc.Key != protocol.NewSigKey(edKey("new").PublicKey()) || acc.Join.Name != joiner("new", iv).Name {
 			t.Errorf("%s: %+v", kind, acc.Join)
 		}
 		if i.Pending() != 0 {
@@ -419,7 +419,7 @@ func TestAcceptedChanges(t *testing.T) {
 	if err != nil || len(ch) != 1 || ch[0].Add != "requester" {
 		t.Fatalf("%+v %v", ch, err)
 	}
-	if _, err := acc.OrgChanges(nil, false); err == nil {
+	if _, err := acc.OrgChanges(nil); err == nil {
 		t.Error("a requester does not join an organization")
 	}
 	if _, err := acc.MemberUserChange(); err == nil {
@@ -477,13 +477,16 @@ func TestJoinWithKeyrings(t *testing.T) {
 		t.Error("a device was found as a requester")
 	}
 
-	// runner, then a second runner with the same name
-	run, _ := inv.New(Request{Kind: KindRunner, Pin: org.Pin(), Env: "prod"})
+	// runner with the name that it proposes, then a second runner with the same name
+	run, _ := inv.New(Request{Kind: KindRunner, Pin: org.Pin()})
 	f, _ = NewJoin(run, joiner("runner", run))
 	acc, err = handle(t, inv, f, nil)
 	must0(err)
-	oc, err := acc.OrgChanges(org.Latest(), false)
+	oc, err := acc.OrgChanges(org.Latest())
 	must0(err)
+	if oc[0].Name != "nas sandbox" {
+		t.Errorf("the name of the runner: %+v", oc)
+	}
 	ref := protocol.KeyringRef{Pin: user.Pin(), Version: user.Version()}
 	o2, err := org.Propose(adminKey, ref, oc...)
 	must0(err)
@@ -491,17 +494,14 @@ func TestJoinWithKeyrings(t *testing.T) {
 	if !InOrgChain(org, run, acc.Key, "") {
 		t.Error("the runner does not find its key")
 	}
-	run2, _ := inv.New(Request{Kind: KindRunner, Pin: org.Pin(), Env: "prod"})
+	run2, _ := inv.New(Request{Kind: KindRunner, Pin: org.Pin()})
 	f, _ = NewJoin(run2, joiner("runner2", run2))
 	acc2, err := handle(t, inv, f, nil)
 	must0(err)
-	if _, err := acc2.OrgChanges(org.Latest(), false); err == nil {
-		t.Error("a second runner with the same name")
-	}
-	oc, err = acc2.OrgChanges(org.Latest(), true)
+	oc, err = acc2.OrgChanges(org.Latest())
 	must0(err)
-	if len(oc) != 2 || oc[0].Remove != "runner" {
-		t.Errorf("replace: %+v", oc)
+	if _, err := org.Propose(adminKey, ref, oc...); err == nil {
+		t.Error("the keyring signed a second runner with the same name")
 	}
 
 	// member: the admin adds the member, the member trusts the organization
@@ -514,7 +514,7 @@ func TestJoinWithKeyrings(t *testing.T) {
 	f, _ = NewJoin(mem, j)
 	acc, err = handle(t, inv, f, nil)
 	must0(err)
-	oc, err = acc.OrgChanges(org.Latest(), false)
+	oc, err = acc.OrgChanges(org.Latest())
 	must0(err)
 	if oc[0].Add != "member" || oc[0].User != bobChain.Pin() || oc[0].Roles[0] != "sre" {
 		t.Errorf("%+v", oc)
@@ -576,33 +576,4 @@ func FuzzParseInvite(f *testing.F) {
 			t.Fatalf("read but not written back: %v", err)
 		}
 	})
-}
-
-func TestReplaceStaysInTheInviter(t *testing.T) {
-	in := NewInviter(nil)
-	iv, err := in.New(Request{Kind: KindRunner, Pin: hash("a"), Env: "prod", Replace: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The string does not say that the runner may replace another.
-	if strings.Contains(iv.String(), "replace") {
-		t.Error("the invite string carries the replace flag")
-	}
-	jf, err := NewJoin(iv, joiner("one", iv))
-	if err != nil {
-		t.Fatal(err)
-	}
-	acc, err := in.Handle(jf, nil)
-	if err != nil || !acc.Replace {
-		t.Fatalf("%+v %v", acc, err)
-	}
-	// An invite without the flag does not replace.
-	iv2, _ := in.New(Request{Kind: KindRunner, Pin: hash("a"), Env: "prod"})
-	jf2, err := NewJoin(iv2, joiner("two", iv2))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if acc2, err := in.Handle(jf2, nil); err != nil || acc2.Replace {
-		t.Fatalf("%+v %v", acc2, err)
-	}
 }

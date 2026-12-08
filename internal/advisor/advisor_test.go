@@ -48,6 +48,9 @@ type lab struct {
 
 const goodAdvice = `{"name":"fake","recommendation":"accept","strength":"strong","mode_correct":true,"mode_strength":"strong","explanation":"fine"}`
 
+// env is the ID of the environment of the runner of the lab: the ID of its key (ADR 0048).
+func (l *lab) env() string { return string(l.runnerKey.KeyID()) }
+
 func newLab(t *testing.T) *lab {
 	t.Helper()
 	l := &lab{data: privateDir(t), relayDir: privateDir(t)}
@@ -58,7 +61,8 @@ func newLab(t *testing.T) *lab {
 	l.runnerKey, err = store.NewKeyPair()
 	must(t, err)
 	pub, x := l.runnerKey.PublicKeys()
-	must(t, l.id.AddLocalRunner("prod", pub, x, false))
+	err = l.id.AddLocalRunner("prod", pub, x)
+	must(t, err)
 	ad, err := st.AdvisorDir()
 	must(t, err)
 	l.advisorKey, err = store.CreateKey(filepath.Join(ad, "key.json"))
@@ -98,7 +102,7 @@ func (l *lab) connectRunner(t *testing.T) *fakeRunner {
 	must(t, err)
 	t.Cleanup(func() { nc.Close() })
 	r := &fakeRunner{t: t, nc: nc, br: bufio.NewReader(nc)}
-	r.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner, Env: "prod", Keyrings: []protocol.KeyringRef{}}})
+	r.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner, Env: l.env(), Keyrings: []protocol.KeyringRef{}}})
 	return r
 }
 
@@ -120,7 +124,7 @@ func (r *fakeRunner) recv() *protocol.Frame {
 // job makes a job, signs it with key, and seals it for the advisor of the lab.
 func (l *lab) job(t *testing.T, key *store.KeyPair, mutate func(*protocol.Job)) (*protocol.Sealed, protocol.Hash) {
 	t.Helper()
-	j := &protocol.Job{ID: "prod:1", Request: protocol.Hash("sha256:" + strings.Repeat("5", 64)), Env: "prod",
+	j := &protocol.Job{ID: l.env() + ":1", Request: protocol.Hash("sha256:" + strings.Repeat("5", 64)), Env: l.env(),
 		Org: protocol.KeyringRef{Pin: l.id.Org.Pin(), Version: l.id.Org.Version()}, Nonce: strings.Repeat("ab", 16),
 		Command: "ls", Mode: protocol.ModeRead, Unhide: []string{}, Expose: []string{}, Why: "look",
 		Facts: []protocol.Fact{{Group: "rules", Name: "classified", Value: "yes"}}}
@@ -132,7 +136,7 @@ func (l *lab) job(t *testing.T, key *store.KeyPair, mutate func(*protocol.Job)) 
 	h, err := env.Hash()
 	must(t, err)
 	_, x := l.advisorKey.PublicKeys()
-	s, err := protocol.SealEnvelope(protocol.SealedAdviceRequest, "prod", []hpke.PublicKey{x}, env)
+	s, err := protocol.SealEnvelope(protocol.SealedAdviceRequest, l.env(), []hpke.PublicKey{x}, env)
 	must(t, err)
 	return s, h
 }

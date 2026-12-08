@@ -23,7 +23,7 @@ import (
 
 // ServeOptions are the settings of `pasteless serve` (design 2.1, ADR 0012).
 type ServeOptions struct {
-	Name        string        // the environment. "": the runner of this directory, or a new name (ADR 0037)
+	ID          string        // the key ID of the runner. "": the runner of this directory, or a new runner (ADR 0048)
 	DataDir     string        // "": the default (ADR 0010)
 	RelayDir    string        // the directory of the sockets of the relay
 	StartRelay  bool          // start a relay when none runs
@@ -45,9 +45,8 @@ func (o *ServeOptions) logf(format string, args ...any) {
 	}
 }
 
-// NewName makes the name of a new environment: the user, the host and 6
-// random hexadecimal digits, for example `chmd@laptop-3f9a1c` (ADR 0037). The
-// name says nothing about the directory: the directory is a fact of each start.
+// NewName makes the name that a new runner proposes: the user, the host and 6 random
+// hexadecimal digits, for example `chmd@laptop-3f9a1c` (ADR 0048). The admin can change it.
 func NewName() (string, error) {
 	name := "user"
 	if u, err := user.Current(); err == nil {
@@ -64,8 +63,8 @@ func NewName() (string, error) {
 	return fmt.Sprintf("%s@%s-%x", name, host, r), nil
 }
 
-// LastIn returns the first runner, in the order of the names, that started last
-// in this directory. It returns false when there is none (ADR 0037).
+// LastIn returns the first runner, in the order of the IDs, that started last
+// in this directory. It returns false when there is none (ADR 0036).
 func LastIn(runners []store.RunnerInfo, dir string) (store.RunnerInfo, bool) {
 	for _, r := range runners {
 		if r.Dir == dir {
@@ -133,25 +132,64 @@ func HasOrgFile(runnerDir string) bool {
 	return err == nil
 }
 
-// publicFile is what `public.json` has: the public keys of the runner. The
-// approval UI reads it to add a local runner to the keyring (ADR 0012).
+// publicFile is what `public.json` has: the public keys of the runner, and the name that it
+// proposes. The approval UI reads it to add a local runner to the keyring (ADR 0012, ADR 0048).
 type publicFile struct {
-	Name       string          `json:"name"`
 	Signing    protocol.SigKey `json:"signing"`
 	Encryption protocol.EncKey `json:"encryption"`
 }
 
-// nameFor gives the name of the runner that starts in this directory with no
-// name: the runner that started last in it, or else a new name (ADR 0037).
-func nameFor(st *store.Store, wd string) (string, error) {
+// runnerFor finds the runner that starts. With an ID, it is the runner of the data directory that
+// has this key ID, and there is no other choice: an ID that no runner has is an error. With no ID, it
+// is the runner that started last in this directory, or else a new runner (ADR 0048). The second
+// result is true for a new runner.
+func runnerFor(st *store.Store, id, wd string) (*store.RunnerDir, bool, error) {
 	runners, err := st.ListRunners()
 	if err != nil {
-		return "", err
+		return nil, false, err
+	}
+	if id != "" {
+		for _, r := range runners {
+			if r.Name == id {
+				rd, err := st.Runner(id)
+				return rd, false, err
+			}
+		}
+		return nil, false, fmt.Errorf("no runner %q in %s: use the ID that `pasteless join` or `couldyou --environments` shows", id, st.Dir())
 	}
 	if r, ok := LastIn(runners, wd); ok {
-		return r.Name, nil
+		rd, err := st.Runner(r.Name)
+		return rd, false, err
 	}
-	return NewName()
+	rd, err := NewRunner(st)
+	return rd, true, err
+}
+
+// NewRunner makes a new runner: a new key, and `public.json` with its public keys (ADR 0048). The
+// approval UI adds it to the keyring, with the name that the admin gives.
+func NewRunner(st *store.Store) (*store.RunnerDir, error) {
+	rd, err := st.NewRunner()
+	if err != nil {
+		return nil, err
+	}
+	pub, err := newPublic(rd)
+	if err != nil {
+		rd.Remove()
+		return nil, err
+	}
+	if err := store.WriteAtomic(filepath.Join(rd.Path, "public.json"), pub); err != nil {
+		rd.Remove()
+		return nil, err
+	}
+	return rd, nil
+}
+
+func newPublic(rd *store.RunnerDir) ([]byte, error) {
+	key, err := rd.Key()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(publicFile{Signing: key.SigKey(), Encryption: key.EncKey()})
 }
 
 // Serve runs a runner until the context ends. It follows the steps of ADR 0012.
@@ -181,20 +219,16 @@ func Serve(ctx context.Context, o ServeOptions) error {
 	if err != nil {
 		return err
 	}
-	if o.Name == "" {
-		if o.Name, err = nameFor(st, wd); err != nil {
-			return err
-		}
-	}
-	rd, err := st.Runner(o.Name)
+	rd, created, err := runnerFor(st, o.ID, wd)
 	if err != nil {
 		return err
 	}
+	env := rd.Name         // the ID of the environment is the key ID of the runner (ADR 0048)
 	lock, err := rd.Lock() // step 2
 	if err != nil {
 		var le *store.LockedError
 		if errors.As(err, &le) && le.PID > 0 {
-			return fmt.Errorf("%q is already running (pid %d)", o.Name, le.PID)
+			return fmt.Errorf("%q is already running (pid %d)", env, le.PID)
 		}
 		return err
 	}
@@ -202,16 +236,12 @@ func Serve(ctx context.Context, o ServeOptions) error {
 	if err := rd.SetWorkingDirectory(wd); err != nil {
 		return err
 	}
-	key, created, err := rd.Key()
+	key, err := rd.Key()
 	if err != nil {
 		return err
 	}
 	if created {
-		o.logf("runner: made the key of %q", o.Name)
-	}
-	pub, _ := json.Marshal(publicFile{Name: o.Name, Signing: key.SigKey(), Encryption: key.EncKey()})
-	if err := store.WriteAtomic(filepath.Join(rd.Path, "public.json"), pub); err != nil {
-		return err
+		o.logf("runner: made the runner %s", env)
 	}
 
 	var local *policy.Rules // the local file can only narrow (ADR 0009)
@@ -228,7 +258,7 @@ func Serve(ctx context.Context, o ServeOptions) error {
 	if err != nil {
 		return err
 	}
-	keys, err := NewChainKeys(st, pin, o.Name, local)
+	keys, err := NewChainKeys(st, pin, env, local)
 	if err != nil {
 		return fmt.Errorf("runner: cannot load the organization keyring: %w", err)
 	}
@@ -236,7 +266,7 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		return err
 	}
 
-	state, err := OpenState(rd.Path, o.Name)
+	state, err := OpenState(rd.Path, env)
 	if err != nil {
 		return err
 	}
@@ -246,7 +276,7 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		uname = u.Username
 	}
 	home, _ := os.UserHomeDir()
-	core := &Core{Env: o.Name, Key: key, State: state, Keys: keys, AdviceTimeout: o.AdviceTimeout,
+	core := &Core{Env: env, Key: key, State: state, Keys: keys, AdviceTimeout: o.AdviceTimeout,
 		Place: Place{Host: host, User: uname, Dir: wd}, Exec: o.Exec,
 		Run: RunConfig{Dir: wd, Env: processEnv(), Timeout: o.RunTimeout, Home: home,
 			Always: sandbox.StatePaths(dataDir), Hide: sandbox.DefaultSecrets(home)}}
@@ -256,8 +286,8 @@ func Serve(ctx context.Context, o ServeOptions) error {
 	}
 	defer closeAudit()
 	core.Audit = auditLog
-	auditStart(auditLog, o.Name, key.KeyID(), core.orgRef(), keys.PolicyVersion())
-	core.Verifier = &Verifier{Env: o.Name, Key: key, Keys: keys}
+	auditStart(auditLog, env, key.KeyID(), core.orgRef(), keys.PolicyVersion())
+	core.Verifier = &Verifier{Env: env, Key: key, Keys: keys}
 	ignored, err := core.IgnoreOpen() // step 6
 	if err != nil {
 		return err
@@ -275,7 +305,7 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		}
 		return net.DialTimeout("unix", sock, 5*time.Second)
 	}}
-	o.logf("runner: %q serves %s", o.Name, sock)
+	o.logf("runner: %q serves %s", env, sock)
 	return serveLoop(ctx, &o, loop)
 }
 
@@ -312,9 +342,9 @@ func waitForKey(ctx context.Context, o *ServeOptions, keys *ChainKeys, key *stor
 	told := false
 	for {
 		if keys.InOrg(key.KeyID()) {
-			r, _ := keys.Org().Latest().RunnerFor(o.Name)
+			r, _ := keys.Org().Latest().RunnerKey(key.KeyID())
 			if r.Enc != key.EncKey() {
-				return fmt.Errorf("runner: the keyring has another key for %q", o.Name)
+				return fmt.Errorf("runner: the keyring has another encryption key for %q", key.KeyID())
 			}
 			return nil
 		}

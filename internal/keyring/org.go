@@ -22,12 +22,12 @@ type Member struct {
 	Excluded []protocol.SigKey `json:"excluded"`
 }
 
-// Runner is a runner of the organization, and its environment.
+// Runner is a runner of the organization. The ID of its environment is the ID of its key
+// (ADR 0048).
 type Runner struct {
-	Key   protocol.SigKey `json:"key"`
-	Enc   protocol.EncKey `json:"enc"`
-	Env   string          `json:"env"`
-	Label string          `json:"label,omitempty"` // text for people, no authority (ADR 0038)
+	Key  protocol.SigKey `json:"key"`
+	Enc  protocol.EncKey `json:"enc"`
+	Name string          `json:"name,omitempty"` // text for people, no authority (ADR 0038)
 }
 
 // Advisor is an advisor of the organization: a machine that gives advice on
@@ -70,8 +70,7 @@ func (s *OrgState) Hash() protocol.Hash {
 	for _, r := range s.Runners {
 		e.str(string(r.Key))
 		e.str(string(r.Enc))
-		e.str(r.Env)
-		e.str(r.Label)
+		e.str(r.Name)
 	}
 	e.num(uint64(len(s.Advisors)))
 	for _, a := range s.Advisors {
@@ -106,17 +105,7 @@ func (m Member) KeyAllowed(k protocol.KeyID) bool {
 	return true
 }
 
-// RunnerFor returns the runner of an environment.
-func (s *OrgState) RunnerFor(env string) (Runner, bool) {
-	for _, r := range s.Runners {
-		if r.Env == env {
-			return r, true
-		}
-	}
-	return Runner{}, false
-}
-
-// RunnerKey returns the runner with this key.
+// RunnerKey returns the runner with this key. The key ID is the ID of its environment.
 func (s *OrgState) RunnerKey(k protocol.KeyID) (Runner, bool) {
 	for _, r := range s.Runners {
 		if r.Key.ID() == k {
@@ -144,13 +133,13 @@ func (s *OrgState) AdvisorKey(k protocol.KeyID) (Advisor, bool) {
 //	add member       user, roles, and optionally name
 //	remove member    user
 //	set roles        user, roles          (Set is "roles")
-//	add runner       key, enc, env, and optionally label
-//	set label        key, and optionally label (none removes it)
+//	add runner       key, enc, and optionally name
 //	remove runner    key
 //	add advisor      key, enc, name
 //	remove advisor   key
 //	add exclusion    user, key            (the organization refuses this key)
-//	set name         name
+//	set name         name                 (the name of the organization)
+//	set name         key, and optionally name (the name of a runner; none removes it)
 type OrgChange struct {
 	Add    string          `json:"add,omitempty"`
 	Remove string          `json:"remove,omitempty"`
@@ -160,8 +149,6 @@ type OrgChange struct {
 	Roles  []string        `json:"roles,omitempty"`
 	Key    protocol.SigKey `json:"key,omitempty"`
 	Enc    protocol.EncKey `json:"enc,omitempty"`
-	Env    string          `json:"env,omitempty"`
-	Label  string          `json:"label,omitempty"`
 }
 
 // OrgVersion is one version of an organization keyring. Signer names the
@@ -184,8 +171,6 @@ const (
 	oRoles
 	oKey
 	oEnc
-	oEnv
-	oLabel
 )
 
 func (c *OrgChange) fields() int {
@@ -194,7 +179,7 @@ func (c *OrgChange) fields() int {
 		set bool
 		bit int
 	}{{c.User != "", oUser}, {c.Name != "", oName}, {len(c.Roles) > 0, oRoles},
-		{c.Key != "", oKey}, {c.Enc != "", oEnc}, {c.Env != "", oEnv}, {c.Label != "", oLabel}} {
+		{c.Key != "", oKey}, {c.Enc != "", oEnc}} {
 		if f.set {
 			n |= f.bit
 		}
@@ -222,17 +207,17 @@ func (c *OrgChange) kind() (verb, what string, want, opt int, err error) {
 	case c.Set == "roles":
 		return "set", "roles", oUser | oRoles, 0, nil
 	case c.Add == "runner":
-		return "add", "runner", oKey | oEnc | oEnv, oLabel, nil
+		return "add", "runner", oKey | oEnc, oName, nil
 	case c.Remove == "runner":
 		return "remove", "runner", oKey, 0, nil
-	case c.Set == "label":
-		return "set", "label", oKey, oLabel, nil
 	case c.Add == "advisor":
 		return "add", "advisor", oKey | oEnc | oName, 0, nil
 	case c.Remove == "advisor":
 		return "remove", "advisor", oKey, 0, nil
 	case c.Add == "exclusion":
 		return "add", "exclusion", oUser | oKey, 0, nil
+	case c.Set == "name" && c.Key != "":
+		return "set", "runner name", oKey, oName, nil
 	case c.Set == "name":
 		return "set", "name", oName, 0, nil
 	}
@@ -265,13 +250,8 @@ func (c *OrgChange) validate() error {
 			return err
 		}
 	}
-	if c.Env != "" {
-		if err := checkName("env", c.Env, true); err != nil {
-			return err
-		}
-	}
-	if err := checkName("label", c.Label, false); err != nil {
-		return err
+	if c.Add == "runner" || (c.Set == "name" && c.Key != "") {
+		return CheckRunnerName(c.Name)
 	}
 	return checkName("name", c.Name, false)
 }
@@ -366,7 +346,7 @@ func (w *orgWork) apply(c *OrgChange) error {
 		if _, ok := w.advisors[c.Key]; ok {
 			return errors.New("keyring: the key is an advisor")
 		}
-		w.runners[c.Key] = Runner{c.Key, c.Enc, c.Env, c.Label}
+		w.runners[c.Key] = Runner{c.Key, c.Enc, c.Name}
 	case "add advisor":
 		if w.removed[c.Key] {
 			return errors.New("keyring: a removed key never comes back")
@@ -390,12 +370,12 @@ func (w *orgWork) apply(c *OrgChange) error {
 		}
 		delete(w.runners, c.Key)
 		w.removed[c.Key] = true
-	case "set label":
+	case "set runner name":
 		r, ok := w.runners[c.Key]
 		if !ok {
 			return errors.New("keyring: no such runner")
 		}
-		r.Label = c.Label
+		r.Name = c.Name
 		w.runners[c.Key] = r
 	case "add exclusion":
 		m, ok := w.members[c.User]
@@ -427,21 +407,14 @@ func (w *orgWork) state() (*OrgState, error) {
 	if admins == 0 {
 		return nil, errors.New("keyring: an organization needs at least one admin")
 	}
-	envs := map[string]bool{}
-	for _, r := range w.runners {
-		if envs[r.Env] {
-			return nil, fmt.Errorf("keyring: two runners for environment %q", r.Env)
-		}
-		envs[r.Env] = true
-	}
-	labels := map[string]bool{}
+	runnerNames := map[string]bool{}
 	for _, k := range sortedKeys(w.runners) {
 		r := w.runners[k]
-		if r.Label != "" {
-			if envs[r.Label] || labels[r.Label] {
-				return nil, fmt.Errorf("keyring: the label %q is the ID or the label of another runner", r.Label)
+		if r.Name != "" {
+			if runnerNames[r.Name] {
+				return nil, fmt.Errorf("keyring: the name %q is the name of another runner", r.Name)
 			}
-			labels[r.Label] = true
+			runnerNames[r.Name] = true
 		}
 		s.Runners = append(s.Runners, r)
 	}
