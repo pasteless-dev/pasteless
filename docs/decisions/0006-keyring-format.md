@@ -1,6 +1,7 @@
 # 0006. Keyring format: changes, state hash and chain rules
 Status: accepted
 Date: 2026-11-27
+Note (ADR 0048): the runner entry has no `env`. Its ID is the ID of its key. The state hash does not encode `env`.
 
 ## Context
 Design 5.3 to 5.5 describe user keyrings and organization keyrings as chains

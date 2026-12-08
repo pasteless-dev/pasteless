@@ -1,6 +1,7 @@
 # 0038. A runner has an optional label in the organization keyring
 Status: accepted
 Date: 2026-12-03
+Note (ADR 0048): the field `label` is now `name`, and `set label` is `set name`. A runner name must not contain a slash and must not be a valid key ID.
 
 ## Context
 The environment ID is the identity of an environment. The keyrings, the policies, the requests,

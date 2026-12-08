@@ -1,6 +1,7 @@
 # 0015. Join a device or a runner: `pasteless join`
 Status: accepted
 Date: 2026-11-29
+Note (ADR 0048): a runner invite has no environment ID and no `replace`. The ID of the runner is the ID of its key.
 
 ## Context
 ADR 0011 gives the invite string, the `join` message and the checks of the

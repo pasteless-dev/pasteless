@@ -31,7 +31,7 @@ synonyms for these terms.
 | **Organization** | A group of users that owns environments. Each user also has a personal organization, where the user is the only member and the only admin. |
 | **Member** | A user in an organization, with roles. |
 | **Admin** | A member who may change the organization keyring and the policies of the organization. |
-| **Environment** | A runner as it is launched: its unix user, its working directory, its process environment (for example the credentials in its variables), and its options (secret files, advisor). The launcher (systemd, or `pasteless` itself) is the configuration. An environment belongs to one organization. Its identity is its environment ID (ADR 0039). Examples of IDs: `chmd@laptop-3f9a1c`, `prod`. |
+| **Environment** | A runner as it is launched: its unix user, its working directory, its process environment (for example the credentials in its variables), and its options (secret files, advisor). The launcher (systemd, or `pasteless` itself) is the configuration. An environment belongs to one organization. Its identity is its environment ID, which is the key ID of its runner (ADR 0048). Example: `mldsa44:3f9a…`. |
 | **Runner** | The pasteless process that runs commands in one environment. One environment has exactly one runner. A runner belongs to the organization of its environment. |
 | **Queue** | The list of requests of one user in one environment, in arrival order. A runner has one queue for each user who sends it requests. |
 | **Approval UI** | The pasteless process that shows queues to a user and sends decisions. It is always a different process from the runner. |
@@ -40,7 +40,7 @@ synonyms for these terms.
 | **Requester** | The agent side that sends requests: `couldyou` in a sandbox. A requester belongs to one user and acts for that user. It has a requester key. |
 | **User keyring** | The signed list of the devices and requesters of one user. |
 | **Organization keyring** | The signed list of the members of one organization, with their roles, and of its runners. |
-| **Label** | An optional text for people in the runner entry of an organization keyring (ADR 0038). It gives no authority. The environment ID stays the identity. |
+| **Name of a runner** | An optional text for people in the runner entry of an organization keyring (ADR 0038, ADR 0048). It gives no authority. The environment ID stays the identity. A client resolves a name to an ID before it sends a message (section 4.11). |
 | **Policy** | The signed rules of one environment: roles, modes, approvals. |
 | **Request** | A message from a requester: "run this command, in this environment, with this mode". |
 | **Mode** | What a request declares that the command does: `read` (the default), `write` or `irreversible`. A declaration can only make the outcome stricter: a clearly wrong declaration gets the request denied. |
@@ -125,12 +125,12 @@ starts a runner only on a key press.
 
 The runner that `pasteless` starts:
 
-- is the environment that started last in the current directory. When
-  there is none, it is a new environment with a generated ID, made
-  from the user, the host and 6 random hexadecimal digits, for example
-  `chmd@laptop-3f9a1c` (ADR 0037). The first start with an ID makes
-  the environment and its runner key. Later starts with the same ID use the same
-  environment and the same key;
+- is the runner that started last in the current directory. When
+  there is none, it is a new runner with a new key. The approval UI gives it a
+  name that it makes from the user, the host and 6 random hexadecimal digits,
+  for example `chmd@laptop-3f9a1c` (ADR 0048). The admin can change the name
+  with the key `e` when the UI asks to add a runner, and later with `pasteless name`.
+  Later starts in the same directory use the same runner and the same key;
 - is `pasteless serve`, in its own process. It gets the process
   environment of the user who started `pasteless`, without the
   variables of pasteless itself, and no open files from the approval
@@ -165,14 +165,16 @@ example for a systemd system service, the runner connects only to
 pasteless.dev. A sandbox on that machine then reaches it through
 pasteless.dev too.
 
-- **The ID.** Without `ID`, the ID is the ID of the runner that started last in the current directory, or else a generated ID
-  (ADR 0037). The runner keeps its state (runner key, queues,
-  diff bases) for each ID.
+- **The ID.** `ID` is the key ID of a runner of the data directory. It
+  must name a runner that exists. Else `serve` stops with an error. It never makes a
+  runner, and it never uses the personal organization in its place. Without `ID`,
+  `serve` starts the runner that started last in the current directory, or else makes a
+  new runner for the personal organization (ADR 0048). The runner keeps its state
+  (runner key, queues, diff bases) for each ID.
 - **One runner for each ID on a machine.** The runner locks the state of its ID. A second `pasteless serve bar` for the same unix user on
   the same machine does not start, and says: "`bar` is already running
   (pid 1234)". The relay also refuses a second runner with the same
-  name. In an organization, the keyring keeps names unique (section
-  5.8).
+  ID. A key is in a keyring once (ADR 0006).
 - **The launcher is the configuration.** Pasteless has no file format
   for environments. The runner takes the unix user, the working
   directory and the process environment from its launcher. The other
@@ -184,7 +186,7 @@ pasteless.dev too.
   User=deploy
   WorkingDirectory=/srv/app
   Environment=KUBECONFIG=/etc/pasteless/prod-readonly.kubeconfig
-  ExecStart=/usr/bin/pasteless serve prod
+  ExecStart=/usr/bin/pasteless serve mldsa44:3f9a…
   ```
 
 - **The working directory** is the current directory of the launcher.
@@ -623,7 +625,7 @@ make a command run.
 | `get` | "Send me the blob with this hash." |
 | `keyring` | "Send me the versions of the keyring with this pin, after version N." For an organization, the answer also has the newest policy of each of its environments. |
 | `watch` | "Send me the reviews of this runner." Only an approval UI may ask it: the relay refuses it on `requesters.sock`, and pasteless.dev refuses it from a requester. |
-| `environments` | "Which environments can I use?" The answer is `online`: the names of the runners that are connected. |
+| `environments` | "Which environments can I use?" The answer is `online`: the IDs of the runners that are connected. |
 | `error` | "I refused your message for this reason." |
 
 ### 4.7 The fields
@@ -858,7 +860,7 @@ first word that is not an option starts the command. `--` ends the
 options. Thus `couldyou join a b` runs the unix command `join a b`.
 
 ```
-couldyou [--on ENV] [--read | --write | --irreversible] [--unhide FILE]...
+couldyou [--on ID] [--read | --write | --irreversible] [--unhide FILE]...
          [--expose WHAT]... [-t SECONDS] [--why TEXT] [--] COMMAND...
 couldyou --resume ID [-t SECONDS]
 couldyou --join STRING
@@ -874,6 +876,13 @@ couldyou --help
   named when the requester joined. With `--on`, it goes through the
   relay if that environment is connected to it, else to pasteless.dev
   (`PASTELESS_URL`).
+- `--on` takes the key ID of a runner, or its name. A key ID is unambiguous in all
+  organizations. `couldyou` resolves a name to a key ID with the keyrings that it
+  trusts, before it sends the request. A name never reaches the wire. If a name
+  matches runners of more than one organization, `couldyou` stops with an error and
+  lists the key IDs. It never picks one. `--on ORG/NAME` will limit the search to one
+  organization. It is not available yet: `couldyou` refuses it with an error, until
+  the open question about the name of `ORG` is closed (ADR 0048).
 - Without a mode option, the mode is `read`.
 - `--unhide` names a hidden file or an agent socket that the command
   needs (section 6.4). Without it, all of them are hidden, in every
@@ -1037,8 +1046,8 @@ A version:
    {"add": "member", "user": "sha256:<pin of a user keyring>",
     "name": "alice", "roles": ["sre"]},
    {"set": "roles", "user": "sha256:<pin of bob>", "roles": ["admin", "sre"]},
-   {"add": "runner", "key": "mldsa44:…", "enc": "mlkem768x25519:…", "env": "prod"},
-   {"set": "label", "key": "mldsa44:…", "label": "production, Europe"},
+   {"add": "runner", "key": "mldsa44:…", "enc": "mlkem768x25519:…"},
+   {"set": "name", "key": "mldsa44:…", "name": "production, Europe"},
    {"add": "advisor", "key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "gpu-box"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
@@ -1049,8 +1058,8 @@ The state that the changes give:
 {"name": "acme",
  "members": [{"user": "sha256:<pin of a user keyring>", "name": "alice",
               "roles": ["sre"], "excluded": []}],
- "runners": [{"key": "mldsa44:…", "enc": "mlkem768x25519:…", "env": "prod",
-              "label": "production, Europe"}],
+ "runners": [{"key": "mldsa44:…", "enc": "mlkem768x25519:…",
+              "name": "production, Europe"}],
  "advisors": [{"key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "gpu-box"}]}
 ```
 
@@ -1074,16 +1083,16 @@ The state that the changes give:
   refuses (section 5.12). It is empty in version 1.
 - `name` fields are optional. A runner needs only the pins and the
   roles.
-- `label` of a runner is optional (ADR 0038). The admins set it, with one
-  signed version. It is text for people and gives no authority. A label
-  must not be longer than an environment ID, and must not have a
-  control character. It must not equal an environment ID, or the
-  label of another runner, in the same keyring. A program that shows a
-  runner shows the label and the ID, for example
-  `production, Europe (prod)`. Requests, policies, the history and the
-  audit log use the ID only. `pasteless label ID [LABEL]` sets the label
-  of a runner of the personal organization. With no `LABEL`, it removes
-  the label. `couldyou --environments` writes the label after the ID and
+- `name` of a runner is optional (ADR 0038, ADR 0048). The admins set it, with one
+  signed version. It is text for people and gives no authority. A runner name
+  must not be longer than 128 bytes (ADR 0005), and must not have a
+  control character or a slash. It must not be a valid key ID. It must not equal
+  the name of another runner in the same keyring. A program that shows a
+  runner shows the name and the ID, for example
+  `production, Europe (mldsa44:3f9a1c…)`. A program may shorten the ID. Requests, policies, the history and the
+  audit log use the ID only. `pasteless name ID [NAME]` sets the name
+  of a runner of the personal organization. With no `NAME`, it removes
+  the name. `couldyou --environments` writes the name after the ID and
   the state.
 
 ### 5.6 How a runner verifies a key
@@ -1127,7 +1136,7 @@ socket that the joiner uses (`requesters.sock`).
 |---|---|---|
 | A requester | `pasteless invite` (by the user) | `couldyou --join STRING`, in the sandbox |
 | A device | `pasteless invite --device` (by the user) | `pasteless join STRING`, on the new machine |
-| A runner | `pasteless invite --runner --env ID [--replace]` (by an admin) | `pasteless join STRING`, on the server |
+| A runner | `pasteless invite --runner` (by an admin) | `pasteless join [--name NAME] STRING`, on the server. The name is a proposal: the user, the host and 6 hexadecimal digits by default |
 | A member | `pasteless invite --member --org ORG --roles ROLES` (by an admin) | `pasteless join STRING`, on an approval UI of the new member |
 | An advisor | `pasteless invite --advisor` (by an admin) | `pasteless join [--name NAME] STRING`, on the machine of the advisor. The name is the name of the host by default |
 
@@ -1152,7 +1161,8 @@ The procedure:
    - pins the keyring;
    - sends a `join` message: its public keys and a name, signed with
      its key, with an HMAC-SHA256 of the message made with the
-     one-time secret. For a requester, the name is a suggestion.
+     one-time secret. For a requester, the name is a suggestion. For a
+     runner, the name is the one that it proposes (ADR 0048).
 4. The approval UI verifies the HMAC and the signature. It signs a new
    version of the keyring that adds the key.
 5. The joining program gets the chain, verifies it from the pin, and
@@ -1187,23 +1197,27 @@ Name: [claude@myproject]
 - `pasteless invite` reads the answer from its input. A user types it, and a script
   can pipe it. When the input ends with no answer, it stops with an error when the
   invite is used, and it adds no requester.
-- A device, a runner and a member keep the names that their joiners give or that
-  the keyring sets (ADR 0038).
+- A device and a member keep the names that their joiners give or that the keyring
+  sets (ADR 0038).
 
-**IDs of runners in an organization.** An organization keyring has at most one runner for each environment ID. The ID of a runner in an organization comes from the join, not from its local ID:
+**IDs of runners in an organization.** The ID of a runner is its key ID (ADR 0048). The invite does not name it:
 
-- The invite of an admin names the environment:
-  `pasteless invite --runner --env prod`. If `prod` already has a
-  runner, the approval UI of the admin does not sign the join.
-- With `--replace`, the approval UI signs a version that removes the
-  old runner and adds the new one. From then on, the runners of the
-  organization and the approval UIs refuse the messages of the old
-  runner key.
-- A local runner that joins the personal organization (section 5.9)
-  follows the same rule. If its ID is taken, the approval UI asks the user for another ID, or to replace the old runner.
-
-Thus two runners can have the same ID only before they join, where
-this has no effect.
+- The invite of an admin is `pasteless invite --runner`. The runner makes its key at
+  the join. `pasteless join` prints the key ID.
+- The runner proposes a name in its `join`. The default is the user, the host and 6
+  random hexadecimal digits, for example `deploy@web1-3f9a1c`. `pasteless join --name NAME`
+  proposes another name. The admin has the last word,
+  as for the name of a requester. The UI shows the proposal, and the admin presses
+  enter to keep it or types another name. The UI asks again for a name that is not
+  valid or that another runner of the keyring has. Only then does the UI sign
+  `add runner`. When the input ends with no answer, the program stops with an error
+  and adds no runner.
+- To replace a runner, the admin invites a new runner and then removes the old one with
+  `remove runner`. These are two signed versions. The new runner is a new environment.
+  From the second version, the runners of the organization and the approval UIs refuse
+  the messages of the old runner key.
+- A local runner that joins the personal organization (section 5.9) follows the same
+  rules.
 
 ### 5.9 The first start
 
@@ -1398,7 +1412,7 @@ does nothing: the user must press `a` or `d`. `w` shows who is in the
 keyrings, and `i` makes an invite. `+` and `-` change how far the UI
 follows a strong advice (section 6.11). The approval UI needs a terminal. Outside
 a terminal, `pasteless` stops with the error `pasteless needs a terminal`.
-The commands `pasteless join` and `label` need no terminal. `pasteless invite` needs
+The commands `pasteless join` and `name` need no terminal. `pasteless invite` needs
 an input for the answer about the name of a requester (section 5.8).
 
 ### 6.2 Order: one queue for each user
@@ -1827,7 +1841,7 @@ The runner applies a decision like this:
   for the user. The level is a setting for each runner, and the TUI shows it
   on the bar above the line of the keys (ADR 0027). The line reads
   `RUNNER · Auto-follow advice: LEVEL   cycle with +/-`. There are four
-  levels, from the lowest. RUNNER is the label and the ID of the runner on
+  levels, from the lowest. RUNNER is the name and the ID of the runner on
   the screen. The line is a bar that fills the width of the terminal. The bar
   is gray at `off` and blue at `strong reject`. It is green at `readonly` and
   yellow at `reversible`, the colors of the banners of the modes. The hint is
@@ -2202,7 +2216,7 @@ The user decides the name of a requester when the invite is used (section 5.8).
 Three points are open:
 
 - **Rename a requester.** The user can set the name only at the join. A later change
-  needs a keyring change, as `set label` of ADR 0038.
+  needs a keyring change, as `set name` of a runner in ADR 0048.
 - **Names that look alike.** The check is exact, so `Sandbox` and `sandbox` can both exist.
 - **A join with no user.** A script that makes the invite, for example in the setup
   of a hosted sandbox (section 7.4), must pipe an answer. An option that accepts the
