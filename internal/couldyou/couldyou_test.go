@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -312,6 +313,8 @@ func (w *world) proxy(t *testing.T) string {
 					c.Close()
 					return
 				}
+				// The reply to the dropped request must not reach the client.
+				var mute atomic.Bool
 				go func() { // relay to client
 					br := bufio.NewReader(up)
 					for {
@@ -319,6 +322,9 @@ func (w *world) proxy(t *testing.T) string {
 						if err != nil {
 							c.Close()
 							return
+						}
+						if mute.Load() {
+							continue
 						}
 						protocol.WriteLine(c, line)
 					}
@@ -330,18 +336,22 @@ func (w *world) proxy(t *testing.T) string {
 						up.Close()
 						return
 					}
-					protocol.WriteLine(up, line)
 					f, err := protocol.ParseFrame(line)
+					drop := false
 					if err == nil && f.Sealed != nil {
 						mu.Lock()
-						drop := !dropped
+						drop = !dropped
 						dropped = true
 						mu.Unlock()
-						if drop {
-							c.Close()
-							up.Close()
-							return
-						}
+					}
+					if drop {
+						mute.Store(true) // before the runner can answer: the ID never reaches the client
+					}
+					protocol.WriteLine(up, line)
+					if drop {
+						c.Close()
+						up.Close()
+						return
 					}
 				}
 			}()
