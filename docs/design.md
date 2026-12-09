@@ -665,7 +665,8 @@ package, with test vectors.
 ```
 
 - `command`: a shell command line, run with `bash -c`. At most 2000
-  characters. No control characters.
+  characters. No control characters, except the newline and the tab, so
+  that a here-document works.
 - `mode`: `read`, `write` or `irreversible` (section 6.3). `couldyou` uses
   `read` when the agent gives no mode.
 - `unhide`: the hidden files that the command needs (section 6.4).
