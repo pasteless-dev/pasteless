@@ -310,7 +310,7 @@ func (u *UI) joinRunner(acc *invite.Accepted) bool {
 	if err := u.publishOrg(have); err != nil {
 		u.printf("\nI signed the version, but I could not send it to the relay: %v\n", err)
 	}
-	u.printf("\nAdded the runner %s to your keyring (version %d).\n", safe(title(string(protocol.NewSigKey(pub).ID()), acc.Join.Name)), u.id.Org.Version())
+	u.printf("\nAdded the runner %s to your keyring (version %d).\n", titleWithID(string(protocol.NewSigKey(pub).ID()), acc.Join.Name), u.id.Org.Version())
 	return true
 }
 

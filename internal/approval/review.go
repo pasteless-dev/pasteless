@@ -76,9 +76,19 @@ func VerifyReview(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain)
 	return r, nil
 }
 
-// title is how the UI shows a runner: the name and the ID, or the ID alone
-// (ADR 0038). It never hides the ID.
+// title is how the UI shows a runner in a list, a banner or a notice: the
+// name, or the ID when the runner has no name. The name of a runner ends with
+// the first digits of its key (design 5.5).
 func title(env, name string) string {
+	if name == "" {
+		return safe(env)
+	}
+	return safe(name)
+}
+
+// titleWithID is how the UI shows a runner when the user decides something
+// about it: the name and the full ID, or the ID alone (ADR 0038).
+func titleWithID(env, name string) string {
 	if name == "" {
 		return safe(env)
 	}

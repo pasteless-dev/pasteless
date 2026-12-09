@@ -668,7 +668,7 @@ func TestTheHintWrapsALongDirectory(t *testing.T) {
 	}
 }
 
-func TestTheHeaderShowsTheName(t *testing.T) {
+func TestTheHeaderShowsTheNameOnly(t *testing.T) {
 	h := newTUIHarness(t)
 	if right, _ := h.m.headerRight(); !strings.Contains(right, "runner "+h.w.dev) || strings.Contains(right, "("+h.w.dev+")") {
 		t.Errorf("a runner with no name: %q", right)
@@ -676,7 +676,7 @@ func TestTheHeaderShowsTheName(t *testing.T) {
 	if err := h.w.id.SetName(h.w.dev, "laptop, project b"); err != nil {
 		t.Fatal(err)
 	}
-	if right, _ := h.m.headerRight(); !strings.Contains(right, "runner laptop, project b ("+h.w.dev+")") {
+	if right, _ := h.m.headerRight(); !strings.Contains(right, "runner laptop, project b") || strings.Contains(right, h.w.dev) {
 		t.Errorf("a runner with a name: %q", right)
 	}
 }
@@ -954,5 +954,16 @@ func TestTheAdminConfirmsTheNameOfAJoiningRunner(t *testing.T) {
 	r, ok := h.w.id.Org.Latest().RunnerKey(k.KeyID())
 	if !ok || r.Name != "web-2" {
 		t.Fatalf("%+v %v", r, ok)
+	}
+}
+
+func TestTheQuestionToAddARunnerSaysWhereItRuns(t *testing.T) {
+	p := newPublic(t)
+	a := ask{p: p, name: "n", dir: "/srv/project"}
+	if got := a.text(); !strings.Contains(got, "It runs in /srv/project.") || !strings.Contains(got, string(p.Signing.ID())) {
+		t.Errorf("the question: %q", got)
+	}
+	if got := (ask{p: p, name: "n"}).text(); strings.Contains(got, "It runs in") {
+		t.Errorf("a directory that nobody knows: %q", got)
 	}
 }

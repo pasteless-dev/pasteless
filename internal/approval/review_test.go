@@ -176,14 +176,26 @@ func TestReviewText(t *testing.T) {
 	}
 }
 
-func TestTitleShowsTheNameAndTheID(t *testing.T) {
+func TestTitleShowsTheName(t *testing.T) {
 	if got := title("prod", ""); got != "prod" {
 		t.Errorf("%q", got)
 	}
-	if got := title("chmd@laptop-3f9a1c", "laptop, project b"); got != "laptop, project b (chmd@laptop-3f9a1c)" {
+	if got := title("mldsa44:3f9a1c", "laptop, project b"); got != "laptop, project b" {
 		t.Errorf("%q", got)
 	}
 	if got := title("prod", "a\x1b[31mb"); strings.Contains(got, "\x1b") {
+		t.Errorf("an escape sequence in %q", got)
+	}
+}
+
+func TestTitleWithIDShowsTheNameAndTheID(t *testing.T) {
+	if got := titleWithID("prod", ""); got != "prod" {
+		t.Errorf("%q", got)
+	}
+	if got := titleWithID("mldsa44:3f9a1c", "laptop, project b"); got != "laptop, project b (mldsa44:3f9a1c)" {
+		t.Errorf("%q", got)
+	}
+	if got := titleWithID("prod", "a\x1b[31mb"); strings.Contains(got, "\x1b") {
 		t.Errorf("an escape sequence in %q", got)
 	}
 }

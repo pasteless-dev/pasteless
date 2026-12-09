@@ -364,6 +364,22 @@ func (u *UI) offers() ([]*publicFile, error) {
 	return out, nil
 }
 
+// dirOf gives the directory where the local runner with this ID started last,
+// for the screen. It gives "" for a runner of another host, and when there is
+// no file (ADR 0036).
+func (u *UI) dirOf(id string) string {
+	infos, err := u.st.ListRunners()
+	if err != nil {
+		return ""
+	}
+	for _, r := range infos {
+		if r.Name == id {
+			return r.Dir
+		}
+	}
+	return ""
+}
+
 func tilde(p string) string {
 	if home, err := os.UserHomeDir(); err == nil {
 		if rel, err := filepath.Rel(home, p); err == nil && !strings.HasPrefix(rel, "..") {
