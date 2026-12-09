@@ -67,6 +67,9 @@ type lab struct {
 	mu sync.Mutex
 	d  *tuiDriver // the model of the TUI, when the UI has started
 
+	relay     *relay.Relay // the current relay: restartRelay replaces it
+	relayDone chan struct{}
+
 	dev string // the ID of the runner of startWithRunner: the ID of its key (ADR 0048)
 }
 
@@ -120,8 +123,29 @@ func newLab(t *testing.T) *lab {
 	rdone := make(chan struct{})
 	go func() { r.Serve(ctx); close(rdone) }()
 	t.Cleanup(func() { cancel(); r.Close(); <-rdone })
-	l := &lab{t: t, addr: r.Addr(), dataDir: privateDir(t), reqDir: privateDir(t), out: &syncBuf{}}
+	l := &lab{t: t, addr: r.Addr(), dataDir: privateDir(t), reqDir: privateDir(t), out: &syncBuf{}, relay: r, relayDone: rdone}
 	return l
+}
+
+// restartRelay stops the relay, and starts another on the same address.
+func (l *lab) restartRelay() {
+	l.t.Helper()
+	l.mu.Lock()
+	old, oldDone := l.relay, l.relayDone
+	l.mu.Unlock()
+	old.Close()
+	<-oldDone
+	r := relay.New(relay.Config{Addr: l.addr})
+	if err := r.Listen(); err != nil {
+		l.t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Serve(ctx); close(done) }()
+	l.t.Cleanup(func() { cancel(); r.Close(); <-done })
+	l.mu.Lock()
+	l.relay, l.relayDone = r, done
+	l.mu.Unlock()
 }
 
 func (l *lab) options() Options {
@@ -457,6 +481,21 @@ func TestARunnerWithAnUnknownKeyIsRefused(t *testing.T) {
 	if err != nil || f.Error == nil || f.Error.Code != protocol.ErrUnknownKey {
 		t.Fatalf("%+v %v", f, err)
 	}
+}
+
+// When the relay stops and another starts on the same address, the UI and the runner connect
+// again. The UI knows it when it gets a list of online runners from the new relay.
+func TestTheUIAndTheRunnerConnectAgainToANewRelay(t *testing.T) {
+	l := newLab(t)
+	l.startWithRunner(l.options())
+	waitFor(t, "the runner to be online", func() bool { return l.online(l.dev) })
+
+	l.restartRelay()
+	d := l.driver()
+	d.mu.Lock()
+	d.m.online = nil // only a list from the new relay can fill it again
+	d.mu.Unlock()
+	waitFor(t, "the UI and the runner to connect again", func() bool { return l.online(l.dev) })
 }
 
 func TestTheUIStopsWhenTheContextEnds(t *testing.T) {
