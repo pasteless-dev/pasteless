@@ -11,6 +11,7 @@ set -eu
 
 bin=$(cd "$1" && pwd)
 export RUNTIME=$2
+export COULDYOU=$bin/couldyou # the build of this commit, not the release
 src=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d /tmp/pl.XXXXXX)
 run=$tmp/run data=$tmp/data work=$tmp/work

@@ -50,6 +50,7 @@ programs.
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
 | The `env` of a runner `hello` must be the key ID of its `auth` key: say it in the protocol (the relay of ADR 0049 does it; pasteless.dev is not said to) | [ADR 0046](decisions/0046-challenge-and-login.md), [ADR 0049](decisions/0049-one-tcp-endpoint-for-the-relay.md) | v1 |
+| Public packages and relay core, open questions: the names (`pkg/` or the root), a check for the keyrings that the core accepts, a client with no key on a server, the challenge over a WebSocket | [ADR 0050](decisions/0050-public-packages-and-relay-core.md) (Open questions) | next |
 | Fight the flood at the relay: limit the keyrings that it accepts, for example with a list of allowed pins, and limit connections | [ADR 0049](decisions/0049-one-tcp-endpoint-for-the-relay.md) | later |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
 
@@ -63,7 +64,6 @@ says where the options are.
 | Item | Where | When |
 |---|---|---|
 | Hosted sandboxes that do not keep files: `couldyou --join --print-key` | [design 7.4](design.md#74-hosted-sandboxes-that-do-not-keep-files) | later |
-| Sandbox example: install `couldyou` in the image from the deb package, not from a mount of the host (after the first release with ADR 0049) | [examples/sandbox/sandbox.sh](../examples/sandbox/sandbox.sh) | next release |
 | History readers in an organization | [design 7.5](design.md#75-history-readers-in-an-organization) | v1 |
 | Diffs beyond the working directory | [design 7.6](design.md#76-diffs-beyond-the-working-directory) | later |
 | Freshness in an organization | [design 7.7](design.md#77-freshness-in-an-organization) | later |

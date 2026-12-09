@@ -28,8 +28,10 @@
 #                    Claude Code in a container that is the sandbox, use
 #                    AGENT="claude --dangerously-skip-permissions". The default is bash
 #   INVITE           an invite string: the container joins with it before it starts the agent
-#   IMAGE            an image to use, and not the one of this file. It needs the
+#   IMAGE            an image to use, and not the one of this file. It needs couldyou, and the
 #                    directory /home/agent with the mode 777, as the Dockerfile below has
+#   COULDYOU         a couldyou of the host, to use in place of the one of the image. For
+#                    example a build that the repository has, and no release has yet
 #   RUNTIME          podman or docker. The default is the first one that is installed
 #   RUNTIME_OPTIONS  more options for `podman run` or `docker run`, separated by spaces
 #   PROTECT          the paths of the project that are read-only in the container. The
@@ -82,9 +84,9 @@ for c in podman docker; do
 done
 [ -n "$rt" ] || fail "no podman and no docker"
 command -v "$rt" >/dev/null || fail "$rt is not installed"
-# TODO: install couldyou in the image from the deb package, and drop this mount. Wait for a
-# release that has the relay of ADR 0049: the packaged couldyou cannot talk to that relay.
-couldyou=$(command -v couldyou) || fail "couldyou is not installed on this host"
+# COULDYOU, a program of the host, is mounted over the couldyou of the image.
+couldyou=${COULDYOU:-}
+[ -z "$couldyou" ] || [ -x "$couldyou" ] || fail "COULDYOU is not an executable file"
 
 project=$(pwd -P)
 name=$(basename "$project" | tr -c 'a-zA-Z0-9_.\n-' -)
@@ -96,8 +98,17 @@ if [ -z "$image" ]; then
 	image=pasteless-sandbox
 	"$rt" build --quiet --tag "$image" - >/dev/null <<'EOT' || fail "the build of the image failed"
 FROM docker.io/library/debian:stable-slim
+# couldyou comes from the apt repository of Pasteless, in the package pasteless. The key
+# must have this fingerprint: the build stops if it has not.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git less \
+ && apt-get install -y --no-install-recommends ca-certificates curl git gnupg less \
+ && curl -fsSL https://apt.pasteless.dev/pasteless.asc -o /usr/share/keyrings/pasteless.asc \
+ && gpg --show-keys --with-colons /usr/share/keyrings/pasteless.asc \
+    | grep -q '^fpr:::::::::4D3A81DC3AAB7B8604F723076F11CD2277786C71:' \
+ && echo 'deb [signed-by=/usr/share/keyrings/pasteless.asc] https://apt.pasteless.dev/ ./' \
+    > /etc/apt/sources.list.d/pasteless.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends pasteless \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -m 777 /home/agent
 # Install your agent here (see the top of this file).
@@ -147,7 +158,7 @@ fi
 exec "$rt" run --rm --interactive \
 	--cap-drop ALL --security-opt no-new-privileges \
 	--network host \
-	--volume "$couldyou:/usr/local/bin/couldyou:ro" \
+	${couldyou:+--volume "$couldyou:/usr/local/bin/couldyou:ro"} \
 	--hostname "$name" --volume "$home:/home/agent" --env HOME=/home/agent \
 	--volume "$project:$project" --workdir "$project" \
 	${RUNTIME_OPTIONS:-} "$@"
