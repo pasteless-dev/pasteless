@@ -63,7 +63,6 @@ says where the options are.
 | Item | Where | When |
 |---|---|---|
 | Hosted sandboxes that do not keep files: `couldyou --join --print-key` | [design 7.4](design.md#74-hosted-sandboxes-that-do-not-keep-files) | later |
-| Sandbox example: install `couldyou` in the image from the deb package, not from a mount of the host (after the first release with ADR 0049) | [examples/sandbox/sandbox.sh](../examples/sandbox/sandbox.sh) | next release |
 | History readers in an organization | [design 7.5](design.md#75-history-readers-in-an-organization) | v1 |
 | Diffs beyond the working directory | [design 7.6](design.md#76-diffs-beyond-the-working-directory) | later |
 | Freshness in an organization | [design 7.7](design.md#77-freshness-in-an-organization) | later |

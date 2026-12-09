@@ -393,7 +393,9 @@ func (c *conn) auth(f *protocol.Frame, challenge string) bool {
 		c.sendErrorAndClose(f.Ref, protocol.ErrForbidden, "the role in auth is not the role of the key")
 		return false
 	}
+	r.mu.Lock() // other connections read the key under the lock
 	c.key = id
+	r.mu.Unlock()
 	return true
 }
 
