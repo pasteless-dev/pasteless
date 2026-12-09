@@ -81,7 +81,7 @@ func newLike(m Message) Message {
 func TestRequestRefusals(t *testing.T) {
 	cases := map[string]func(*Request){
 		"empty command":    func(r *Request) { r.Command = "" },
-		"newline":          func(r *Request) { r.Command = "ls\nrm -rf /" },
+		"carriage return":  func(r *Request) { r.Command = "ls\rrm -rf /" },
 		"escape":           func(r *Request) { r.Command = "ls \x1b[2J" },
 		"too long":         func(r *Request) { r.Command = strings.Repeat("a", MaxCommand+1) },
 		"bad mode":         func(r *Request) { r.Mode = "Read" },
@@ -104,8 +104,13 @@ func TestRequestRefusals(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	// The limit is in characters, not bytes.
+	// A here-document needs a newline, and a tab is allowed too.
 	r := goodRequest()
+	r.Command = "cat <<'EOF'\n\ta\nEOF"
+	if _, err := Marshal(r); err != nil {
+		t.Errorf("a here-document refused: %v", err)
+	}
+	// The limit is in characters, not bytes.
 	r.Command = strings.Repeat("é", MaxCommand)
 	if _, err := Marshal(r); err != nil {
 		t.Errorf("2000 characters refused: %v", err)

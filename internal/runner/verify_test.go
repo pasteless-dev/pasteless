@@ -255,6 +255,7 @@ func TestCheckRejectReasons(t *testing.T) {
 		{"a good request", nil, nil, ""},
 		{"a command that is too long", func(r *protocol.Request) { r.Command = strings.Repeat("a", 2001) }, nil, "too long"},
 		{"control characters", func(r *protocol.Request) { r.Command = "ls\x07" }, nil, "control characters"},
+		{"a here-document", func(r *protocol.Request) { r.Command = "cat <<'EOF'\nhello\nEOF" }, nil, ""},
 		{"an empty command", func(r *protocol.Request) { r.Command = "" }, nil, "bad request"},
 		{"a mode that does not exist", func(r *protocol.Request) { r.Mode = "delete" }, nil, "bad request"},
 		{"an exposure that does not exist", func(r *protocol.Request) { r.Expose = []string{"journal"} }, nil, "unknown exposure"},

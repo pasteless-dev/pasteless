@@ -159,7 +159,7 @@ func (r *Request) Validate() error {
 	if r.Command == "" {
 		return errors.New("request: empty command")
 	}
-	if err := checkText("request: command", r.Command, MaxCommand, true); err != nil {
+	if err := checkCommand("request: command", r.Command, MaxCommand); err != nil {
 		return err
 	}
 	if !r.Mode.valid() {
@@ -335,7 +335,7 @@ func (r *Review) Validate() error {
 	if r.Command == "" {
 		return errors.New("review: empty command")
 	}
-	if err := checkText("review: command", r.Command, MaxCommand, true); err != nil {
+	if err := checkCommand("review: command", r.Command, MaxCommand); err != nil {
 		return err
 	}
 	if err := checkText("review: why", r.Why, MaxWhy, true); err != nil {
@@ -545,7 +545,7 @@ func (r *Record) Validate() error {
 	if r.Command == "" {
 		return errors.New("record: empty command")
 	}
-	if err := checkText("record: command", r.Command, MaxCommand, true); err != nil {
+	if err := checkCommand("record: command", r.Command, MaxCommand); err != nil {
 		return err
 	}
 	if err := checkText("record: why", r.Why, MaxWhy, true); err != nil {
@@ -635,6 +635,20 @@ func checkText(what, s string, max int, chars bool) error {
 	}
 	for _, r := range s {
 		if unicode.IsControl(r) {
+			return fmt.Errorf("%s: control characters", what)
+		}
+	}
+	return nil
+}
+
+// checkCommand is checkText for a command line. It allows a newline and a tab,
+// for a here-document. The review shows both as they are (design 4.7).
+func checkCommand(what, s string, max int) error {
+	if n := utf8.RuneCountInString(s); n > max {
+		return fmt.Errorf("%s: too long", what)
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return fmt.Errorf("%s: control characters", what)
 		}
 	}
@@ -797,7 +811,10 @@ func (j *Job) Validate() error {
 	if err := j.Org.validate("job: org"); err != nil {
 		return err
 	}
-	if err := checkName("job: command", j.Command, MaxCommand); err != nil {
+	if j.Command == "" {
+		return errors.New("job: empty command")
+	}
+	if err := checkCommand("job: command", j.Command, MaxCommand); err != nil {
 		return err
 	}
 	if !j.Mode.valid() {
