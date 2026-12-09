@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/pasteless-dev/pasteless/internal/relay"
+
 	"github.com/pasteless-dev/pasteless/internal/advise"
 	"github.com/pasteless-dev/pasteless/internal/approval"
 )
@@ -18,7 +20,6 @@ import (
 func runUI(args []string) {
 	fs := flag.NewFlagSet("pasteless", flag.ExitOnError)
 	dataDir := fs.String("data-dir", "", "the data directory (default $PASTELESS_DATA_DIR, or ~/.local/share/pasteless)")
-	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
 	modelURL := fs.String("url", "", "the chat completions URL of the model server for the key m (default: Ollama on this machine)")
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: pasteless [flags]")
@@ -32,16 +33,9 @@ func runUI(args []string) {
 	if *modelURL != "" && !advise.IsLocal(*modelURL) {
 		log.Fatalf("pasteless: %s is not on this machine. The reviews would go there. Invite an advisor that runs `pasteless advise --allow-remote` instead.", *modelURL)
 	}
-	if *relayDir == "" {
-		d, err := defaultDir()
-		if err != nil {
-			log.Fatalf("pasteless: %v", err)
-		}
-		*relayDir = d
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := approval.Run(ctx, approval.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true,
+	err := approval.Run(ctx, approval.Options{DataDir: *dataDir, RelayAddr: relay.Address(), StartRelay: true,
 		ModelURL: *modelURL, In: os.Stdin, Out: os.Stdout})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)
@@ -58,7 +52,6 @@ func runInvite(args []string) {
 	env := fs.String("env", "", "requester: the ID or the name of the runner that it uses (default: the only runner of your keyring)")
 	life := fs.Duration("lifetime", 0, "how long the invite lasts (default 10m, at most 24h)")
 	dataDir := fs.String("data-dir", "", "the data directory")
-	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
 	fs.Parse(args)
 	if fs.NArg() > 0 || (*device && *runnerKind) || (*advisor && (*device || *runnerKind)) || (*runnerKind && *env != "") {
 		fmt.Fprintln(os.Stderr, "usage: pasteless invite [--env ID] [--lifetime D]")
@@ -66,13 +59,6 @@ func runInvite(args []string) {
 		fmt.Fprintln(os.Stderr, "       pasteless invite --runner [--lifetime D]")
 		fmt.Fprintln(os.Stderr, "       pasteless invite --advisor [--lifetime D]")
 		os.Exit(2)
-	}
-	if *relayDir == "" {
-		d, err := defaultDir()
-		if err != nil {
-			log.Fatalf("pasteless: %v", err)
-		}
-		*relayDir = d
 	}
 	kind := "requester"
 	switch {
@@ -85,7 +71,7 @@ func runInvite(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o := approval.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true, In: os.Stdin, Out: os.Stdout}
+	o := approval.Options{DataDir: *dataDir, RelayAddr: relay.Address(), StartRelay: true, In: os.Stdin, Out: os.Stdout}
 	err := approval.RunInvite(ctx, o, approval.InviteOptions{Kind: kind, Env: *env, Life: *life})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)
@@ -97,26 +83,18 @@ func runInvite(args []string) {
 func runName(args []string) {
 	fs := flag.NewFlagSet("name", flag.ExitOnError)
 	dataDir := fs.String("data-dir", "", "the data directory")
-	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
 	fs.Parse(args)
 	if fs.NArg() < 1 || fs.NArg() > 2 {
-		fmt.Fprintln(os.Stderr, "usage: pasteless name [--data-dir DIR] [--dir DIR] ID [NAME]")
+		fmt.Fprintln(os.Stderr, "usage: pasteless name [--data-dir DIR] ID [NAME]")
 		os.Exit(2)
 	}
 	name := ""
 	if fs.NArg() == 2 {
 		name = fs.Arg(1)
 	}
-	if *relayDir == "" {
-		d, err := defaultDir()
-		if err != nil {
-			log.Fatalf("pasteless: %v", err)
-		}
-		*relayDir = d
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o := approval.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true, In: strings.NewReader(""), Out: os.Stdout}
+	o := approval.Options{DataDir: *dataDir, RelayAddr: relay.Address(), StartRelay: true, In: strings.NewReader(""), Out: os.Stdout}
 	if err := approval.RunName(ctx, o, fs.Arg(0), name); err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}

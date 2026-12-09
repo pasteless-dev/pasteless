@@ -6,12 +6,11 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"syscall"
 	"time"
 )
 
-func canDial(path string) bool {
-	nc, err := net.DialTimeout("unix", path, time.Second)
+func canDial(addr string) bool {
+	nc, err := net.DialTimeout("tcp", addr, time.Second)
 	if err != nil {
 		return false
 	}
@@ -19,34 +18,44 @@ func canDial(path string) bool {
 	return true
 }
 
-// EnsureRunning starts a relay for the directory when none runs (design 2.1).
-// The relay is a separate process that has its own session: it keeps running
-// when the program that started it stops. It keeps nothing on disk, so a
-// restart loses nothing.
-func EnsureRunning(dir string) error {
-	p := PathsIn(dir)
-	if canDial(p.Socket) {
+// EnsureRunning starts a relay when none runs (design 2.5). It starts one only for
+// DefaultAddr. For another address it returns an error: the admin runs that relay.
+//
+// The relay is a child process of the caller. It reads its standard input, and it
+// stops when the input closes, that is, when the caller stops. The caller must not
+// close the pipe, so the function keeps it open for the life of the process.
+func EnsureRunning(addr string) error {
+	if addr == "" {
+		addr = Address()
+	}
+	if canDial(addr) {
 		return nil
 	}
-	if err := p.Check(); err != nil {
-		return err
+	if addr != DefaultAddr {
+		return fmt.Errorf("relay: nothing listens on %s, and pasteless starts a relay only on %s", addr, DefaultAddr)
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(exe, "relay", "--dir", dir)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd := exec.Command(exe, "relay", "--child")
+	pipe, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("relay: cannot start the relay: %w", err)
 	}
-	go func() { _ = cmd.Wait() }() // no zombie, if the relay stops before this program does
+	children = append(children, pipe) // keeps the pipe open until this program stops
+	go func() { _ = cmd.Wait() }()    // no zombie, if the relay stops before this program does
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if canDial(p.Socket) {
+		if canDial(addr) {
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	return errors.New("relay: the relay did not start in 5 seconds")
 }
+
+var children []interface{ Close() error }

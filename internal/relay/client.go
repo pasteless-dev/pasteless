@@ -3,13 +3,60 @@ package relay
 import (
 	"bufio"
 	"crypto"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
 )
+
+// Address returns the address of the relay for a client: PASTELESS_RELAY, or DefaultAddr.
+// "host:port" is plain TCP. "tls://host:port" is TLS with the system roots.
+func Address() string {
+	if v := os.Getenv("PASTELESS_RELAY"); v != "" {
+		return v
+	}
+	return DefaultAddr
+}
+
+// Dial connects to the relay at addr ("": Address()). It returns the connection and the
+// host that `auth` must name: the address as dialed, in lower case (ADR 0046).
+func Dial(addr string) (net.Conn, string, error) {
+	if addr == "" {
+		addr = Address()
+	}
+	host, useTLS := strings.CutPrefix(addr, "tls://")
+	host = strings.ToLower(host)
+	d := &net.Dialer{Timeout: 5 * time.Second}
+	var nc net.Conn
+	var err error
+	if useTLS {
+		nc, err = tls.DialWithDialer(d, "tcp", host, nil)
+	} else {
+		nc, err = d.Dial("tcp", host)
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("cannot connect to the relay at %s (is pasteless running?): %w", addr, err)
+	}
+	return nc, host, nil
+}
+
+// Connect dials the relay and does Start.
+func Connect(addr string, role protocol.Role, signer crypto.Signer, upload []*protocol.Frame) (net.Conn, error) {
+	nc, host, err := Dial(addr)
+	if err != nil {
+		return nil, err
+	}
+	if err := Start(nc, host, role, signer, upload); err != nil {
+		nc.Close()
+		return nil, err
+	}
+	return nc, nil
+}
 
 // Start does the start of a connection for a client (ADR 0049). It reads the
 // challenge of the relay, sends the frames in upload (the chains of keyrings
@@ -19,7 +66,7 @@ import (
 //
 // The relay sends nothing between the challenge and the answer of the client,
 // so this function does not read more than the challenge.
-func Start(nc net.Conn, role protocol.Role, signer crypto.Signer, upload []*protocol.Frame) error {
+func Start(nc net.Conn, host string, role protocol.Role, signer crypto.Signer, upload []*protocol.Frame) error {
 	nc.SetReadDeadline(time.Now().Add(5 * time.Second))
 	line, err := protocol.ReadLine(bufio.NewReaderSize(nc, 4<<10))
 	nc.SetReadDeadline(time.Time{})
@@ -38,7 +85,7 @@ func Start(nc net.Conn, role protocol.Role, signer crypto.Signer, upload []*prot
 	if signer == nil {
 		return nil
 	}
-	env, err := protocol.SignAuth(signer, Host, f.Challenge.Challenge, role)
+	env, err := protocol.SignAuth(signer, host, f.Challenge.Challenge, role)
 	if err != nil {
 		return err
 	}

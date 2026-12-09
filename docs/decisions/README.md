@@ -17,7 +17,7 @@ wins.
 | [0005](0005-message-schema-details.md) | Message schema details that the design left open | accepted (0048 changes the request ID) |
 | [0006](0006-keyring-format.md) | Keyring format: changes, state hash and chain rules | accepted (0045 removes `expires` of a requester, 0048 removes `env`) |
 | [0007](0007-wire-frames.md) | Wire frames and questions | accepted (0011 changes the `join` frame, 0012 adds error codes, 0045 removes `expired-key`, 0046 adds `auth`) |
-| [0008](0008-relay-behavior.md) | Relay behavior | accepted (0015 renames `couldyou.sock`) |
+| [0008](0008-relay-behavior.md) | Relay behavior | accepted (0015 renames `couldyou.sock`; 0049 replaces the sockets and the rule that the relay verifies nothing) |
 | [0009](0009-policy-message.md) | The policy message | accepted |
 | [0010](0010-key-and-state-storage.md) | Where keys and state are stored | accepted |
 | [0011](0011-invite-and-join.md) | The invite string and the `join` message | accepted (0045 removes the 7-day rule) |
@@ -30,7 +30,7 @@ wins.
 | [0018](0018-auto-acceptable.md) | The auto-accept check: `auto_acceptable` and `blockers` | accepted |
 | [0019](0019-every-runner-has-an-advice-command.md) | Every runner runs an advice command; the policy has no field `advisor` | accepted |
 | [0020](0020-advice-and-the-record.md) | Advice, and what the history record keeps about it | accepted |
-| [0021](0021-advisors-in-the-relay.md) | Advisors in the relay: a role, a socket, two frames, and no queue | accepted |
+| [0021](0021-advisors-in-the-relay.md) | Advisors in the relay: a role, a socket, two frames, and no queue | accepted (0049 replaces the socket) |
 | [0022](0022-no-diff-in-version-0.md) | No diff in version 0 | accepted |
 | [0023](0023-no-history-for-the-advice-command-in-version-0.md) | No history for the advice command in version 0 | accepted |
 | [0024](0024-advice-command-and-advisor.md) | Names: the advice command and the advisor | accepted |

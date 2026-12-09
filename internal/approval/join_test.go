@@ -16,11 +16,11 @@ import (
 // second makes the lab of another machine of the same user: the same relay, its
 // own data directory and its own screen.
 func (l *lab) second(data string) *lab {
-	return &lab{t: l.t, paths: l.paths, dataDir: data, reqDir: l.reqDir, out: &syncBuf{}}
+	return &lab{t: l.t, addr: l.addr, dataDir: data, reqDir: l.reqDir, out: &syncBuf{}}
 }
 
 func (l *lab) joinOptions(data string) join.Options {
-	return join.Options{DataDir: data, RelayDir: l.paths.Dir, Out: &syncBuf{},
+	return join.Options{DataDir: data, RelayAddr: l.addr, Out: &syncBuf{},
 		Wait: 10 * time.Second, Every: 20 * time.Millisecond}
 }
 
@@ -28,7 +28,7 @@ func (l *lab) serveOn(data, id string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() {
-		served <- runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: data, RelayDir: l.paths.Dir,
+		served <- runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: data, RelayAddr: l.addr,
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond,
 			AuditLog: "off"})
 	}()
@@ -174,7 +174,7 @@ func TestTheUISeesWhatAnotherProgramSigned(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- RunInvite(ctx, Options{DataDir: l.dataDir, RelayDir: l.paths.Dir, Out: out, In: strings.NewReader("\n")},
+		done <- RunInvite(ctx, Options{DataDir: l.dataDir, RelayAddr: l.addr, Out: out, In: strings.NewReader("\n")},
 			InviteOptions{Kind: "runner"})
 	}()
 	waitFor(t, "the invite", func() bool { return strings.Contains(out.String(), "pasteless-invite-v1.") })

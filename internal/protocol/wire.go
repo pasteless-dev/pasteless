@@ -56,8 +56,8 @@ func WriteLine(w io.Writer, line []byte) error {
 	return err
 }
 
-// Role is what a connection is. The socket decides it at the relay
-// (design 2.4), and a client states it in its hello.
+// Role is what a connection is. The key decides it at the relay
+// (design 2.4, ADR 0049), and a client states it in its hello.
 type Role string
 
 const (

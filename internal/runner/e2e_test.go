@@ -37,7 +37,7 @@ func tmp(t *testing.T, prefix string) string {
 
 type e2e struct {
 	t      *testing.T
-	paths  relay.Paths
+	addr   string
 	st     *store.Store
 	id     *store.Identity
 	reqDir string
@@ -58,7 +58,7 @@ func newE2E(t *testing.T) *e2e {
 	}
 	e := &e2e{t: t, decide: func(*protocol.Review) string { return "approve" }}
 
-	r := relay.New(relay.Config{Dir: tmp(t, "e2")})
+	r := relay.New(relay.Config{Addr: "127.0.0.1:0"})
 	if err := r.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func newE2E(t *testing.T) *e2e {
 	rdone := make(chan struct{})
 	go func() { r.Serve(ctx); close(rdone) }()
 	t.Cleanup(func() { cancel(); r.Close(); <-rdone })
-	e.paths = r.Paths()
+	e.addr = r.Addr()
 
 	var err error
 	if e.st, err = store.Open(tmp(t, "ed"), true); err != nil {
@@ -105,13 +105,13 @@ func (e *e2e) publish(pin protocol.Hash, from int, envs []protocol.Envelope) {
 
 // startUI connects an approval UI that follows e.decide.
 func (e *e2e) startUI() {
-	nc, err := net.Dial("unix", e.paths.Socket)
+	nc, err := net.Dial("tcp", e.addr)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	e.t.Cleanup(func() { nc.Close() })
 	e.ui = nc
-	if err := relay.Start(nc, protocol.RoleDevice, e.id.Device.Signer(),
+	if err := relay.Start(nc, e.addr, protocol.RoleDevice, e.id.Device.Signer(),
 		protocol.ChainFrames(e.id.User.Pin(), 1, e.id.User.Envelopes())); err != nil {
 		e.t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func (e *e2e) startRunner() {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
 	e.done = make(chan error, 1)
-	opts := runner.ServeOptions{ID: e.name, DataDir: e.st.Dir(), RelayDir: e.paths.Dir,
+	opts := runner.ServeOptions{ID: e.name, DataDir: e.st.Dir(), RelayAddr: e.addr,
 		RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: e.t.Logf,
 		// Not the default: the program of a test is not `pasteless`.
 		AuditLog: "off"}
@@ -252,7 +252,7 @@ func (e *e2e) joinRequester() {
 
 func (e *e2e) couldyou(args ...string) (stdout, stderr string, code int) {
 	var out, errb bytes.Buffer
-	code = couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: e.reqDir, Socket: e.paths.Socket, Every: 20 * time.Millisecond})
+	code = couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: e.reqDir, Addr: e.addr, Every: 20 * time.Millisecond})
 	return out.String(), errb.String(), code
 }
 

@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-func TestEnsureRunningRefusesALongPath(t *testing.T) {
-	dir := "/tmp/" + strings.Repeat("a", 100)
-	err := EnsureRunning(dir)
-	if err == nil || !strings.Contains(err.Error(), "too long") {
+// The relay starts a relay only for the default address.
+func TestEnsureRunningStartsOnlyTheDefault(t *testing.T) {
+	err := EnsureRunning("127.0.0.1:1")
+	if err == nil || !strings.Contains(err.Error(), "only on") {
 		t.Fatalf("got %v", err)
 	}
 }

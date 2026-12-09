@@ -6,10 +6,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -52,7 +52,7 @@ func main() {
 
 // usageText is what `pasteless --help` prints. Each command prints its own flags with
 // `pasteless COMMAND --help`, so this text does not list them: a list would go stale.
-const usageText = `usage: pasteless [--data-dir DIR] [--dir DIR]
+const usageText = `usage: pasteless [--data-dir DIR]
        pasteless COMMAND [flags]
 
 With no command, pasteless is the approval UI. Press ? in it for the keys.
@@ -73,37 +73,32 @@ func usage() {
 	os.Exit(2)
 }
 
-// defaultDir is $XDG_RUNTIME_DIR/pasteless (design 2.4).
-func defaultDir() (string, error) {
-	rt := os.Getenv("XDG_RUNTIME_DIR")
-	if rt == "" {
-		return "", errors.New("XDG_RUNTIME_DIR is not set: use --dir")
-	}
-	return filepath.Join(rt, "pasteless"), nil
-}
-
 func runRelay(args []string) {
 	fs := flag.NewFlagSet("relay", flag.ExitOnError)
-	dir := fs.String("dir", "", "directory of the sockets (default $XDG_RUNTIME_DIR/pasteless)")
+	addr := fs.String("listen", relay.DefaultAddr, "the address to listen on")
+	hosts := fs.String("host", "", "other host names that clients use for this relay, separated by commas")
+	child := fs.Bool("child", false, "stop when the standard input closes (a program that started the relay uses this)")
 	fs.Parse(args)
-	if *dir == "" {
-		d, err := defaultDir()
-		if err != nil {
-			log.Fatalf("pasteless: %v", err)
-		}
-		*dir = d
+	cfg := relay.Config{Addr: *addr, Logf: log.Printf}
+	if *hosts != "" {
+		cfg.Hosts = strings.Split(*hosts, ",")
 	}
-	r := relay.New(relay.Config{Dir: *dir, Logf: log.Printf})
+	r := relay.New(cfg)
 	if err := r.Listen(); err != nil {
 		if errors.Is(err, relay.ErrAlreadyRunning) {
-			log.Fatalf("pasteless: the relay is already running in %s", *dir)
+			log.Fatalf("pasteless: the relay is already running: %v", err)
 		}
 		log.Fatalf("pasteless: %v", err)
 	}
-	p := r.Paths()
-	log.Printf("relay: listening on %s", p.Socket)
+	log.Printf("relay: listening on %s", r.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if *child {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			stop()
+		}()
+	}
 	if err := r.Serve(ctx); err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}

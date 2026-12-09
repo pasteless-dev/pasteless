@@ -14,11 +14,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
@@ -34,31 +34,23 @@ const (
 	maxChains     = 1000
 	maxPolicies   = 10000
 
-	// Host is the host in `auth` on a unix socket (ADR 0046, ADR 0049).
-	Host = "localhost"
+	// DefaultAddr is where the relay listens and where a client connects, unless
+	// the user says otherwise. 7785 is PSTL on a phone keyboard. IANA lists the
+	// port as unassigned (checked 2026-12-09).
+	DefaultAddr = "127.0.0.1:7785"
 )
-
-// Paths is the socket of a relay.
-type Paths struct {
-	Dir    string // $XDG_RUNTIME_DIR/pasteless
-	Socket string // Dir/requesters/relay.sock
-}
-
-// PathsIn returns the socket path for a relay directory. The socket is alone in
-// its directory, so that a sandbox can mount that directory and see nothing else.
-func PathsIn(dir string) Paths {
-	return Paths{Dir: dir, Socket: filepath.Join(dir, "requesters", "relay.sock")}
-}
 
 // Config configures a relay.
 type Config struct {
-	Dir  string
-	Logf func(format string, args ...any) // optional
+	Addr  string                           // the address to listen on: "": DefaultAddr
+	Hosts []string                         // the hosts that `auth` may name, besides the address of the listener
+	Logf  func(format string, args ...any) // optional
 }
 
-// Relay is a local relay.
+// Relay is a relay.
 type Relay struct {
-	paths Paths
+	addr  string
+	hosts map[string]bool
 	logf  func(string, ...any)
 
 	mu       sync.Mutex
@@ -83,69 +75,45 @@ func New(cfg Config) *Relay {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	return &Relay{paths: PathsIn(cfg.Dir), logf: logf,
+	addr := cfg.Addr
+	if addr == "" {
+		addr = DefaultAddr
+	}
+	hosts := map[string]bool{}
+	for _, h := range cfg.Hosts {
+		hosts[strings.ToLower(h)] = true
+	}
+	return &Relay{addr: addr, hosts: hosts, logf: logf,
 		conns: map[uint64]*conn{}, runners: map[string]*conn{},
 		keys:     newKeyStore(),
 		policies: map[policyKey]protocol.PolicyFrame{}}
 }
 
-// Paths returns the socket path.
-func (r *Relay) Paths() Paths { return r.paths }
+// Addr returns the address that the relay listens on. It is the address that the
+// relay was given, until Listen made the listener.
+func (r *Relay) Addr() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.addr
+}
 
 // ErrAlreadyRunning is returned by Listen when a relay answers on the socket.
 var ErrAlreadyRunning = errors.New("relay: already running")
 
-func listenUnix(path string) (net.Listener, error) {
-	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
-		c.Close()
-		return nil, ErrAlreadyRunning
-	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	old := setUmask(0o177)
-	defer setUmask(old)
-	l, err := net.Listen("unix", path)
-	if err != nil {
-		return nil, err
-	}
-	return l, os.Chmod(path, 0o600)
-}
-
-// maxSocketPath is the longest path of a Unix socket on Linux (107 bytes and
-// the final zero byte).
-const maxSocketPath = 107
-
-// Check says whether the path of the socket is short enough. The relay
-// starts in its own process, so a caller that starts it must check first:
-// the caller cannot see the error of that process.
-func (p Paths) Check() error {
-	if len(p.Socket) > maxSocketPath {
-		return fmt.Errorf("relay: the socket path is too long (%d bytes, the most is %d): use a shorter directory: %s",
-			len(p.Socket), maxSocketPath, p.Socket)
-	}
-	return nil
-}
-
-// Listen creates the directories and the socket.
+// Listen opens the port. The `auth` of a client must name this address, or a host
+// in Config.Hosts (ADR 0046).
 func (r *Relay) Listen() error {
-	if err := r.paths.Check(); err != nil {
-		return err
-	}
-	for _, d := range []string{r.paths.Dir, filepath.Dir(r.paths.Socket)} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			return err
-		}
-		if err := os.Chmod(d, 0o700); err != nil {
-			return err
-		}
-	}
-	l, err := listenUnix(r.paths.Socket)
+	l, err := net.Listen("tcp", r.addr)
 	if err != nil {
-		return fmt.Errorf("%s: %w", r.paths.Socket, err)
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("%s: %w", r.addr, ErrAlreadyRunning)
+		}
+		return err
 	}
 	r.mu.Lock()
 	r.listener = l
+	r.addr = l.Addr().String()
+	r.hosts[r.addr] = true
 	r.mu.Unlock()
 	return nil
 }
@@ -170,7 +138,7 @@ func (r *Relay) Serve(ctx context.Context) error {
 	return nil
 }
 
-// Close stops the relay, closes all connections and removes the socket.
+// Close stops the relay and closes all connections.
 func (r *Relay) Close() {
 	r.mu.Lock()
 	if r.closed {
@@ -190,7 +158,6 @@ func (r *Relay) Close() {
 	for _, c := range cs {
 		c.close()
 	}
-	_ = os.Remove(r.paths.Socket)
 }
 
 // ---- connections ----
@@ -415,7 +382,10 @@ func (c *conn) auth(f *protocol.Frame, challenge string) bool {
 	}
 	var a protocol.Auth
 	_, err := env.Open(&a, func(k protocol.KeyID) (*mldsa.PublicKey, bool) { return info.pub, k == id })
-	if err != nil || a.Key != id || a.Challenge != challenge || a.Host != Host {
+	r.mu.Lock()
+	hostOK := r.hosts[a.Host]
+	r.mu.Unlock()
+	if err != nil || a.Key != id || a.Challenge != challenge || !hostOK {
 		c.sendErrorAndClose(f.Ref, protocol.ErrBadSignature, "the proof is not valid for this connection")
 		return false
 	}

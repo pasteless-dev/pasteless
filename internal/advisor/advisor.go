@@ -25,7 +25,7 @@ import (
 // Options are the settings of `pasteless advisor`.
 type Options struct {
 	DataDir    string // "": the default data directory
-	RelayDir   string // the directory of the sockets of the relay
+	RelayAddr  string // the directory of the sockets of the relay
 	StartRelay bool   // start the relay when it does not run
 	Command    Command
 	Logf       func(format string, args ...any)
@@ -83,7 +83,7 @@ func Serve(ctx context.Context, o Options) error {
 	if _, ok := keys.Org().Latest().AdvisorKey(key.KeyID()); !ok {
 		return fmt.Errorf("advisor: the key of this machine (%s) is not an advisor in the organization keyring", key.KeyID())
 	}
-	o.logf("advisor: serving %s", relay.PathsIn(o.RelayDir).Socket)
+	o.logf("advisor: serving %s", o.RelayAddr)
 	pause := time.Second
 	for ctx.Err() == nil {
 		start := time.Now()
@@ -120,16 +120,12 @@ type session struct {
 
 func (a *advisor) run(ctx context.Context) error {
 	if a.o.StartRelay {
-		if err := relay.EnsureRunning(a.o.RelayDir); err != nil {
+		if err := relay.EnsureRunning(a.o.RelayAddr); err != nil {
 			return err
 		}
 	}
-	nc, err := net.DialTimeout("unix", relay.PathsIn(a.o.RelayDir).Socket, 5*time.Second)
+	nc, err := relay.Connect(a.o.RelayAddr, protocol.RoleAdvisor, a.key.Signer(), a.keys.Upload())
 	if err != nil {
-		return err
-	}
-	if err := relay.Start(nc, protocol.RoleAdvisor, a.key.Signer(), a.keys.Upload()); err != nil {
-		nc.Close()
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)

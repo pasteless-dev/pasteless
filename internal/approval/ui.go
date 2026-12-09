@@ -28,7 +28,7 @@ import (
 // Options are the settings of the approval UI.
 type Options struct {
 	DataDir    string
-	RelayDir   string
+	RelayAddr  string
 	StartRelay bool // start a relay when none runs
 	In         io.Reader
 	Out        io.Writer
@@ -81,7 +81,7 @@ func (u *UI) printf(format string, a ...any) { fmt.Fprintf(u.o.Out, format, a...
 // open prepares the UI: the data directory, the keys, the relay and the
 // goroutines that read the relay and the terminal. The caller must call the
 // returned function when it is done.
-func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) {
+func open(ctx context.Context, o Options, reconnect bool) (*UI, context.Context, func(), error) {
 	if o.Wd == "" {
 		wd, err := os.Getwd()
 		if err != nil {
@@ -90,10 +90,10 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 		o.Wd = wd
 	}
 	if o.Spawn == nil {
-		o.Spawn = SpawnProcess(o.DataDir, o.RelayDir)
+		o.Spawn = SpawnProcess(o.DataDir, o.RelayAddr)
 	}
 	if o.SpawnAdvisor == nil {
-		o.SpawnAdvisor = SpawnAdvisorProcess(o.DataDir, o.RelayDir, o.ModelURL)
+		o.SpawnAdvisor = SpawnAdvisorProcess(o.DataDir, o.RelayAddr, o.ModelURL)
 	}
 	if o.Models == nil {
 		o.Models = func(ctx context.Context) ([]string, error) {
@@ -115,26 +115,20 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 	if err := u.identity(); err != nil {
 		return nil, nil, nil, err
 	}
-	if o.StartRelay {
-		if err := relay.EnsureRunning(o.RelayDir); err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	nc, err := net.DialTimeout("unix", relay.PathsIn(o.RelayDir).Socket, 5*time.Second)
+	nc, err := u.dial()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("cannot connect to the relay in %s: %w", o.RelayDir, err)
-	}
-	// The chain of the user makes the device key known to the relay (ADR 0049).
-	userChain := protocol.ChainFrames(u.id.User.Pin(), 1, u.id.User.Envelopes())
-	if err := relay.Start(nc, protocol.RoleDevice, u.id.Device.Signer(), userChain); err != nil {
-		nc.Close()
 		return nil, nil, nil, err
 	}
 	u.nc = nc
 	ctx, cancel := context.WithCancel(ctx)
-	go func() { <-ctx.Done(); nc.Close() }()
+	go func() {
+		<-ctx.Done()
+		u.wmu.Lock()
+		u.nc.Close()
+		u.wmu.Unlock()
+	}()
 	u.frames = make(chan *protocol.Frame, 64)
-	go u.readFrames()
+	go u.readFrames(ctx, reconnect)
 	return u, ctx, func() {
 		cancel()
 		for _, stop := range u.stops {
@@ -143,8 +137,22 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 		if u.advisorStop != nil {
 			u.advisorStop()
 		}
-		nc.Close()
+		u.wmu.Lock()
+		u.nc.Close()
+		u.wmu.Unlock()
 	}, nil
+}
+
+// dial connects to the relay, and starts it first when this program may. The chain of the
+// user makes the device key known to the relay (ADR 0049).
+func (u *UI) dial() (net.Conn, error) {
+	if u.o.StartRelay {
+		if err := relay.EnsureRunning(u.o.RelayAddr); err != nil {
+			return nil, err
+		}
+	}
+	userChain := protocol.ChainFrames(u.id.User.Pin(), 1, u.id.User.Envelopes())
+	return relay.Connect(u.o.RelayAddr, protocol.RoleDevice, u.id.Device.Signer(), userChain)
 }
 
 // Run runs the approval UI until the context ends, the input ends, or the
@@ -153,7 +161,7 @@ func Run(ctx context.Context, o Options) error {
 	if !isTerminal(o.In) || !isTerminal(o.Out) {
 		return errors.New("pasteless needs a terminal")
 	}
-	u, ctx, done, err := open(ctx, o)
+	u, ctx, done, err := open(ctx, o, true)
 	if err != nil {
 		return err
 	}
@@ -213,16 +221,49 @@ func (u *UI) send(f *protocol.Frame) error {
 	return protocol.WriteLine(u.nc, line)
 }
 
-func (u *UI) readFrames() {
+// readFrames reads the relay until the context ends. When the connection drops and reconnect
+// is true, it connects again with a pause that grows to 10 seconds, and sends hello again.
+// It starts a relay when none runs. Otherwise it closes the channel of the frames.
+func (u *UI) readFrames(ctx context.Context, reconnect bool) {
 	defer close(u.frames)
-	br := bufio.NewReaderSize(u.nc, 32<<10)
+	pause := time.Second
 	for {
-		line, err := protocol.ReadLine(br)
-		if err != nil {
+		u.wmu.Lock()
+		nc := u.nc
+		u.wmu.Unlock()
+		br := bufio.NewReaderSize(nc, 32<<10)
+		for {
+			line, err := protocol.ReadLine(br)
+			if err != nil {
+				break
+			}
+			if f, err := protocol.ParseFrame(line); err == nil {
+				u.frames <- f
+			}
+		}
+		if !reconnect {
 			return
 		}
-		if f, err := protocol.ParseFrame(line); err == nil {
-			u.frames <- f
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(pause):
+			}
+			pause = min(pause*2, 10*time.Second)
+			nc, err := u.dial()
+			if err != nil {
+				continue
+			}
+			u.wmu.Lock()
+			u.nc = nc
+			u.wmu.Unlock()
+			if err := u.connect(true); err != nil {
+				nc.Close()
+				continue
+			}
+			pause = time.Second
+			break
 		}
 	}
 }

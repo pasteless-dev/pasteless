@@ -53,7 +53,7 @@ func (l *lab) env() string { return string(l.runnerKey.KeyID()) }
 
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	l := &lab{data: privateDir(t), relayDir: privateDir(t)}
+	l := &lab{data: privateDir(t), relayDir: ""}
 	st, err := store.Open(l.data, true)
 	must(t, err)
 	l.id, err = store.FirstStart(st, "alice", "laptop")
@@ -70,8 +70,9 @@ func newLab(t *testing.T) *lab {
 	pub, x = l.advisorKey.PublicKeys()
 	must(t, l.id.AddLocalAdvisor("gpu-box", pub, x))
 	must(t, runner.WriteOrgFile(ad, l.id.Org.Pin()))
-	r := relay.New(relay.Config{Dir: l.relayDir, Logf: t.Logf})
+	r := relay.New(relay.Config{Addr: "127.0.0.1:0", Logf: t.Logf})
 	must(t, r.Listen())
+	l.relayDir = r.Addr()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { r.Serve(ctx); close(done) }()
@@ -84,7 +85,7 @@ func (l *lab) startAdvisor(t *testing.T, script string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- Serve(ctx, Options{DataDir: l.data, RelayDir: l.relayDir, Logf: t.Logf,
+		done <- Serve(ctx, Options{DataDir: l.data, RelayAddr: l.relayDir, Logf: t.Logf,
 			Command: Command{Argv: []string{"sh", "-c", script}, Timeout: 5 * time.Second}})
 	}()
 	t.Cleanup(func() { cancel(); <-done })
@@ -98,12 +99,12 @@ type fakeRunner struct {
 
 func (l *lab) connectRunner(t *testing.T) *fakeRunner {
 	t.Helper()
-	nc, err := net.Dial("unix", relay.PathsIn(l.relayDir).Socket)
+	nc, err := net.Dial("tcp", l.relayDir)
 	must(t, err)
 	t.Cleanup(func() { nc.Close() })
 	up := protocol.ChainFrames(l.id.User.Pin(), 1, l.id.User.Envelopes())
 	up = append(up, protocol.ChainFrames(l.id.Org.Pin(), 1, l.id.Org.Envelopes())...)
-	must(t, relay.Start(nc, protocol.RoleRunner, l.runnerKey.Signer(), up))
+	must(t, relay.Start(nc, l.relayDir, protocol.RoleRunner, l.runnerKey.Signer(), up))
 	r := &fakeRunner{t: t, nc: nc, br: bufio.NewReader(nc)}
 	r.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner, Env: l.env(), Keyrings: []protocol.KeyringRef{}}})
 	return r

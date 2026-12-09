@@ -20,7 +20,7 @@ sock=pl-sandbox-$$
 
 cleanup() {
 	tmux -L "$sock" kill-server 2>/dev/null || true
-	pkill -f "pasteless relay --dir $run" 2>/dev/null || true
+	pkill -f "pasteless relay --child" 2>/dev/null || true
 	# The volumes of this test, and only them: their names have plt-.
 	"$RUNTIME" volume ls -q 2>/dev/null | grep '^pasteless-plt-' | xargs -r "$RUNTIME" volume rm >/dev/null 2>&1 || true
 	rm -rf "$tmp"
@@ -101,14 +101,13 @@ check() {
 		echo "gitconfig=$(echo x >>"$gd/config" 2>/dev/null && echo writable || echo read-only)"
 		echo "hooks=$(touch "$gd/hooks/pre-commit" 2>/dev/null && echo writable || echo read-only)"
 		echo "git=$(git status >/dev/null 2>&1 && echo works || echo broken)"
-		echo "socket=$(rm -f /run/pasteless/relay.sock 2>/dev/null && echo removable || echo kept)"
 		echo "project=$(touch newfile 2>/dev/null && echo writable || echo read-only)"
 		echo "home=$(cat ~/kept 2>/dev/null || echo new)"
 		echo mark >~/kept
 		echo "runtime=$(ls /var/run/docker.sock /run/podman/podman.sock 2>/dev/null | wc -l)"
 	' 2>&1) || { echo "FAIL: the container did not run in $1"; echo "$out"; exit 1; }
 	for want in "git version" "envrc=read-only" "gitconfig=read-only" "hooks=read-only" \
-		"git=works" "socket=kept" "project=writable" "runtime=0" "$2"; do
+		"git=works" "project=writable" "runtime=0" "$2"; do
 		echo "$out" | grep -qF -- "$want" || { echo "FAIL: no \"$want\" in $1"; echo "$out"; exit 1; }
 	done
 }
@@ -117,5 +116,4 @@ check "$tmp/plt-wt" home=new  # another project has its own volume
 check "$tmp/plt-proj" home=mark
 check "$tmp/plt-wt" home=mark
 
-[ -S "$run/pasteless/requesters/relay.sock" ] || fail "the socket is gone"
 echo "sandbox test ($RUNTIME): ok"

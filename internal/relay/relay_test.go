@@ -2,8 +2,8 @@ package relay
 
 import (
 	"crypto/hpke"
+	"errors"
 	"net"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,56 +13,19 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
-func TestSocketAndPermissions(t *testing.T) {
-	_, p := start(t)
-	st, err := os.Stat(p.Socket)
-	if err != nil || st.Mode().Perm() != 0o600 || st.Mode()&os.ModeSocket == 0 {
-		t.Errorf("%s: %v %v", p.Socket, st, err)
-	}
-	for _, d := range []string{p.Dir, p.Dir + "/requesters"} {
-		if st, _ := os.Stat(d); st.Mode().Perm() != 0o700 {
-			t.Errorf("%s: %v", d, st.Mode())
-		}
-	}
-	// The directory that sandboxes mount holds only the socket.
-	es, _ := os.ReadDir(p.Dir + "/requesters")
-	if len(es) != 1 || es[0].Name() != "relay.sock" {
-		t.Errorf("requesters dir: %v", es)
-	}
-}
-
-func TestSocketPathTooLong(t *testing.T) {
-	r := New(Config{Dir: "/tmp/" + strings.Repeat("a", 100)})
-	err := r.Listen()
-	if err == nil || !strings.Contains(err.Error(), "too long") {
-		t.Fatalf("%v", err)
-	}
-	if _, statErr := os.Stat("/tmp/" + strings.Repeat("a", 100)); statErr == nil {
-		t.Error("made a directory before the check")
-	}
-}
-
-func TestSecondRelayAndStaleSocket(t *testing.T) {
-	r, p := start(t)
-	r2 := New(Config{Dir: p.Dir})
-	if err := r2.Listen(); err == nil || !strings.Contains(err.Error(), "already running") {
+func TestSecondRelay(t *testing.T) {
+	_, addr := start(t)
+	r2 := New(Config{Addr: addr})
+	if err := r2.Listen(); !errors.Is(err, ErrAlreadyRunning) {
 		t.Fatalf("second relay: %v", err)
 	}
-	r.Close()
-	// A stale socket file does not stop a new relay.
-	os.WriteFile(p.Socket, nil, 0o600)
-	r3 := New(Config{Dir: p.Dir})
-	if err := r3.Listen(); err != nil {
-		t.Fatalf("stale: %v", err)
-	}
-	r3.Close()
 }
 
 // The relay sends a challenge first. A key that no keyring has, a wrong proof
 // and a role that does not fit the key close the connection (ADR 0049).
 func TestAuth(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 
 	proof := func(c *client, k *store.KeyPair, host, challenge string, role protocol.Role) {
 		env, err := protocol.SignAuth(k.Signer(), host, challenge, role)
@@ -78,29 +41,29 @@ func TestAuth(t *testing.T) {
 	}
 
 	t.Run("a key that no keyring has", func(t *testing.T) {
-		c := dialRaw(t, p.Socket)
+		c := dialRaw(t, addr)
 		ch := c.challenge()
-		proof(c, newKeys(t), Host, ch, protocol.RoleRunner)
+		proof(c, newKeys(t), w.addr, ch, protocol.RoleRunner)
 		c.expectError(protocol.ErrUnknownKey)
 		c.expectClosed()
 	})
 	t.Run("a key of a keyring that the relay has not got yet", func(t *testing.T) {
-		c := dialRaw(t, p.Socket)
+		c := dialRaw(t, addr)
 		ch := c.challenge()
-		proof(c, w.run, Host, ch, protocol.RoleRunner)
+		proof(c, w.run, w.addr, ch, protocol.RoleRunner)
 		c.expectError(protocol.ErrUnknownKey)
 		c.expectClosed()
 	})
 	t.Run("a proof for another challenge", func(t *testing.T) {
-		c := dialRaw(t, p.Socket)
+		c := dialRaw(t, addr)
 		c.challenge()
 		upload(c)
-		proof(c, w.run, Host, strings.Repeat("a", 64), protocol.RoleRunner)
+		proof(c, w.run, w.addr, strings.Repeat("a", 64), protocol.RoleRunner)
 		c.expectError(protocol.ErrBadSignature)
 		c.expectClosed()
 	})
 	t.Run("a proof for another host", func(t *testing.T) {
-		c := dialRaw(t, p.Socket)
+		c := dialRaw(t, addr)
 		ch := c.challenge()
 		upload(c)
 		proof(c, w.run, "other.example", ch, protocol.RoleRunner)
@@ -108,31 +71,31 @@ func TestAuth(t *testing.T) {
 		c.expectClosed()
 	})
 	t.Run("a proof that another connection signed", func(t *testing.T) {
-		a := dialRaw(t, p.Socket)
+		a := dialRaw(t, addr)
 		a.challenge()
-		b := dialRaw(t, p.Socket)
+		b := dialRaw(t, addr)
 		ch := b.challenge()
 		upload(a)
 		upload(b)
 		// A proof for the challenge of b, sent on a.
-		proof(a, w.run, Host, ch, protocol.RoleRunner)
+		proof(a, w.run, w.addr, ch, protocol.RoleRunner)
 		a.expectError(protocol.ErrBadSignature)
 		a.expectClosed()
 	})
 	t.Run("a role that does not fit the key", func(t *testing.T) {
-		c := dialRaw(t, p.Socket)
+		c := dialRaw(t, addr)
 		ch := c.challenge()
 		upload(c)
-		proof(c, w.run, Host, ch, protocol.RoleDevice)
+		proof(c, w.run, w.addr, ch, protocol.RoleDevice)
 		c.expectError(protocol.ErrForbidden)
 		c.expectClosed()
 	})
 	t.Run("auth twice", func(t *testing.T) {
-		c := dialRaw(t, p.Socket)
+		c := dialRaw(t, addr)
 		ch := c.challenge()
 		upload(c)
-		proof(c, w.run, Host, ch, protocol.RoleRunner)
-		proof(c, w.run, Host, ch, protocol.RoleRunner)
+		proof(c, w.run, w.addr, ch, protocol.RoleRunner)
+		proof(c, w.run, w.addr, ch, protocol.RoleRunner)
 		c.expectError(protocol.ErrBadFrame)
 		c.expectClosed()
 	})
@@ -142,20 +105,20 @@ func TestAuth(t *testing.T) {
 			"environment of a key":  {Protocol: []int{1}, Role: protocol.RoleRunner, Env: "prod"},
 			"environment of anyone": {Protocol: []int{1}, Role: protocol.RoleRunner, Env: string(newKeys(t).KeyID())},
 		} {
-			c := dialRaw(t, p.Socket)
+			c := dialRaw(t, addr)
 			ch := c.challenge()
 			upload(c)
-			proof(c, w.run, Host, ch, protocol.RoleRunner)
+			proof(c, w.run, w.addr, ch, protocol.RoleRunner)
 			c.send(&protocol.Frame{Hello: h})
 			c.expectError(protocol.ErrForbidden)
 			c.expectClosed()
 			_ = name
 		}
 		// An encryption key that is not the key of the device.
-		c := dialRaw(t, p.Socket)
+		c := dialRaw(t, addr)
 		ch := c.challenge()
 		upload(c)
-		proof(c, w.id.Device, Host, ch, protocol.RoleDevice)
+		proof(c, w.id.Device, w.addr, ch, protocol.RoleDevice)
 		c.send(&protocol.Frame{Hello: w.hello(protocol.RoleDevice, newKeys(t))})
 		c.expectError(protocol.ErrForbidden)
 		c.expectClosed()
@@ -168,10 +131,10 @@ func TestAuth(t *testing.T) {
 }
 
 func TestHelloRules(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	t.Run("a frame before hello", func(t *testing.T) {
-		c := dialRaw(t, p.Socket)
+		c := dialRaw(t, addr)
 		c.challenge()
 		c.send(&protocol.Frame{Environments: &protocol.Empty{}})
 		c.expectError(protocol.ErrBadFrame)
@@ -189,7 +152,7 @@ func TestHelloRules(t *testing.T) {
 		c.expectClosed()
 	})
 	t.Run("garbage", func(t *testing.T) {
-		c := dialRaw(t, p.Socket)
+		c := dialRaw(t, addr)
 		c.challenge()
 		protocol.WriteLine(c.nc, []byte(`{"hello":{"protocol":[1],"role":"requester","keyrings":null},"x":1}`))
 		c.expectError(protocol.ErrBadFrame)
@@ -205,7 +168,7 @@ func TestHelloRules(t *testing.T) {
 		if testing.Short() {
 			t.Skip("waits for the hello timeout")
 		}
-		c := dialRaw(t, p.Socket)
+		c := dialRaw(t, addr)
 		c.challenge()
 		c.nc.SetReadDeadline(time.Now().Add(helloTimeout + 3*time.Second))
 		if _, err := protocol.ReadLine(c.br); err == nil {
@@ -218,8 +181,8 @@ func TestHelloRules(t *testing.T) {
 
 // A second connection with the same key replaces the first (ADR 0049).
 func TestNewestConnectionWins(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	old := w.runner()
 	settle()
 	fresh := w.runner()
@@ -241,8 +204,8 @@ func TestNewestConnectionWins(t *testing.T) {
 }
 
 func TestRequestAndStatus(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	run := w.runner()
 	req := w.requester()
 	other := w.requester()
@@ -277,8 +240,8 @@ func TestRequestAndStatus(t *testing.T) {
 }
 
 func TestOffline(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	req := w.requester()
 	dev := w.device()
 	settle()
@@ -301,8 +264,8 @@ func TestOffline(t *testing.T) {
 }
 
 func TestForbiddenFrames(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	req := w.requester()
 	run := w.runner()
 	dev := w.device()
@@ -338,8 +301,8 @@ func TestForbiddenFrames(t *testing.T) {
 }
 
 func TestReviewsGoToTheirDevices(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	d2, d3 := newKeys(t), newKeys(t)
 	w.addDevice(d2, "d2")
 	w.addDevice(d3, "d3")
@@ -359,8 +322,8 @@ func TestReviewsGoToTheirDevices(t *testing.T) {
 }
 
 func TestDecisionAndQuestionsGoToTheRunner(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	run := w.runner()
 	dev := w.device()
 	req := w.requester()
@@ -405,9 +368,9 @@ func TestDecisionAndQuestionsGoToTheRunner(t *testing.T) {
 
 // A key reaches only the keyrings of its own groups (ADR 0049).
 func TestGroupsAreSeparate(t *testing.T) {
-	_, p := start(t)
-	a := newWorld(t, p, "alice")
-	b := newWorld(t, p, "bob")
+	_, addr := start(t)
+	a := newWorld(t, addr, "alice")
+	b := newWorld(t, addr, "bob")
 	runA, runB := a.runner(), b.runner()
 	devA, devB := a.device(), b.device()
 	reqA, reqB := a.requester(), b.requester()
@@ -465,8 +428,8 @@ func TestGroupsAreSeparate(t *testing.T) {
 
 // A client with no proof can only join and ask for keyrings (ADR 0049).
 func TestAnonymous(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	dev := w.device()
 	run := w.runner()
 	settle()
@@ -502,8 +465,8 @@ func TestAnonymous(t *testing.T) {
 }
 
 func TestKeyringCopies(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	dev := w.device()
 	req := w.requester()
 	settle()
@@ -550,7 +513,7 @@ func TestKeyringCopies(t *testing.T) {
 
 	// Bad copies. A version that is not signed by an allowed key: a new chain with one
 	// signature that is wrong for the pin does not get in.
-	other := newWorld(t, p, "mallory")
+	other := newWorld(t, addr, "mallory")
 	bad := other.id.User.Envelopes()[0]
 	payload, _ := bad.Bytes()
 	pinBad := protocol.HashOf(bad.PayloadType, payload)
@@ -562,7 +525,7 @@ func TestKeyringCopies(t *testing.T) {
 	dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: userPin, From: len(userEnvs) + 2, Versions: []protocol.Envelope{other.id.User.Envelopes()[1]}}})
 	dev.expectError(protocol.ErrBadRequest)
 	// An organization chain before the user chains of its members is not verified.
-	fresh := newWorld(t, p, "carol")
+	fresh := newWorld(t, addr, "carol")
 	orgFrame := protocol.ChainFrames(fresh.id.Org.Pin(), 1, fresh.id.Org.Envelopes())[0]
 	dev.send(orgFrame)
 	dev.expectError(protocol.ErrBadRequest)
@@ -604,8 +567,8 @@ func TestKeyringCopies(t *testing.T) {
 // The answer to `keyring` is split in frames of at most MaxLine bytes. A
 // signature of ML-DSA-44 is 2.4 KB, so 30 versions do not fit in one frame.
 func TestKeyringAnswerIsSplitInFrames(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	for i := 0; i < 30; i++ {
 		w.addRequester(newKeys(t))
 	}
@@ -635,8 +598,8 @@ func TestKeyringAnswerIsSplitInFrames(t *testing.T) {
 
 // A key that a new version of a keyring removes loses its connection (ADR 0049).
 func TestRemovedKeyIsDisconnected(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	dev := w.device()
 	req := w.requester()
 	settle()
@@ -646,18 +609,18 @@ func TestRemovedKeyIsDisconnected(t *testing.T) {
 	req.expectError(protocol.ErrUnknownKey)
 	req.expectClosed()
 	// The key cannot connect again.
-	c := dialRaw(t, p.Socket)
+	c := dialRaw(t, addr)
 	ch := c.challenge()
-	env, _ := protocol.SignAuth(w.req.Signer(), Host, ch, protocol.RoleRequester)
+	env, _ := protocol.SignAuth(w.req.Signer(), w.addr, ch, protocol.RoleRequester)
 	c.send(&protocol.Frame{Auth: &protocol.AuthFrame{Envelope: env}})
 	c.expectError(protocol.ErrUnknownKey)
 }
 
 func TestConnectionLimit(t *testing.T) {
-	_, p := start(t)
+	_, addr := start(t)
 	var cs []net.Conn
 	for i := 0; i < MaxConns+5; i++ {
-		nc, err := net.Dial("unix", p.Socket)
+		nc, err := net.Dial("tcp", addr)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -692,8 +655,8 @@ func TestConnectionLimit(t *testing.T) {
 
 // The queue of a connection is limited in bytes, not only in frames (ADR 0042).
 func TestSlowClientIsClosedByBytes(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	run := w.runner()
 	slow := w.device() // never reads
 	settle()
@@ -702,7 +665,7 @@ func TestSlowClientIsClosedByBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < 60; i++ { // 60 frames of 130 KB are more than any socket buffer and the queue hold
+	for i := 0; i < 400; i++ { // 400 frames of 130 KB are more than a TCP buffer and the queue hold
 		run.send(&protocol.Frame{Sealed: big})
 	}
 	n := 0
@@ -715,14 +678,14 @@ func TestSlowClientIsClosedByBytes(t *testing.T) {
 		}
 		n++
 	}
-	if n >= 40 {
+	if n >= 300 {
 		t.Errorf("the slow device got %d frames of 130 KB", n)
 	}
 }
 
 func TestSlowClientIsClosed(t *testing.T) {
-	_, p := start(t)
-	w := newWorld(t, p, "alice")
+	_, addr := start(t)
+	w := newWorld(t, addr, "alice")
 	run := w.runner()
 	slow := w.device() // never reads
 	settle()
@@ -749,7 +712,7 @@ func TestSlowClientIsClosed(t *testing.T) {
 		}
 		n++
 	}
-	if n > queueSize+200 {
+	if n >= 5000 { // the buffers of the kernel hold some frames, but not all
 		t.Errorf("the slow device got %d frames", n)
 	}
 	// The relay must still serve others.

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
 )
 
 // Loop connects a Core to a relay (design 2.4, ADR 0007, ADR 0012). It sends
@@ -78,10 +77,6 @@ func (l *Loop) Run(ctx context.Context) error {
 		nc.Close()
 	}()
 
-	// The chains make the key of the runner known to the relay (ADR 0049).
-	if err := relay.Start(nc, protocol.RoleRunner, l.Core.Key.Signer(), l.Keys.Upload()); err != nil {
-		return err
-	}
 	o := l.Keys.Org()
 	hello := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner, Env: l.Core.Env,
 		Keyrings: []protocol.KeyringRef{{Pin: o.Pin(), Version: o.Version()}}}

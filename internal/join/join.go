@@ -14,21 +14,19 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/keyring"
 	"github.com/pasteless-dev/pasteless/internal/policy"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
 // Options are the settings of `pasteless join`.
 type Options struct {
-	DataDir  string // "": the default data directory
-	RelayDir string // the directory of the sockets of the relay
-	Socket   string // the socket of the requesters. "": PASTELESS_SOCKET, then RelayDir
-	Name     string // a device: its name. "": the name of the host
-	Out      io.Writer
-	Wait     time.Duration // how long to wait for the approval. 0: 60 seconds
-	Every    time.Duration // the time between two questions. 0: 1 second
-	Now      func() time.Time
+	DataDir   string // "": the default data directory
+	RelayAddr string // the directory of the sockets of the relay
+	Name      string // a device: its name. "": the name of the host
+	Out       io.Writer
+	Wait      time.Duration // how long to wait for the approval. 0: 60 seconds
+	Every     time.Duration // the time between two questions. 0: 1 second
+	Now       func() time.Time
 }
 
 func (o *Options) now() time.Time {
@@ -42,16 +40,6 @@ func (o *Options) printf(format string, a ...any) {
 	if o.Out != nil {
 		fmt.Fprintf(o.Out, format, a...)
 	}
-}
-
-func (o *Options) socket() string {
-	if o.Socket != "" {
-		return o.Socket
-	}
-	if v := os.Getenv("PASTELESS_SOCKET"); v != "" {
-		return v
-	}
-	return relay.PathsIn(o.RelayDir).Socket
 }
 
 func truncate(s string, n int) string {
@@ -184,7 +172,7 @@ func joinDevice(ctx context.Context, o *Options, iv *invite.Invite) error {
 	}
 	name = truncate(name, invite.MaxName)
 
-	c, err := dial(o.socket())
+	c, err := dial(o.RelayAddr)
 	if err != nil {
 		return err
 	}
@@ -353,7 +341,7 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) (err error) 
 		return err
 	}
 
-	c, err := dial(o.socket())
+	c, err := dial(o.RelayAddr)
 	if err != nil {
 		return err
 	}
@@ -415,7 +403,7 @@ func joinAdvisor(ctx context.Context, o *Options, iv *invite.Invite) error {
 	if err != nil {
 		return err
 	}
-	c, err := dial(o.socket())
+	c, err := dial(o.RelayAddr)
 	if err != nil {
 		return err
 	}
