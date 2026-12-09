@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/relay"
+
 	"github.com/pasteless-dev/pasteless/internal/runner"
 )
 
@@ -17,7 +19,6 @@ import (
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	dataDir := fs.String("data-dir", "", "the data directory (default $PASTELESS_DATA_DIR, $STATE_DIRECTORY, or ~/.local/share/pasteless)")
-	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
 	policyFile := fs.String("policy", "", "a local policy file that can only narrow the signed policy")
 	timeout := fs.Int("run-timeout", 600, "the time limit of a command, in seconds")
 	adviceTimeout := fs.Duration("advice-timeout", runner.DefaultAdviceTimeout, "how long the runner waits for the advice of the advisors")
@@ -37,14 +38,7 @@ func runServe(args []string) {
 	if *adviceTimeout < time.Second {
 		log.Fatal("pasteless: --advice-timeout must be at least 1s")
 	}
-	if *relayDir == "" {
-		d, err := defaultDir()
-		if err != nil {
-			log.Fatalf("pasteless: %v", err)
-		}
-		*relayDir = d
-	}
-	opts := runner.ServeOptions{ID: fs.Arg(0), DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true,
+	opts := runner.ServeOptions{ID: fs.Arg(0), DataDir: *dataDir, RelayAddr: relay.Address(), StartRelay: true,
 		LocalPolicy: *policyFile, RunTimeout: time.Duration(*timeout) * time.Second, AuditLog: *auditLog, AdviceTimeout: *adviceTimeout, Logf: log.Printf}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

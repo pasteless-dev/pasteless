@@ -14,7 +14,7 @@ export XDG_RUNTIME_DIR=$run
 
 cleanup() {
 	tmux -L "$sock" kill-server 2>/dev/null || true
-	pkill -f "pasteless relay --dir $run" 2>/dev/null || true
+	pkill -f "pasteless relay --child" 2>/dev/null || true
 	pkill -f "pasteless advisor --data-dir $adv" 2>/dev/null || true
 	pkill -f "python3 $tmp/model.py" 2>/dev/null || true
 	rm -rf "$tmp"

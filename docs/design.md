@@ -159,11 +159,9 @@ stops when the UI stops. A runner knows a new advisor after 30 seconds at most (
 bigger organization, an admin invites the advisor.
 
 `pasteless serve [ID]` starts a runner that does not depend on an
-approval UI. When `$XDG_RUNTIME_DIR` exists, it connects to the relay,
-and starts the relay if no relay runs. When it does not exist, for
-example for a systemd system service, the runner connects only to
-pasteless.dev. A sandbox on that machine then reaches it through
-pasteless.dev too.
+approval UI. It connects to the relay, and starts the relay if no relay
+runs and the address is the default (section 2.4). For a systemd system
+service, the admin sets `PASTELESS_RELAY` to the relay of the machine.
 
 - **The ID.** `ID` is the key ID of a runner of the data directory. It
   must name a runner that exists. Else `serve` stops with an error. It never makes a
@@ -245,19 +243,19 @@ The relay does on one machine what pasteless.dev does between
 machines: it forwards messages that it cannot read, make or change.
 
 ```
-                          ┌────────────────────────────────┐
- sandbox A ── couldyou ──▶│ requesters.sock   runners.sock │◀── runner chmd@laptop-3f9a1c
- sandbox B ── couldyou ──▶│                                │◀── runner chmd@laptop-8b2e07
-                          │     relay           ui.sock    │◀── approval UI
-                          │                 advisors.sock  │◀── advisor
-                          └────────────────────────────────┘
+ sandbox A ── couldyou ──▶ ┐
+ sandbox B ── couldyou ──▶ │   127.0.0.1:7785    ┌──────────────────┐
+ runner chmd@laptop-3f9a1c ─▶ ├──── TCP ─────▶ │      relay       │
+ runner chmd@laptop-8b2e07 ─▶ │                 └──────────────────┘
+ approval UI ─────────────▶ │
+ advisor ─────────────────▶ ┘
 ```
 
-- **One relay for each user on each machine.** It keeps nothing on
+- **One relay for each machine, for all its users.** It keeps nothing on
   disk. In memory, it keeps only:
-  - the table of connections: the environment of each runner, the
-    keys of each approval UI and the key of each advisor, from their
-    `hello`, and for each advisor a flag: idle or busy (ADR 0021);
+  - the table of connections: the key of each connection, its role, the
+    environment of each runner, the keys of each approval UI, and for each
+    advisor a flag: idle or busy (ADR 0021);
   - copies of keyrings and policies (below);
   - the number of each connection (`conn`, ADR 0007). It adds it when it
     forwards a request or a question to a runner. The runner copies it
@@ -268,24 +266,36 @@ machines: it forwards messages that it cannot read, make or change.
   belong to the runner. When it restarts, nothing is lost. The runners
   and the approval UIs connect again and send their keyrings, and a
   `couldyou` that waited uses `--resume`.
-- **Four sockets, one for each kind of client.** The socket decides
-  the role of a connection. Nothing else does.
-  - `$XDG_RUNTIME_DIR/pasteless/requesters/requesters.sock` is for
-    `couldyou`. It is alone in its directory, because sandboxes mount
-    that directory (section 3.5). It is the only socket that sandboxes
-    see. On it, a client can only send requests and `join` messages,
-    and ask `hello`, `wait`, `get`, `keyring` and `environments`.
-  - `$XDG_RUNTIME_DIR/pasteless/runners.sock` is for runners.
-  - `$XDG_RUNTIME_DIR/pasteless/ui.sock` is for approval UIs.
-  - `$XDG_RUNTIME_DIR/pasteless/advisors.sock` is for advisors (ADR 0017).
-  Each client sends the same `hello` as to pasteless.dev, with its
-  role. The relay refuses a `hello` whose role is not the role of the
-  socket. Sandboxes never see `runners.sock`, `ui.sock` and
-  `advisors.sock`, and the bwrap sandbox of each command hides them
-  (section 5.14). Thus an agent cannot connect as a runner and take the
-  name of an environment, connect as an approval UI, or connect as an
-  advisor and read reviews. Later, `runners.sock` can
-  be open to runners of other unix users, without `ui.sock`.
+- **One TCP port.** The default address is `127.0.0.1:7785`. The port is PSTL on
+  a phone keyboard. IANA lists it as unassigned [checked 2026-12-09]. The
+  client and the relay hold the address in one place. `PASTELESS_RELAY` names
+  another address for a client. `host:port` is plain TCP. `tls://host:port` is
+  TLS, verified with the system roots. `pasteless relay --listen ADDR` makes a
+  relay listen on another address. The relay has no TLS and no certificate.
+- **Each connection proves a key (ADR 0049, ADR 0046).** The relay sends a
+  `challenge` frame first. A client with a key sends the chains of its keyrings
+  that the relay may not have, and then `auth`: a signature over the challenge,
+  the role and the address that it dialed, by its key. `pasteless relay --host`
+  names more addresses for a relay behind a proxy. The relay verifies the
+  chains, and finds the key in a keyring. If it finds none, it answers
+  `unknown-key` and closes the connection. A wrong signature or host gets
+  `bad-signature`. A client that gets no `challenge` stops with an error.
+- **The role comes from the key.** A device or a requester key is in a user
+  keyring. A runner key or an advisor key is in an organization keyring. The
+  relay refuses a `hello` whose role is not the role of the key, or whose `env`
+  is not the key ID of the runner (ADR 0048). Thus a process with no key in a
+  keyring cannot connect as a runner, an approval UI or an advisor, and it cannot
+  take the name of an environment. A new connection with a key replaces the old
+  connection with the same key.
+- **A client with no key can only join.** It skips `auth` and sends `hello`.
+  It can then send `join`, `keyring` and `keyrings`, and nothing else. This is
+  how a requester or a device that has no key in a keyring joins (ADR 0011).
+- **It routes inside one group.** A group is a keyring, named by its pin. A
+  device or a requester is in the group of its user keyring, and in the group of
+  each organization that lists the user as a member, unless the organization
+  excludes the key. A runner or an advisor is in the group of its
+  organization. The relay forwards a frame only between connections that share
+  a group. Thus the users of one machine do not see each other.
 - **It routes with the fields in clear** of the sealed envelope
   (`type`, `env`, `to`), and with what each client said in its
   `hello`, as pasteless.dev does:
@@ -303,57 +313,41 @@ machines: it forwards messages that it cannot read, make or change.
     runner by `conn`. With no such advisor, the relay answers
     `no-advisor`, and with advisors that are all busy it answers `busy`,
     at once (ADR 0021);
-  - a `join` goes to all the connected approval UIs. Only the one that
-    made the invite can verify its secret.
-- **It keeps copies of keyrings and policies, as pasteless.dev does.**
-  They are public and signed. When an approval UI or a runner connects,
-  it sends the keyring chains and the policies that it has. When an
-  approval UI signs a new version or a new policy, or gets one from
-  pasteless.dev, it sends it to the relay too. The relay keeps each
-  whole chain, from version 1, because a reader verifies a chain from
-  its pin. For each environment, it keeps the newest policy. It answers
-  the `keyring` question from its copies. Clients send their chains and
-  policies to pasteless.dev in the same way.
-- **It verifies no signature.** It does not verify the `hello` of a
-  client, and it does not verify the keyrings and policies that it
-  keeps. Each
-  reader verifies a chain from its own pin, and the endpoints verify
-  everything that gives authority. A wrong `hello` can only send a
-  message to the wrong place. A wrong copy is refused by its reader.
+  - a `join` goes to all the connected approval UIs of the keyring that it
+    names, from any client. Only the one that made the invite can verify its
+    secret.
+- **It keeps verified copies of keyrings and policies.**
+  They are public and signed. A client sends the keyring chains and the
+  policies that it has. The relay verifies each chain from version 1
+  (section 5.3), accepts a keyring from any client, and keeps the whole chain,
+  because a reader verifies a chain from its pin. An organization chain needs the
+  user chains of its members first. For each environment, it keeps the newest
+  policy. It answers the `keyring` question from its copies. Clients send their
+  chains and policies to pasteless.dev in the same way. Each reader still
+  verifies a chain from its own pin.
+- **It does not fight a flood.** A client can send many keyrings. Limiting them
+  is open (`docs/todo.md`).
 - **What a broken relay can do:** delay, drop or send a message to the
-  wrong place, as pasteless.dev can. Only a process of the same user
-  can replace it, and that process already has the shell of the user.
-- **Runners of other unix users** on the same machine (for example a
-  runner as `deploy` on a laptop) cannot reach the relay of the user.
-  In version 1, they connect to pasteless.dev.
-- **The relay is local only** in version 1. Runners and approval UIs
-  connect to pasteless.dev themselves.
-
-### 2.5 Starting the relay (proposed, ADR 0049)
-
-This section describes the relay on one TCP port. It applies when the user
-accepts ADR 0049. Until then, the relay listens on the sockets of section 2.4.
-
-- **The default address is `127.0.0.1:7785`.** The port is PSTL on a phone
-  keyboard. IANA lists it as unassigned [checked 2026-12-09]. The client and the
-  relay hold the address in one place.
-- **A program that needs the relay starts it if none runs.** It connects to the
-  address of the relay. If nothing answers, and the address is the default, the
-  program starts `pasteless relay` as a child process. The relay stops when its
-  parent stops. The program then connects. If two programs start a relay
-  together, one bind fails, and that program connects to the other relay. The
-  bind is the lock.
+  wrong place, as pasteless.dev can. It cannot read, make or change a message.
+- **Plain TCP shows metadata.** A host that can sniff the network sees
+  environment IDs, key IDs and sizes. For a relay on a LAN, put a TLS terminator
+  in front of it, or use a VPN or a tunnel, and connect with `tls://host:port`.
+- **A program starts the relay if none runs.** A program that needs the relay
+  connects to its address. If nothing answers, and the address is the default,
+  the program starts `pasteless relay --child` as a child process. The relay
+  stops when its parent stops. If two programs start a relay together, one bind
+  fails, and that program connects to the other relay. The bind is the lock.
 - **A relay that stops is replaced.** The runners, the approval UIs and the
-  advisors that lose the connection connect again, start a relay if none runs, and
-  send their keyrings. The relay keeps nothing else.
+  advisors that lose the connection connect again with a pause that grows to
+  10 seconds, start a relay if none runs, and send their keyrings. The relay
+  keeps nothing else.
 - **A program never starts a relay for another address.** A relay that must run
   all the time, for example on a LAN, is a service that the admin configures with
   the launcher of the host, for example systemd. If nothing answers at that
   address, the program stops with an error.
-- **Plain TCP shows metadata.** A host that can sniff the network sees
-  environment IDs, key IDs and sizes. For a relay on a LAN, put a TLS terminator
-  in front of it, or use a VPN or a tunnel. The client connects with
-  `tls://host:port`.
+- **A relay is local in version 1.** The relay of a LAN serves the hosts of that
+  LAN. Runners and approval UIs connect to pasteless.dev themselves for the
+  other hosts.
 
 ## 3. Threat model
 
@@ -379,7 +373,7 @@ In order of importance:
 | Actor | Examples | What it can do |
 |---|---|---|
 | **The agent** | A model mistake. A prompt injection in a web page, an issue or a dependency. A compromised agent provider. | It can send any request with its requester key. It can read its requester key. It can write in the directories that its sandbox mounts. It can send many requests to learn from the results. |
-| **A third party who acts as the agent or as the user** | A process that reaches `requesters.sock`. A key stolen from a sandbox or a host. | It can send messages to a runner, through the relay or pasteless.dev. |
+| **A third party who acts as the agent or as the user** | A process that reaches the port of the relay. A key stolen from a sandbox or a host. | It can send messages to a runner, through the relay or pasteless.dev. |
 | **pasteless.dev, compromised** | A breach of its servers. A compromise of its operator. | It can delay, drop or replay any message between machines. It can give a wrong keyring version. It can try to give a wrong key. It sees metadata. |
 | **A stolen device** | A lost laptop with an unlocked approval UI. | It can sign decisions and changes to the user keyring of its user, until pasteless.dev blocks its key or a signed removal reaches the runners. |
 | **A modified approval UI** | A user who changes the code of their own approval UI. | It can sign any decision with its device key. It can say anything about how it decided. |
@@ -421,8 +415,7 @@ In order of importance:
    variations of a command against the advisor.
 9. **A command cannot read the keys of Pasteless.** The runner runs every
    command in a bwrap sandbox. The sandbox hides the state directory of
-   every runner, the directory of the approval UI, `runners.sock`,
-   `ui.sock` and `advisors.sock`.
+   every runner and the directory of the approval UI.
 10. **A third party cannot act as the agent.** Without the requester
     key, its requests are refused.
 11. **An admin cannot act as a member.** An admin cannot add a device
@@ -430,8 +423,9 @@ In order of importance:
     narrow what a member can do.
 12. **The relay cannot run, approve or read anything,** for the same
     reasons as pasteless.dev (items 1 to 5). An agent cannot connect to
-    the relay as a runner or an approval UI: sandboxes see only
-    `requesters.sock` (section 2.4).
+    the relay as a runner or an approval UI: the relay needs a key in a
+    keyring for these roles, and the sandbox of a command hides the keys
+    (section 2.4).
 
 ### 3.4 What Pasteless does not prevent
 
@@ -511,11 +505,8 @@ Pasteless does not prepare sandboxes. The user chooses the sandbox and
 installs `couldyou` in it. Pasteless is safe only if the sandbox does
 these things:
 
-- It mounts the directory of `requesters.sock`
-  (`$XDG_RUNTIME_DIR/pasteless/requesters/`) read-only, at
-  `/run/pasteless/` by default (section 4.11). Otherwise the agent can
-  replace the socket with its own. It never mounts `runners.sock`,
-  `ui.sock` or `advisors.sock`.
+- It lets `couldyou` reach the relay, for example with the network of the
+  host (section 4.11). It never mounts the state directories of Pasteless.
 - It gives no other way to the host: no container runtime socket, no
   host process namespace, no SSH agent.
 - It protects the files that the host runs without review, when the user
@@ -650,7 +641,7 @@ make a command run.
 | `wait` | "Send me the `status` of request ID when there is one, or after N seconds." |
 | `get` | "Send me the blob with this hash." |
 | `keyring` | "Send me the versions of the keyring with this pin, after version N." For an organization, the answer also has the newest policy of each of its environments. |
-| `watch` | "Send me the reviews of this runner." Only an approval UI may ask it: the relay refuses it on `requesters.sock`, and pasteless.dev refuses it from a requester. |
+| `watch` | "Send me the reviews of this runner." Only an approval UI may ask it: the relay and pasteless.dev refuse it from a requester. |
 | `environments` | "Which environments can I use?" The answer is `online`: the IDs of the runners that are connected. |
 | `error` | "I refused your message for this reason." |
 
@@ -847,10 +838,10 @@ exact lines.
 
 | Link | Transport | Connection credential | Messages |
 |---|---|---|---|
-| `couldyou` to the relay | `requesters.sock` | None: the sandbox reaches the socket | Requests, `join`, questions |
-| Runner to the relay | `runners.sock` | None: only processes of the user reach the socket | All |
-| Approval UI to the relay | `ui.sock` | None: only processes of the user reach the socket | All |
-| Advisor to the relay | `advisors.sock` | None: only processes of the user reach the socket | `ready`, advice, the question `keyring` |
+| `couldyou` to the relay | TCP, or TLS | A signature of the requester key over a challenge. None to join | Requests, `join`, questions |
+| Runner to the relay | TCP, or TLS | A signature of the runner key over a challenge | All |
+| Approval UI to the relay | TCP, or TLS | A signature of the device key over a challenge | All |
+| Advisor to the relay | TCP, or TLS | A signature of the advisor key over a challenge | `ready`, advice, the question `keyring` |
 | `couldyou` to pasteless.dev | HTTPS | A signature of the requester key over a challenge | All |
 | Runner to pasteless.dev | WebSocket over HTTPS, opened by the runner | A signature of the runner key over a challenge | All |
 | Approval UI to pasteless.dev | WebSocket over HTTPS | A signature of the device key over a challenge | All |
@@ -894,10 +885,9 @@ couldyou --environments
 couldyou --help
 ```
 
-- **The socket in the sandbox.** `couldyou` connects to
-  `/run/pasteless/requesters.sock`, where the sandbox mounts
-  `requesters.sock` of the relay (section 3.5). `PASTELESS_SOCKET` names
-  another path.
+- **The relay address.** `couldyou` connects to `127.0.0.1:7785`.
+  `PASTELESS_RELAY` names another address (section 2.4). The sandbox must let
+  `couldyou` reach it (section 3.5).
 - Without `--on`, the request goes to the environment that the invite
   named when the requester joined. With `--on`, it goes through the
   relay if that environment is connected to it, else to pasteless.dev
@@ -1156,7 +1146,7 @@ keyring makes an invite. The new key joins with it.
 The exact formats of the invite string and of the `join` message, the
 bytes of the HMAC and the checks of the approval UI are in ADR 0011. ADR 0015
 has the commands for a device and for a runner, what each one stores, and the
-socket that the joiner uses (`requesters.sock`).
+address that the joiner uses.
 
 | To add | Invite, on an approval UI | Join |
 |---|---|---|
@@ -1278,9 +1268,8 @@ A local runner joins the personal organization with no invite:
   key, the UI asks a second question: `Replace it?` If the user
   agrees, the approval UI gets the runner key through the relay and
   signs a new version of the personal organization keyring. No invite
-  is necessary: the runner came on `runners.sock`, which only
-  processes of this user reach, and which sandboxes and commands never
-  see.
+  is necessary: the runner has the keys of a directory that only this
+  user reads, and which sandboxes and commands never see.
 
 Everything works on this machine, without an account and without the
 network.
@@ -1394,8 +1383,9 @@ the runner: a denial of service.
   sandbox hides:
   - the state directory of every runner (runner keys, queues);
   - the directory of the approval UI (device key);
-  - `runners.sock`, `ui.sock` and `advisors.sock`, so that a command
-    cannot connect as a runner, an approval UI or an advisor.
+  - nothing else is necessary to stop a command from connecting as a runner,
+    an approval UI or an advisor: the relay needs their keys, and the sandbox
+    hides them.
 - For stronger setups:
   - keep the device key in the OS keyring or in a hardware key;
   - run the runner as another unix user.

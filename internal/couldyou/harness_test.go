@@ -25,7 +25,8 @@ import (
 // and a fake runner.
 type world struct {
 	t      *testing.T
-	paths  relay.Paths
+	addr   string
+	pl     net.Listener // the listener of the proxy of a test
 	id     *store.Identity
 	runner *fakeRunner
 	reqDir string
@@ -51,7 +52,12 @@ func newWorld(t *testing.T) *world {
 	w := &world{t: t, now: time.Now}
 	w.inv = invite.NewInviter(nil)
 
-	r := relay.New(relay.Config{Dir: tempDir(t, "cy"), Logf: t.Logf})
+	var err error
+	if w.pl, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { w.pl.Close() })
+	r := relay.New(relay.Config{Addr: "127.0.0.1:0", Hosts: []string{w.pl.Addr().String()}, Logf: t.Logf})
 	if err := r.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +65,7 @@ func newWorld(t *testing.T) *world {
 	done := make(chan struct{})
 	go func() { r.Serve(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); r.Close(); <-done })
-	w.paths = r.Paths()
+	w.addr = r.Addr()
 
 	st, err := store.Open(tempDir(t, "cd"), true)
 	if err != nil {
@@ -97,13 +103,13 @@ func (w *world) publish(pin protocol.Hash, from int, envs []protocol.Envelope) {
 }
 
 func (w *world) startApprover() {
-	nc, err := net.Dial("unix", w.paths.Socket)
+	nc, err := net.Dial("tcp", w.addr)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	w.t.Cleanup(func() { nc.Close() })
 	w.dev = nc
-	if err := relay.Start(nc, protocol.RoleDevice, w.id.Device.Signer(),
+	if err := relay.Start(nc, w.addr, protocol.RoleDevice, w.id.Device.Signer(),
 		protocol.ChainFrames(w.id.User.Pin(), 1, w.id.User.Envelopes())); err != nil {
 		w.t.Fatal(err)
 	}
@@ -163,7 +169,7 @@ func (w *world) newInvite(env string) string {
 }
 
 func (w *world) config() Config {
-	return Config{Dir: w.reqDir, Socket: w.paths.Socket, Now: w.now, Every: 20 * time.Millisecond}
+	return Config{Dir: w.reqDir, Addr: w.addr, Now: w.now, Every: 20 * time.Millisecond}
 }
 
 // join makes the requester join, with a real run of couldyou --join.
@@ -276,7 +282,7 @@ func (r *fakeRunner) send(f *protocol.Frame) {
 
 // connect connects the runner to the relay and serves in the background.
 func (r *fakeRunner) connect() {
-	nc, err := net.Dial("unix", r.w.paths.Socket)
+	nc, err := net.Dial("tcp", r.w.addr)
 	if err != nil {
 		r.w.t.Fatal(err)
 	}
@@ -285,7 +291,7 @@ func (r *fakeRunner) connect() {
 	id := r.w.id
 	up := protocol.ChainFrames(id.User.Pin(), 1, id.User.Envelopes())
 	up = append(up, protocol.ChainFrames(id.Org.Pin(), 1, id.Org.Envelopes())...)
-	if err := relay.Start(nc, protocol.RoleRunner, r.key.Signer(), up); err != nil {
+	if err := relay.Start(nc, r.w.addr, protocol.RoleRunner, r.key.Signer(), up); err != nil {
 		r.w.t.Fatal(err)
 	}
 	r.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner,
@@ -303,13 +309,13 @@ func (r *fakeRunner) connect() {
 }
 
 func (w *world) online(env string) bool {
-	nc, err := net.Dial("unix", w.paths.Socket)
+	nc, err := net.Dial("tcp", w.addr)
 	if err != nil {
 		return false
 	}
 	defer nc.Close()
 	// A device asks: the relay lists the runners of the group of the asker (ADR 0049).
-	if err := relay.Start(nc, protocol.RoleDevice, w.id.Device.Signer(),
+	if err := relay.Start(nc, w.addr, protocol.RoleDevice, w.id.Device.Signer(),
 		protocol.ChainFrames(w.id.User.Pin(), 1, w.id.User.Envelopes())); err != nil {
 		return false
 	}

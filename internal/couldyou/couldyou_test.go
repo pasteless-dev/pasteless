@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"crypto/hpke"
 	"net"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -293,11 +292,7 @@ func TestBlobThatDoesNotMatchTheHashIsIgnored(t *testing.T) {
 // sends a request, after it forwarded the request.
 func (w *world) proxy(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(tempDir(t, "px"), "p.sock")
-	l, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	l := w.pl // its address is in the hosts of the relay: `auth` names the address as dialed
 	t.Cleanup(func() { l.Close() })
 	var mu sync.Mutex
 	dropped := false
@@ -308,7 +303,7 @@ func (w *world) proxy(t *testing.T) string {
 				return
 			}
 			go func() {
-				up, err := net.Dial("unix", w.paths.Socket)
+				up, err := net.Dial("tcp", w.addr)
 				if err != nil {
 					c.Close()
 					return
@@ -357,7 +352,7 @@ func (w *world) proxy(t *testing.T) string {
 			}()
 		}
 	}()
-	return path
+	return l.Addr().String()
 }
 
 func TestConnectionLostBeforeTheID(t *testing.T) {
@@ -365,7 +360,7 @@ func TestConnectionLostBeforeTheID(t *testing.T) {
 	w.runner.connect()
 	w.join()
 	cfg := w.config()
-	cfg.Socket = w.proxy(t)
+	cfg.Addr = w.proxy(t)
 	var out, errb strings.Builder
 	code := Execute([]string{"--why", "a test", "ls"}, &out, &errb, cfg)
 	if out.String() != "ok\n" || errb.String() != "" || code != 0 {

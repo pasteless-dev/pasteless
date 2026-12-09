@@ -57,7 +57,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 // lab is a relay, a data directory, and a terminal for the UI.
 type lab struct {
 	t       *testing.T
-	paths   relay.Paths
+	addr    string
 	dataDir string
 	reqDir  string
 	out     *syncBuf
@@ -112,7 +112,7 @@ func newLab(t *testing.T) *lab {
 	if err := (sandbox.Bwrap{}).Check(); err != nil {
 		t.Skipf("bwrap does not work here: %v", err)
 	}
-	r := relay.New(relay.Config{Dir: privateDir(t)})
+	r := relay.New(relay.Config{Addr: "127.0.0.1:0"})
 	if err := r.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -120,12 +120,12 @@ func newLab(t *testing.T) *lab {
 	rdone := make(chan struct{})
 	go func() { r.Serve(ctx); close(rdone) }()
 	t.Cleanup(func() { cancel(); r.Close(); <-rdone })
-	l := &lab{t: t, paths: r.Paths(), dataDir: privateDir(t), reqDir: privateDir(t), out: &syncBuf{}}
+	l := &lab{t: t, addr: r.Addr(), dataDir: privateDir(t), reqDir: privateDir(t), out: &syncBuf{}}
 	return l
 }
 
 func (l *lab) options() Options {
-	return Options{DataDir: l.dataDir, RelayDir: l.paths.Dir, In: strings.NewReader(""), Out: l.out,
+	return Options{DataDir: l.dataDir, RelayAddr: l.addr, In: strings.NewReader(""), Out: l.out,
 		Wd: "/tmp", Settle: 15 * time.Second}
 }
 
@@ -158,7 +158,7 @@ func (l *lab) serve(id string) func() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, RelayDir: l.paths.Dir,
+		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, RelayAddr: l.addr,
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: l.t.Logf,
 			AuditLog: "off"})
 		if err != nil {
@@ -180,7 +180,7 @@ func (l *lab) start(o Options) {
 
 // run does what Run does, with the model of the TUI in a driver, and no terminal.
 func (l *lab) run(ctx context.Context, o Options) error {
-	u, ctx, done, err := open(ctx, o)
+	u, ctx, done, err := open(ctx, o, true)
 	if err != nil {
 		return err
 	}
@@ -289,7 +289,7 @@ func (l *lab) joinAs(suggestion string, answer func(), want string) string {
 	go func() {
 		var out, errb bytes.Buffer
 		code := couldyou.Execute([]string{"--join", str, "--name", suggestion}, &out, &errb,
-			couldyou.Config{Dir: l.reqDir, Socket: l.paths.Socket, Every: 20 * time.Millisecond})
+			couldyou.Config{Dir: l.reqDir, Addr: l.addr, Every: 20 * time.Millisecond})
 		done <- result{code, out.String(), errb.String()}
 	}()
 	waitFor(l.t, "the question about the name", func() bool {
@@ -312,7 +312,7 @@ func (l *lab) joinAs(suggestion string, answer func(), want string) string {
 
 func (l *lab) couldyou(args ...string) (string, string, int) {
 	var out, errb bytes.Buffer
-	code := couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: l.reqDir, Socket: l.paths.Socket, Every: 20 * time.Millisecond})
+	code := couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: l.reqDir, Addr: l.addr, Every: 20 * time.Millisecond})
 	return out.String(), errb.String(), code
 }
 
@@ -439,13 +439,13 @@ func TestARunnerWithAnUnknownKeyIsRefused(t *testing.T) {
 	l.startWithRunner(l.options())
 	waitFor(t, "the runner to start", func() bool { return l.online(l.dev) })
 
-	nc, err := net.Dial("unix", l.paths.Socket)
+	nc, err := net.Dial("tcp", l.addr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer nc.Close()
 	evil, _ := store.NewKeyPair()
-	if err := relay.Start(nc, protocol.RoleRunner, evil.Signer(), nil); err != nil {
+	if err := relay.Start(nc, l.addr, protocol.RoleRunner, evil.Signer(), nil); err != nil {
 		t.Fatal(err)
 	}
 	nc.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -487,7 +487,7 @@ func TestAnInviteWorksOnce(t *testing.T) {
 	other := privateDir(t)
 	var out, errb bytes.Buffer
 	code := couldyou.Execute([]string{"--join", str, "-t", "1"}, &out, &errb,
-		couldyou.Config{Dir: other, Socket: l.paths.Socket, Every: 20 * time.Millisecond})
+		couldyou.Config{Dir: other, Addr: l.addr, Every: 20 * time.Millisecond})
 	if code != couldyou.NoResult || !strings.Contains(errb.String(), "not approved in time") {
 		t.Fatalf("a second use of an invite: exit %d: %q", code, errb.String())
 	}
@@ -520,7 +520,7 @@ func TestRunInvite(t *testing.T) {
 	str := strings.Fields(text[strings.Index(text, "couldyou --join ")+len("couldyou --join "):])[0]
 	var out, errb bytes.Buffer
 	code := couldyou.Execute([]string{"--join", str}, &out, &errb,
-		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Socket, Every: 20 * time.Millisecond})
+		couldyou.Config{Dir: l.reqDir, Addr: l.addr, Every: 20 * time.Millisecond})
 	if code != 0 {
 		t.Fatalf("join: exit %d: %s", code, errb.String())
 	}
@@ -609,7 +609,7 @@ func TestRunNameSetsTheNameOfARunner(t *testing.T) {
 
 func TestTheEndOfTheUIStopsTheRunnersThatItStarted(t *testing.T) {
 	l := newLab(t)
-	u, _, done, err := open(context.Background(), l.options())
+	u, _, done, err := open(context.Background(), l.options(), false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/relay"
+
 	"github.com/pasteless-dev/pasteless/internal/advisor"
 )
 
@@ -18,7 +20,6 @@ import (
 func runAdvisor(args []string) {
 	fs := flag.NewFlagSet("advisor", flag.ExitOnError)
 	dataDir := fs.String("data-dir", "", "the data directory (default $PASTELESS_DATA_DIR, $STATE_DIRECTORY, or ~/.local/share/pasteless)")
-	relayDir := fs.String("dir", "", "the directory of the sockets of the relay (default $XDG_RUNTIME_DIR/pasteless)")
 	command := fs.String("advice-command", "", "the program that gives the advice, with its arguments. It reads the input of ADR 0016 on stdin, and writes the advice on stdout")
 	timeout := fs.Duration("advice-timeout", advisor.DefaultTimeout, "the time limit of the advice command for one job")
 	fs.Usage = func() {
@@ -37,16 +38,9 @@ func runAdvisor(args []string) {
 	if *timeout < time.Second {
 		log.Fatal("pasteless: --advice-timeout must be at least 1s")
 	}
-	if *relayDir == "" {
-		d, err := defaultDir()
-		if err != nil {
-			log.Fatalf("pasteless: %v", err)
-		}
-		*relayDir = d
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err = advisor.Serve(ctx, advisor.Options{DataDir: *dataDir, RelayDir: *relayDir, StartRelay: true,
+	err = advisor.Serve(ctx, advisor.Options{DataDir: *dataDir, RelayAddr: relay.Address(), StartRelay: true,
 		Command: advisor.Command{Argv: argv, Timeout: *timeout}, Logf: log.Printf})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)

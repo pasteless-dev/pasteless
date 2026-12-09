@@ -45,7 +45,7 @@ on `127.0.0.1` by default. Another address needs an explicit setting.
 This supersedes the sockets of ADR 0008 and ADR 0021, the rule "the role in
 `hello` must be the role of the socket", and the rule that the relay verifies no
 signature. How a program starts the relay, and the default port, are in
-design 2.5.
+design 2.4.
 
 ## Consequences
 - The sockets, the mount of `requesters/`, the hiding of sockets in the sandbox
@@ -57,12 +57,11 @@ design 2.5.
   its own. It cannot claim an environment, or send or read a frame of another
   group.
 - A host that can sniff the network sees metadata: environment IDs, key IDs and
-  sizes. Design 2.5 must say this.
+  sizes. Design 2.4 says this.
 - Rejected: TLS in the relay. It needs a certificate that the relay keeps and a
   pin or a CA for each client.
 - Rejected: an optional unix socket. Loopback TCP serves the single-user case.
 - Rejected: a relay that verifies nothing. A host could claim the environment of
   a connected runner, and the relay could not route inside a keyring.
 
-Docs updated: design 2.5, the index of the ADRs and `docs/todo.md`. Design 3, 4.9
-and 5.14 change when the user accepts this ADR.
+Docs updated: design 2.1, 2.4, 3, 4.9, 4.11 and 5.14, the index of the ADRs and `docs/todo.md`.

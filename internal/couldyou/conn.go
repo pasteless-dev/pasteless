@@ -7,14 +7,14 @@ package couldyou
 
 import (
 	"bufio"
+	"crypto"
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/relay"
 )
 
 // Errors that the callers tell apart.
@@ -28,23 +28,6 @@ type wireError struct{ Code, Text string }
 
 func (e *wireError) Error() string { return "the other side said " + e.Code + ": " + e.Text }
 
-// SocketPath returns the path of requesters.sock (ADR 0012, ADR 0015):
-// PASTELESS_SOCKET, then /run/pasteless/relay.sock, then the socket of the relay of this user,
-// for a command that runs outside a sandbox.
-func SocketPath() string {
-	if v := os.Getenv("PASTELESS_SOCKET"); v != "" {
-		return v
-	}
-	const inSandbox = "/run/pasteless/relay.sock"
-	if _, err := os.Stat(inSandbox); err == nil {
-		return inSandbox
-	}
-	if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
-		return filepath.Join(rt, "pasteless", "requesters", "relay.sock")
-	}
-	return inSandbox
-}
-
 // conn is one connection to the relay.
 type conn struct {
 	nc  net.Conn
@@ -52,10 +35,10 @@ type conn struct {
 	ref uint64
 }
 
-func dial(path string) (*conn, error) {
-	nc, err := net.DialTimeout("unix", path, 5*time.Second)
+func dial(addr string, signer crypto.Signer) (*conn, error) {
+	nc, err := relay.Connect(addr, protocol.RoleRequester, signer, nil)
 	if err != nil {
-		return nil, fmt.Errorf("cannot connect to %s (is pasteless running?): %w", path, err)
+		return nil, err
 	}
 	return &conn{nc: nc, br: bufio.NewReaderSize(nc, 32<<10)}, nil
 }

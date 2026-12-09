@@ -25,7 +25,7 @@ import (
 type ServeOptions struct {
 	ID          string        // the key ID of the runner. "": the runner of this directory, or a new runner (ADR 0048)
 	DataDir     string        // "": the default (ADR 0010)
-	RelayDir    string        // the directory of the sockets of the relay
+	RelayAddr   string        // the directory of the sockets of the relay
 	StartRelay  bool          // start a relay when none runs
 	LocalPolicy string        // the path of a local policy file that narrows the policy
 	RunTimeout  time.Duration // the time limit of a command
@@ -300,16 +300,16 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		o.logf("runner: %d requests did not finish before the last stop: they have the status ignored", len(ignored))
 	}
 
-	sock := relay.PathsIn(o.RelayDir).Socket // step 5
 	loop := &Loop{Core: core, Keys: keys, Logf: o.Logf, Dial: func() (net.Conn, error) {
 		if o.StartRelay {
-			if err := relay.EnsureRunning(o.RelayDir); err != nil {
+			if err := relay.EnsureRunning(o.RelayAddr); err != nil {
 				return nil, err
 			}
 		}
-		return net.DialTimeout("unix", sock, 5*time.Second)
+		// The chains make the key of the runner known to the relay (ADR 0049).
+		return relay.Connect(o.RelayAddr, protocol.RoleRunner, key.Signer(), keys.Upload())
 	}}
-	o.logf("runner: %q serves %s", env, sock)
+	o.logf("runner: %q serves %s", env, o.RelayAddr)
 	return serveLoop(ctx, &o, loop)
 }
 

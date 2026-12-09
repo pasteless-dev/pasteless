@@ -347,7 +347,7 @@ func (u *UI) joinAdvisor(acc *invite.Accepted) bool {
 // RunName is `pasteless name`: it sets the name of a runner of your keyring
 // and sends the new version to the relay (ADR 0038). It does not show reviews.
 func RunName(ctx context.Context, o Options, env, name string) error {
-	u, _, done, err := open(ctx, o)
+	u, _, done, err := open(ctx, o, false)
 	if err != nil {
 		return err
 	}
@@ -366,7 +366,7 @@ func RunName(ctx context.Context, o Options, env, name string) error {
 // for the join of the new key. It does not show reviews and does not start a
 // runner. The invite lives in this process, so it must keep running.
 func RunInvite(ctx context.Context, o Options, opt InviteOptions) error {
-	u, ctx, done, err := open(ctx, o)
+	u, ctx, done, err := open(ctx, o, false)
 	if err != nil {
 		return err
 	}

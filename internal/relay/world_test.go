@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/hpke"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,14 +19,9 @@ func u(n uint64) *uint64 { return &n }
 
 func hash(c string) protocol.Hash { return protocol.Hash("sha256:" + strings.Repeat(c, 64)) }
 
-func start(t *testing.T) (*Relay, Paths) {
+func start(t *testing.T) (*Relay, string) {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "pr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	r := New(Config{Dir: dir, Logf: t.Logf})
+	r := New(Config{Addr: "127.0.0.1:0", Logf: t.Logf})
 	if err := r.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +29,7 @@ func start(t *testing.T) (*Relay, Paths) {
 	done := make(chan struct{})
 	go func() { r.Serve(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); r.Close(); <-done })
-	return r, r.Paths()
+	return r, r.Addr()
 }
 
 // A client is a raw connection to the relay.
@@ -45,9 +39,9 @@ type client struct {
 	br *bufio.Reader
 }
 
-func dialRaw(t *testing.T, path string) *client {
+func dialRaw(t *testing.T, addr string) *client {
 	t.Helper()
-	nc, err := net.Dial("unix", path)
+	nc, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,15 +121,15 @@ func settle() { time.Sleep(200 * time.Millisecond) }
 // A world is one user with a personal organization, a runner, an advisor and
 // a requester, with real keyrings.
 type world struct {
-	t   *testing.T
-	p   Paths
-	id  *store.Identity
-	run *store.KeyPair
-	adv *store.KeyPair
-	req *store.KeyPair
+	t    *testing.T
+	addr string
+	id   *store.Identity
+	run  *store.KeyPair
+	adv  *store.KeyPair
+	req  *store.KeyPair
 }
 
-func newWorld(t *testing.T, p Paths, name string) *world {
+func newWorld(t *testing.T, addr, name string) *world {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "data"), true)
 	if err != nil {
@@ -145,7 +139,7 @@ func newWorld(t *testing.T, p Paths, name string) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, p: p, id: id, run: newKeys(t), adv: newKeys(t), req: newKeys(t)}
+	w := &world{t: t, addr: addr, id: id, run: newKeys(t), adv: newKeys(t), req: newKeys(t)}
 	rs, rx := w.run.PublicKeys()
 	if err := id.AddLocalRunner("", rs, rx); err != nil {
 		t.Fatal(err)
@@ -212,12 +206,12 @@ func (w *world) hello(role protocol.Role, k *store.KeyPair) *protocol.Hello {
 // hello.
 func (w *world) connect(role protocol.Role, k *store.KeyPair, h *protocol.Hello) *client {
 	w.t.Helper()
-	c := dialRaw(w.t, w.p.Socket)
+	c := dialRaw(w.t, w.addr)
 	ch := c.challenge()
 	for _, f := range w.upload() {
 		c.send(f)
 	}
-	env, err := protocol.SignAuth(k.Signer(), Host, ch, role)
+	env, err := protocol.SignAuth(k.Signer(), w.addr, ch, role)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -245,7 +239,7 @@ func (w *world) deviceOf(k *store.KeyPair) *client {
 // anonymous makes a connection with no proof. It sends hello as a requester.
 func (w *world) anonymous() *client {
 	w.t.Helper()
-	c := dialRaw(w.t, w.p.Socket)
+	c := dialRaw(w.t, w.addr)
 	c.challenge()
 	c.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: []int{1}, Role: protocol.RoleRequester}})
 	return c

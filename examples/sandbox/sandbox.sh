@@ -66,7 +66,7 @@
 #     a new `.envrc`, and the host runs it later, with no approval, when you use the same
 #     directory on the host. If you do, use a separate clone for the agent.
 #   - It does not restrict the network, and it does not give the agent its credentials.
-#   - It needs Linux. The socket of the relay cannot cross the VM of Docker Desktop.
+#   - It needs Linux: the container uses the network of the host, and Docker Desktop has a VM.
 set -eu
 
 fail() {
@@ -82,9 +82,6 @@ for c in podman docker; do
 done
 [ -n "$rt" ] || fail "no podman and no docker"
 command -v "$rt" >/dev/null || fail "$rt is not installed"
-[ -n "${XDG_RUNTIME_DIR:-}" ] || fail "XDG_RUNTIME_DIR is not set"
-sockdir=$XDG_RUNTIME_DIR/pasteless/requesters
-[ -S "$sockdir/relay.sock" ] || fail "no relay at $sockdir: start pasteless first"
 couldyou=$(command -v couldyou) || fail "couldyou is not installed on this host"
 
 project=$(pwd -P)
@@ -131,7 +128,7 @@ if [ -n "$gitdir" ]; then
 	*) set -- --volume "$gitdir:$gitdir" "$@" ;;
 	esac
 fi
-# The user of the container is the user of the host, or the socket (mode 0600) is closed.
+# The user of the container is the user of the host, so the files of the project keep their owner.
 if [ "$rt" = podman ]; then
 	set -- --userns=keep-id "$@"
 else
@@ -142,11 +139,12 @@ if command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]; then
 	set -- --security-opt label=disable "$@"
 fi
 
-# The directory of the socket, and not the socket: a new relay makes a new socket.
+# The container shares the network of the host, so that couldyou reaches the relay on
+# 127.0.0.1:7785 (design 2.5). The agent can then reach every service on the loopback of the host.
 [ -t 0 ] && [ -t 1 ] && set -- --tty "$@"
 exec "$rt" run --rm --interactive \
 	--cap-drop ALL --security-opt no-new-privileges \
-	--volume "$sockdir:/run/pasteless:ro" \
+	--network host \
 	--volume "$couldyou:/usr/local/bin/couldyou:ro" \
 	--hostname "$name" --volume "$home:/home/agent" --env HOME=/home/agent \
 	--volume "$project:$project" --workdir "$project" \

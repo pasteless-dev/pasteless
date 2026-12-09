@@ -54,13 +54,13 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 // directory.
 type lab struct {
 	t        *testing.T
-	relayDir string
+	relayDir string // the address of the relay
 	data1    string // the first machine
 }
 
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	r := relay.New(relay.Config{Dir: privateDir(t)})
+	r := relay.New(relay.Config{Addr: "127.0.0.1:0"})
 	if err := r.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func newLab(t *testing.T) *lab {
 	done := make(chan struct{})
 	go func() { r.Serve(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); r.Close(); <-done })
-	return &lab{t: t, relayDir: r.Paths().Dir, data1: privateDir(t)}
+	return &lab{t: t, relayDir: r.Addr(), data1: privateDir(t)}
 }
 
 // ui is the approval UI of a user, as far as an invite goes: each invite is
@@ -126,7 +126,7 @@ func (u *ui) run(t *testing.T, command string) chan error {
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
 	go func() {
-		done <- approval.RunInvite(ctx, approval.Options{DataDir: u.data, RelayDir: u.l.relayDir, Out: u.out,
+		done <- approval.RunInvite(ctx, approval.Options{DataDir: u.data, RelayAddr: u.l.relayDir, Out: u.out,
 			In: strings.NewReader(answer(command)), Wd: "/tmp", Settle: 15 * time.Second}, inviteOptions(command))
 	}()
 	return done
@@ -144,7 +144,7 @@ func (u *ui) invite(t *testing.T, command string) string {
 }
 
 func (l *lab) options(data string) Options {
-	return Options{DataDir: data, RelayDir: l.relayDir, Out: &syncBuf{}, Wait: 10 * time.Second, Every: 20 * time.Millisecond}
+	return Options{DataDir: data, RelayAddr: l.relayDir, Out: &syncBuf{}, Wait: 10 * time.Second, Every: 20 * time.Millisecond}
 }
 
 func TestJoinADevice(t *testing.T) {
@@ -354,7 +354,7 @@ func TestJoinRefusals(t *testing.T) {
 	}
 	// A socket that does not exist.
 	o = opt()
-	o.Socket = "/nonexistent/requesters.sock"
+	o.RelayAddr = "127.0.0.1:1"
 	if err := Run(context.Background(), o, good); err == nil || !strings.Contains(err.Error(), "cannot connect") {
 		t.Errorf("no socket: %v", err)
 	}
@@ -362,7 +362,7 @@ func TestJoinRefusals(t *testing.T) {
 
 func TestNoApprovalUI(t *testing.T) {
 	// A relay with no approval UI: the relay says offline, and the joiner stops at once.
-	r := relay.New(relay.Config{Dir: privateDir(t)})
+	r := relay.New(relay.Config{Addr: "127.0.0.1:0"})
 	if err := r.Listen(); err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestNoApprovalUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := Options{DataDir: privateDir(t), RelayDir: r.Paths().Dir, Wait: 30 * time.Second, Every: 20 * time.Millisecond}
+	o := Options{DataDir: privateDir(t), RelayAddr: r.Addr(), Wait: 30 * time.Second, Every: 20 * time.Millisecond}
 	start := time.Now()
 	err = Run(context.Background(), o, iv.String())
 	if err == nil || !strings.Contains(err.Error(), "no approval UI is running") {

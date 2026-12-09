@@ -10,16 +10,17 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/relay"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
 // Config is what Execute needs from its surroundings. A test sets all
 // fields.
 type Config struct {
-	Dir    string           // the requester directory
-	Socket string           // the path of the socket of the relay
-	Now    func() time.Time // nil: the real clock
-	Every  time.Duration    // the time between questions while --join waits
+	Dir   string           // the requester directory
+	Addr  string           // the address of the relay
+	Now   func() time.Time // nil: the real clock
+	Every time.Duration    // the time between questions while --join waits
 }
 
 // DefaultConfig reads the directory and the socket from the environment.
@@ -28,7 +29,7 @@ func DefaultConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{Dir: dir, Socket: SocketPath(), Every: time.Second}, nil
+	return Config{Dir: dir, Addr: relay.Address(), Every: time.Second}, nil
 }
 
 // Help is the text of `couldyou --help`. An agent reads it.
@@ -171,7 +172,7 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 		return 0, fail("-t must be between 1 and %d", MaxWait)
 	}
 
-	cl := &Client{Dir: cfg.Dir, Socket: cfg.Socket, Now: cfg.Now}
+	cl := &Client{Dir: cfg.Dir, Addr: cfg.Addr, Now: cfg.Now}
 	defer cl.Close()
 
 	switch {
