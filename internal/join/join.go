@@ -51,7 +51,7 @@ func (o *Options) socket() string {
 	if v := os.Getenv("PASTELESS_SOCKET"); v != "" {
 		return v
 	}
-	return relay.PathsIn(o.RelayDir).Requesters
+	return relay.PathsIn(o.RelayDir).Socket
 }
 
 func truncate(s string, n int) string {

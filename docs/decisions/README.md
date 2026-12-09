@@ -58,3 +58,4 @@ wins.
 | [0046](0046-challenge-and-login.md) | The challenge and the login | accepted |
 | [0047](0047-join-replaces-the-keyring.md) | `pasteless join` replaces the keyring of a machine | accepted |
 | [0048](0048-environment-id-is-the-runner-key.md) | The environment ID is the key ID of its runner | accepted |
+| [0049](0049-one-tcp-endpoint-for-the-relay.md) | One TCP endpoint for the relay | accepted |

@@ -17,7 +17,7 @@ import (
 // fields.
 type Config struct {
 	Dir    string           // the requester directory
-	Socket string           // the path of requesters.sock
+	Socket string           // the path of the socket of the relay
 	Now    func() time.Time // nil: the real clock
 	Every  time.Duration    // the time between questions while --join waits
 }

@@ -1,12 +1,16 @@
-// Package relay is the local relay (design 2.4, ADR 0007, ADR 0008). It
-// forwards frames between the sandboxes, the runners and the approval UIs
-// of one user on one machine. It verifies no signature, and it opens no
-// sealed or signed message.
+// Package relay is the local relay (design 2.4, ADR 0007, ADR 0008, ADR 0049). It
+// forwards frames between the sandboxes, the runners, the advisors and the
+// approval UIs of a machine. Each connection proves a key that a verified
+// keyring contains, and the relay forwards a frame only inside one group of
+// keyrings. It opens no sealed or signed message.
 package relay
 
 import (
 	"bufio"
 	"context"
+	"crypto/mldsa"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -22,33 +26,28 @@ import (
 
 // Limits (ADR 0008).
 const (
-	MaxRequesterConns = 256
-	MaxOtherConns     = 64
-	queueSize         = 64
-	maxQueueBytes     = 1 << 20 // bytes in the output queue of one connection (ADR 0042)
-	writeTimeout      = 10 * time.Second
-	helloTimeout      = 10 * time.Second
-	maxChains         = 1000
-	maxVersions       = 100000
-	maxPolicies       = 10000
+	MaxConns      = 512
+	queueSize     = 64
+	maxQueueBytes = 1 << 20 // bytes in the output queue of one connection (ADR 0042)
+	writeTimeout  = 10 * time.Second
+	helloTimeout  = 10 * time.Second
+	maxChains     = 1000
+	maxPolicies   = 10000
+
+	// Host is the host in `auth` on a unix socket (ADR 0046, ADR 0049).
+	Host = "localhost"
 )
 
-// Paths are the sockets of a relay.
+// Paths is the socket of a relay.
 type Paths struct {
-	Dir        string // $XDG_RUNTIME_DIR/pasteless
-	Requesters string // Dir/requesters/requesters.sock
-	Runners    string // Dir/runners.sock
-	UI         string // Dir/ui.sock
-	Advisors   string // Dir/advisors.sock (ADR 0021)
+	Dir    string // $XDG_RUNTIME_DIR/pasteless
+	Socket string // Dir/requesters/relay.sock
 }
 
-// PathsIn returns the socket paths for a relay directory.
+// PathsIn returns the socket path for a relay directory. The socket is alone in
+// its directory, so that a sandbox can mount that directory and see nothing else.
 func PathsIn(dir string) Paths {
-	return Paths{Dir: dir,
-		Requesters: filepath.Join(dir, "requesters", "requesters.sock"),
-		Runners:    filepath.Join(dir, "runners.sock"),
-		UI:         filepath.Join(dir, "ui.sock"),
-		Advisors:   filepath.Join(dir, "advisors.sock")}
+	return Paths{Dir: dir, Socket: filepath.Join(dir, "requesters", "relay.sock")}
 }
 
 // Config configures a relay.
@@ -62,15 +61,15 @@ type Relay struct {
 	paths Paths
 	logf  func(string, ...any)
 
-	mu        sync.Mutex
-	nextConn  uint64
-	conns     map[uint64]*conn
-	runners   map[string]*conn // environment ID -> runner
-	chains    map[protocol.Hash][]protocol.Envelope
-	policies  map[policyKey]protocol.PolicyFrame
-	listeners []net.Listener
-	closed    bool
-	wg        sync.WaitGroup
+	mu       sync.Mutex
+	nextConn uint64
+	conns    map[uint64]*conn
+	runners  map[string]*conn // environment ID -> runner
+	keys     *keyStore
+	policies map[policyKey]protocol.PolicyFrame
+	listener net.Listener
+	closed   bool
+	wg       sync.WaitGroup
 }
 
 type policyKey struct {
@@ -86,14 +85,14 @@ func New(cfg Config) *Relay {
 	}
 	return &Relay{paths: PathsIn(cfg.Dir), logf: logf,
 		conns: map[uint64]*conn{}, runners: map[string]*conn{},
-		chains:   map[protocol.Hash][]protocol.Envelope{},
+		keys:     newKeyStore(),
 		policies: map[policyKey]protocol.PolicyFrame{}}
 }
 
-// Paths returns the socket paths.
+// Paths returns the socket path.
 func (r *Relay) Paths() Paths { return r.paths }
 
-// ErrAlreadyRunning is returned by Listen when a relay answers on a socket.
+// ErrAlreadyRunning is returned by Listen when a relay answers on the socket.
 var ErrAlreadyRunning = errors.New("relay: already running")
 
 func listenUnix(path string) (net.Listener, error) {
@@ -117,25 +116,23 @@ func listenUnix(path string) (net.Listener, error) {
 // the final zero byte).
 const maxSocketPath = 107
 
-// Check says whether the paths of the sockets are short enough. The relay
+// Check says whether the path of the socket is short enough. The relay
 // starts in its own process, so a caller that starts it must check first:
 // the caller cannot see the error of that process.
 func (p Paths) Check() error {
-	for _, s := range []string{p.Requesters, p.Runners, p.UI, p.Advisors} {
-		if len(s) > maxSocketPath {
-			return fmt.Errorf("relay: the socket path is too long (%d bytes, the most is %d): use a shorter directory: %s",
-				len(s), maxSocketPath, s)
-		}
+	if len(p.Socket) > maxSocketPath {
+		return fmt.Errorf("relay: the socket path is too long (%d bytes, the most is %d): use a shorter directory: %s",
+			len(p.Socket), maxSocketPath, p.Socket)
 	}
 	return nil
 }
 
-// Listen creates the directories and the four sockets.
+// Listen creates the directories and the socket.
 func (r *Relay) Listen() error {
 	if err := r.paths.Check(); err != nil {
 		return err
 	}
-	for _, d := range []string{r.paths.Dir, filepath.Dir(r.paths.Requesters)} {
+	for _, d := range []string{r.paths.Dir, filepath.Dir(r.paths.Socket)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return err
 		}
@@ -143,47 +140,37 @@ func (r *Relay) Listen() error {
 			return err
 		}
 	}
-	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI, r.paths.Advisors} {
-		l, err := listenUnix(p)
-		if err != nil {
-			r.Close()
-			return fmt.Errorf("%s: %w", p, err)
-		}
-		r.mu.Lock()
-		r.listeners = append(r.listeners, l)
-		r.mu.Unlock()
+	l, err := listenUnix(r.paths.Socket)
+	if err != nil {
+		return fmt.Errorf("%s: %w", r.paths.Socket, err)
 	}
+	r.mu.Lock()
+	r.listener = l
+	r.mu.Unlock()
 	return nil
 }
 
 // Serve accepts connections until ctx ends or Close is called.
 func (r *Relay) Serve(ctx context.Context) error {
 	go func() { <-ctx.Done(); r.Close() }()
-	roles := []protocol.Role{protocol.RoleRequester, protocol.RoleRunner, protocol.RoleDevice, protocol.RoleAdvisor}
 	r.mu.Lock()
-	ls := append([]net.Listener(nil), r.listeners...)
+	l := r.listener
 	r.mu.Unlock()
-	if len(ls) != len(roles) {
+	if l == nil {
 		return errors.New("relay: not listening")
 	}
-	for i, l := range ls {
-		r.wg.Add(1)
-		go func(l net.Listener, role protocol.Role) {
-			defer r.wg.Done()
-			for {
-				nc, err := l.Accept()
-				if err != nil {
-					return
-				}
-				r.accept(nc, role)
-			}
-		}(l, roles[i])
+	for {
+		nc, err := l.Accept()
+		if err != nil {
+			break
+		}
+		r.accept(nc)
 	}
 	r.wg.Wait()
 	return nil
 }
 
-// Close stops the relay, closes all connections and removes the sockets.
+// Close stops the relay, closes all connections and removes the socket.
 func (r *Relay) Close() {
 	r.mu.Lock()
 	if r.closed {
@@ -191,21 +178,19 @@ func (r *Relay) Close() {
 		return
 	}
 	r.closed = true
-	ls := r.listeners
+	l := r.listener
 	cs := make([]*conn, 0, len(r.conns))
 	for _, c := range r.conns {
 		cs = append(cs, c)
 	}
 	r.mu.Unlock()
-	for _, l := range ls {
+	if l != nil {
 		l.Close()
 	}
 	for _, c := range cs {
 		c.close()
 	}
-	for _, p := range []string{r.paths.Requesters, r.paths.Runners, r.paths.UI, r.paths.Advisors} {
-		_ = os.Remove(p)
-	}
+	_ = os.Remove(r.paths.Socket)
 }
 
 // ---- connections ----
@@ -213,7 +198,8 @@ func (r *Relay) Close() {
 type conn struct {
 	r    *Relay
 	id   uint64
-	role protocol.Role
+	role protocol.Role  // set by hello
+	key  protocol.KeyID // the key that the connection proved, or ""
 	nc   net.Conn
 	out  chan []byte
 	// queued is the number of bytes in out. A connection with more than
@@ -231,25 +217,15 @@ type conn struct {
 	idleSince time.Time
 }
 
-func (r *Relay) accept(nc net.Conn, role protocol.Role) {
-	max := MaxOtherConns
-	if role == protocol.RoleRequester {
-		max = MaxRequesterConns
-	}
+func (r *Relay) accept(nc net.Conn) {
 	r.mu.Lock()
-	n := 0
-	for _, c := range r.conns {
-		if c.role == role {
-			n++
-		}
-	}
-	if r.closed || n >= max {
+	if r.closed || len(r.conns) >= MaxConns {
 		r.mu.Unlock()
 		nc.Close()
 		return
 	}
 	r.nextConn++
-	c := &conn{r: r, id: r.nextConn, role: role, nc: nc, out: make(chan []byte, queueSize), done: make(chan struct{})}
+	c := &conn{r: r, id: r.nextConn, nc: nc, out: make(chan []byte, queueSize), done: make(chan struct{})}
 	r.conns[c.id] = c
 	r.mu.Unlock()
 	r.wg.Add(2)
@@ -322,11 +298,33 @@ func (c *conn) sendError(ref *uint64, code, text string) {
 	c.send(&protocol.Frame{Ref: ref, Error: &protocol.ErrorFrame{Code: code, Text: text}})
 }
 
+// anonymousMay says whether a connection with no proven key may send this frame
+// after its hello (ADR 0049).
+func anonymousMay(f *protocol.Frame) bool {
+	switch f.Kind() {
+	case protocol.KindJoin, protocol.KindKeyring, protocol.KindKeyrings:
+		return true
+	}
+	return false
+}
+
+func newChallenge() string {
+	b := make([]byte, protocol.ChallengeBytes)
+	if _, err := rand.Read(b); err != nil {
+		panic(err) // the system has no random bytes
+	}
+	return hex.EncodeToString(b)
+}
+
 func (c *conn) readLoop() {
 	defer c.close()
 	br := bufio.NewReaderSize(c.nc, 32<<10)
 	c.nc.SetReadDeadline(time.Now().Add(helloTimeout))
-	helloDone := false
+	challenge := newChallenge()
+	if !c.send(&protocol.Frame{Challenge: &protocol.ChallengeFrame{Challenge: challenge}}) {
+		return
+	}
+	helloDone, authDone := false, false
 	for {
 		line, err := protocol.ReadLine(br)
 		if err != nil {
@@ -341,23 +339,36 @@ func (c *conn) readLoop() {
 			return
 		}
 		if !helloDone {
-			if f.Hello == nil {
+			switch {
+			case f.Auth != nil:
+				if authDone {
+					c.sendErrorAndClose(f.Ref, protocol.ErrBadFrame, "auth is sent one time")
+					return
+				}
+				authDone = true
+				if !c.auth(f, challenge) {
+					return
+				}
+			case f.Keyrings != nil, f.Policy != nil: // the chains that make the key known
+				c.r.route(c, f)
+			case f.Hello != nil:
+				if !c.hello(f) {
+					return
+				}
+				helloDone = true
+				c.nc.SetReadDeadline(time.Time{})
+			default:
 				c.sendErrorAndClose(f.Ref, protocol.ErrBadFrame, "the first frame must be hello")
 				return
 			}
-			if !c.hello(f) {
-				return
-			}
-			helloDone = true
-			c.nc.SetReadDeadline(time.Time{})
 			continue
 		}
 		if f.Hello != nil {
 			c.sendErrorAndClose(f.Ref, protocol.ErrBadFrame, "hello is sent one time")
 			return
 		}
-		if !f.MaySend(c.role) {
-			c.sendError(f.Ref, protocol.ErrForbidden, "this role must not send "+f.Kind())
+		if c.key == "" && !anonymousMay(f) || c.key != "" && !f.MaySend(c.role) {
+			c.sendError(f.Ref, protocol.ErrForbidden, "this connection must not send "+f.Kind())
 			continue
 		}
 		if c.role != protocol.RoleRunner && c.role != protocol.RoleAdvisor {
@@ -385,27 +396,80 @@ func (c *conn) sendErrorAndClose(ref *uint64, code, text string) {
 	}
 }
 
-// hello handles the first frame. It returns false when the connection must
-// close.
-func (c *conn) hello(f *protocol.Frame) bool {
-	h := f.Hello
-	if !f.MaySend(c.role) {
-		c.sendErrorAndClose(f.Ref, protocol.ErrForbidden, "the role in hello is not the role of this socket")
+// auth verifies the proof of a key (ADR 0046, ADR 0049). It returns false when
+// the connection must close.
+func (c *conn) auth(f *protocol.Frame, challenge string) bool {
+	r := c.r
+	env := f.Auth.Envelope
+	if len(env.Signatures) != 1 {
+		c.sendErrorAndClose(f.Ref, protocol.ErrBadSignature, "auth has one signature")
 		return false
 	}
+	id := env.Signatures[0].KeyID
+	r.mu.Lock()
+	info := r.keys.keys[id]
+	r.mu.Unlock()
+	if info == nil {
+		c.sendErrorAndClose(f.Ref, protocol.ErrUnknownKey, "no keyring that this relay holds has this key")
+		return false
+	}
+	var a protocol.Auth
+	_, err := env.Open(&a, func(k protocol.KeyID) (*mldsa.PublicKey, bool) { return info.pub, k == id })
+	if err != nil || a.Key != id || a.Challenge != challenge || a.Host != Host {
+		c.sendErrorAndClose(f.Ref, protocol.ErrBadSignature, "the proof is not valid for this connection")
+		return false
+	}
+	if a.Role != info.role {
+		c.sendErrorAndClose(f.Ref, protocol.ErrForbidden, "the role in auth is not the role of the key")
+		return false
+	}
+	c.key = id
+	return true
+}
+
+// hello handles the first frame after the proof. It returns false when the
+// connection must close.
+func (c *conn) hello(f *protocol.Frame) bool {
+	h := f.Hello
 	if _, ok := protocol.Negotiate(protocol.Versions, h.Protocol); !ok {
 		c.sendErrorAndClose(f.Ref, protocol.ErrUnsupportedVersion, "no common protocol version")
 		return false
 	}
 	r := c.r
+	if c.key == "" { // a client with no proven key: it may only join and ask for keyrings
+		c.role = h.Role
+		return true
+	}
 	r.mu.Lock()
-	taken := false
+	info := r.keys.keys[c.key]
+	switch {
+	case info == nil:
+		r.mu.Unlock()
+		c.sendErrorAndClose(f.Ref, protocol.ErrUnknownKey, "the key is no longer in a keyring")
+		return false
+	case h.Role != info.role:
+		r.mu.Unlock()
+		c.sendErrorAndClose(f.Ref, protocol.ErrForbidden, "the role in hello is not the role of the key")
+		return false
+	case h.Role == protocol.RoleRunner && h.Env != string(c.key):
+		r.mu.Unlock()
+		c.sendErrorAndClose(f.Ref, protocol.ErrForbidden, "the environment of a runner is the ID of its key")
+		return false
+	}
+	for _, k := range h.Keys {
+		if k != info.enc {
+			r.mu.Unlock()
+			c.sendErrorAndClose(f.Ref, protocol.ErrForbidden, "a key in hello is not the encryption key of this key")
+			return false
+		}
+	}
+	c.role = h.Role
+	var old *conn
 	switch c.role {
 	case protocol.RoleRunner:
-		if _, taken = r.runners[h.Env]; !taken {
-			c.env = h.Env
-			r.runners[h.Env] = c
-		}
+		old = r.runners[h.Env]
+		c.env = h.Env
+		r.runners[h.Env] = c
 	case protocol.RoleDevice:
 		c.keys = h.Keys
 	case protocol.RoleAdvisor:
@@ -413,19 +477,29 @@ func (c *conn) hello(f *protocol.Frame) bool {
 		c.idleSince = time.Now()
 	}
 	r.mu.Unlock()
-	if taken {
-		c.sendErrorAndClose(f.Ref, protocol.ErrNameTaken, "a runner with this ID is connected")
-		return false
+	if old != nil { // the newest connection with a key wins (ADR 0049)
+		old.close()
 	}
 	return true
 }
 
 // ---- routing ----
 
-func (r *Relay) runnerFor(env string) *conn {
+// sharesGroup reports whether two connections have a group in common. It
+// needs r.mu.
+func (r *Relay) sharesGroup(a, b *conn) bool {
+	return a.key != "" && b.key != "" && r.keys.shares(a.key, b.key)
+}
+
+// runnerFor returns the runner of env, if it is in a group of from.
+func (r *Relay) runnerFor(from *conn, env string) *conn {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.runners[env]
+	run := r.runners[env]
+	if run == nil || !r.sharesGroup(from, run) {
+		return nil
+	}
+	return run
 }
 
 func (r *Relay) conn(id uint64) *conn {
@@ -440,14 +514,20 @@ type device struct {
 	keys []protocol.EncID
 }
 
-func (r *Relay) devices() []device {
+// devicesOf returns the connected approval UIs that are in a group of from, or in
+// the group with this pin when pin is not empty.
+func (r *Relay) devicesOf(from *conn, pin protocol.Hash) []device {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []device
 	for _, c := range r.conns {
-		if c.role == protocol.RoleDevice {
-			out = append(out, device{c, c.keys})
+		if c.role != protocol.RoleDevice || c.key == "" {
+			continue
 		}
+		if pin != "" && !r.keys.inGroup(c.key, pin) || pin == "" && !r.sharesGroup(from, c) {
+			continue
+		}
+		out = append(out, device{c, c.keys})
 	}
 	return out
 }
@@ -455,7 +535,7 @@ func (r *Relay) devices() []device {
 // forwardToRunner sends f to the runner of env, with conn set to the
 // sender. It answers the sender with an error when it cannot.
 func (r *Relay) forwardToRunner(from *conn, env string, f *protocol.Frame) {
-	run := r.runnerFor(env)
+	run := r.runnerFor(from, env)
 	if run == nil {
 		from.sendError(f.Ref, protocol.ErrOffline, "environment offline")
 		return
@@ -483,7 +563,7 @@ func (r *Relay) route(from *conn, f *protocol.Frame) {
 		r.forwardToRunner(from, f.Watch.Env, f)
 	case protocol.KindJoin:
 		n := 0
-		for _, d := range r.devices() {
+		for _, d := range r.devicesOf(from, f.Join.Pin) {
 			if d.c.send(f) {
 				n++
 			}
@@ -492,9 +572,9 @@ func (r *Relay) route(from *conn, f *protocol.Frame) {
 			from.sendError(f.Ref, protocol.ErrOffline, "no approval UI is connected")
 		}
 	case protocol.KindEnvironments:
-		from.send(&protocol.Frame{Ref: f.Ref, Online: &protocol.OnlineFrame{Envs: r.online()}})
+		from.send(&protocol.Frame{Ref: f.Ref, Online: &protocol.OnlineFrame{Envs: r.online(from)}})
 	case protocol.KindKeyrings:
-		r.storeKeyrings(f.Keyrings)
+		r.storeKeyrings(from, f)
 	case protocol.KindPolicy:
 		r.storePolicy(*f.Policy)
 	case protocol.KindKeyring:
@@ -505,7 +585,7 @@ func (r *Relay) route(from *conn, f *protocol.Frame) {
 		r.mu.Unlock()
 	case protocol.KindError:
 		if from.role == protocol.RoleRunner { // an advisor has nobody to tell
-			r.deliverFromRunner(f)
+			r.deliverFromRunner(from, f)
 		}
 	}
 }
@@ -517,7 +597,7 @@ func (r *Relay) routeSealed(from *conn, f *protocol.Frame) {
 		return
 	}
 	if from.role == protocol.RoleAdvisor {
-		r.deliverAdvice(f)
+		r.deliverAdvice(from, f)
 		return
 	}
 	if s.Type == protocol.SealedAdviceRequest {
@@ -526,28 +606,28 @@ func (r *Relay) routeSealed(from *conn, f *protocol.Frame) {
 	}
 	// From a runner. With conn: an answer to one connection.
 	if f.Conn != nil {
-		r.deliverFromRunner(f)
+		r.deliverFromRunner(from, f)
 		return
 	}
 	if s.Type == protocol.SealedStatus {
 		return // a status goes to the connection that asked, and to nobody else
 	}
-	for _, d := range r.devices() {
+	for _, d := range r.devicesOf(from, "") {
 		if hasKey(d.keys, s.To) {
 			d.c.send(f)
 		}
 	}
 }
 
-// routeJob gives a job to the idle advisor that has been idle the longest, and among the advisors
-// whose key is in `to` (ADR 0021). It keeps nothing about the job. It answers the runner at once
-// when it cannot give the job.
+// routeJob gives a job to the idle advisor that has been idle the longest, among the advisors
+// that share a group with the runner and whose key is in `to` (ADR 0021). It keeps nothing about
+// the job. It answers the runner at once when it cannot give the job.
 func (r *Relay) routeJob(from *conn, f *protocol.Frame) {
 	r.mu.Lock()
 	var pick *conn
 	known := false
 	for _, c := range r.conns {
-		if c.role != protocol.RoleAdvisor || !hasKey(c.keys, f.Sealed.To) {
+		if c.role != protocol.RoleAdvisor || !r.sharesGroup(from, c) || !hasKey(c.keys, f.Sealed.To) {
 			continue
 		}
 		known = true
@@ -574,13 +654,19 @@ func (r *Relay) routeJob(from *conn, f *protocol.Frame) {
 }
 
 // deliverAdvice sends the advice of an advisor to the runner that conn names, and removes conn.
-// It drops the frame when conn names no runner (ADR 0021).
-func (r *Relay) deliverAdvice(f *protocol.Frame) {
+// It drops the frame when conn names no runner of the group of the advisor (ADR 0021).
+func (r *Relay) deliverAdvice(from *conn, f *protocol.Frame) {
 	if f.Conn == nil {
 		return
 	}
 	to := r.conn(*f.Conn)
 	if to == nil || to.role != protocol.RoleRunner {
+		return
+	}
+	r.mu.Lock()
+	ok := r.sharesGroup(from, to)
+	r.mu.Unlock()
+	if !ok {
 		return
 	}
 	f.Conn = nil
@@ -599,8 +685,9 @@ func hasKey(have, to []protocol.EncID) bool {
 }
 
 // deliverFromRunner sends an answer of a runner to the connection in conn,
-// and removes conn.
-func (r *Relay) deliverFromRunner(f *protocol.Frame) {
+// and removes conn. It drops the frame when that connection is not in a group
+// of the runner.
+func (r *Relay) deliverFromRunner(from *conn, f *protocol.Frame) {
 	if f.Conn == nil {
 		return
 	}
@@ -608,16 +695,26 @@ func (r *Relay) deliverFromRunner(f *protocol.Frame) {
 	if to == nil || to.role == protocol.RoleRunner {
 		return
 	}
+	r.mu.Lock()
+	ok := r.sharesGroup(from, to)
+	r.mu.Unlock()
+	if !ok {
+		return
+	}
 	f.Conn = nil
 	to.send(f)
 }
 
-func (r *Relay) online() []string {
+// online returns the environments of the runners that are connected and in a
+// group of from.
+func (r *Relay) online(from *conn) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]string, 0, len(r.runners))
-	for env := range r.runners {
-		out = append(out, env)
+	for env, run := range r.runners {
+		if r.sharesGroup(from, run) {
+			out = append(out, env)
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -625,34 +722,42 @@ func (r *Relay) online() []string {
 
 // ---- copies of keyrings and policies ----
 
-func (r *Relay) storeKeyrings(k *protocol.KeyringsFrame) {
+// storeKeyrings verifies the versions of a frame and keeps the valid ones. When
+// a version is new, it builds the index of keys again, and closes the
+// connections whose key left its keyrings (ADR 0049).
+func (r *Relay) storeKeyrings(from *conn, f *protocol.Frame) {
+	k := f.Keyrings
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	have := r.chains[k.Pin]
-	if k.From == 1 && len(k.Versions) > 0 {
-		p, err := k.Versions[0].Bytes()
-		if err != nil || protocol.HashOf(k.Versions[0].PayloadType, p) != k.Pin {
-			return
-		}
+	_, known := r.keys.users[k.Pin]
+	if _, ok := r.keys.orgs[k.Pin]; ok {
+		known = true
 	}
-	if len(have) == 0 && k.From != 1 {
-		return
+	var err error
+	added := false
+	if !known && len(r.keys.users)+len(r.keys.orgs) >= maxChains {
+		err = errors.New("relay: too many keyrings")
+	} else {
+		added, err = r.keys.add(k)
 	}
-	if k.From > len(have)+1 { // a gap
-		return
-	}
-	if _, known := r.chains[k.Pin]; !known && len(r.chains) >= maxChains {
-		return
-	}
-	skip := len(have) + 1 - k.From // versions of the frame that the relay has
-	if skip < len(k.Versions) {
-		add := k.Versions[skip:]
-		if len(have)+len(add) <= maxVersions {
-			r.chains[k.Pin] = append(have, add...)
+	var stale []*conn
+	if added {
+		r.keys.reindex()
+		for _, c := range r.conns {
+			if c.key != "" && r.keys.keys[c.key] == nil {
+				stale = append(stale, c)
+			}
 		}
 	}
 	for _, p := range k.Policies {
 		r.storePolicyLocked(p)
+	}
+	r.mu.Unlock()
+	if err != nil {
+		r.logf("relay: keyrings %s: %v", k.Pin, err)
+		from.sendError(f.Ref, protocol.ErrBadRequest, "the keyring versions are not valid here")
+	}
+	for _, c := range stale {
+		c.sendErrorAndClose(nil, protocol.ErrUnknownKey, "the key left its keyrings")
 	}
 }
 
@@ -663,6 +768,9 @@ func (r *Relay) storePolicy(p protocol.PolicyFrame) {
 }
 
 func (r *Relay) storePolicyLocked(p protocol.PolicyFrame) {
+	if _, ok := r.keys.orgs[p.Org]; !ok {
+		return // a policy of an organization that the relay does not know
+	}
 	key := policyKey{p.Org, p.Env}
 	old, known := r.policies[key]
 	if known && old.Version >= p.Version {
@@ -678,7 +786,7 @@ func (r *Relay) storePolicyLocked(p protocol.PolicyFrame) {
 func (r *Relay) answerKeyring(to *conn, f *protocol.Frame) {
 	q := f.Keyring
 	r.mu.Lock()
-	chain, ok := r.chains[q.Pin]
+	chain, ok := r.keys.envelopes(q.Pin)
 	var policies []protocol.PolicyFrame
 	for k, p := range r.policies {
 		if k.org == q.Pin {

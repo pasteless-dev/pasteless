@@ -68,7 +68,7 @@ func newLab(t *testing.T) *lab {
 	done := make(chan struct{})
 	go func() { r.Serve(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); r.Close(); <-done })
-	return &lab{t: t, relayDir: filepath.Dir(r.Paths().UI), data1: privateDir(t)}
+	return &lab{t: t, relayDir: r.Paths().Dir, data1: privateDir(t)}
 }
 
 // ui is the approval UI of a user, as far as an invite goes: each invite is
@@ -374,7 +374,7 @@ func TestNoApprovalUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := Options{DataDir: privateDir(t), RelayDir: filepath.Dir(r.Paths().UI), Wait: 30 * time.Second, Every: 20 * time.Millisecond}
+	o := Options{DataDir: privateDir(t), RelayDir: r.Paths().Dir, Wait: 30 * time.Second, Every: 20 * time.Millisecond}
 	start := time.Now()
 	err = Run(context.Background(), o, iv.String())
 	if err == nil || !strings.Contains(err.Error(), "no approval UI is running") {

@@ -25,7 +25,7 @@ func canDial(path string) bool {
 // restart loses nothing.
 func EnsureRunning(dir string) error {
 	p := PathsIn(dir)
-	if canDial(p.Runners) {
+	if canDial(p.Socket) {
 		return nil
 	}
 	if err := p.Check(); err != nil {
@@ -43,7 +43,7 @@ func EnsureRunning(dir string) error {
 	go func() { _ = cmd.Wait() }() // no zombie, if the relay stops before this program does
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if canDial(p.Runners) {
+		if canDial(p.Socket) {
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)

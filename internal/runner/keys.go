@@ -267,11 +267,12 @@ func (k *ChainKeys) PolicyVersion() int {
 
 // ---- what the runner sends when it connects ----
 
-// Upload returns the frames that a runner sends after hello: the chains that
-// it has, and its policy (design 2.4).
+// Upload returns the frames that a runner sends before its proof: the chains
+// that it has, and its policy (design 2.4, ADR 0049). The relay verifies the
+// organization chain with the user chains of its members, so these come first.
 func (k *ChainKeys) Upload() []*protocol.Frame {
 	org := k.Org()
-	out := protocol.ChainFrames(org.Pin(), 1, org.Envelopes())
+	var out []*protocol.Frame
 	var pins []protocol.Hash
 	for _, m := range org.Latest().Members {
 		pins = append(pins, m.User)
@@ -282,6 +283,7 @@ func (k *ChainKeys) Upload() []*protocol.Frame {
 			out = append(out, protocol.ChainFrames(pin, 1, c.Envelopes())...)
 		}
 	}
+	out = append(out, protocol.ChainFrames(org.Pin(), 1, org.Envelopes())...)
 	if env, v, err := k.st.LoadPolicy(org.Pin(), k.env); err == nil {
 		out = append(out, &protocol.Frame{Policy: &protocol.PolicyFrame{Env: k.env, Org: org.Pin(), Version: v, Envelope: env}})
 	}

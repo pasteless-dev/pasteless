@@ -41,7 +41,7 @@ func TestChildProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.dev = rd.Name
-	stop, err := SpawnProcess(l.dataDir, filepath.Dir(l.paths.UI))(context.Background(), l.dev, "/tmp") // the real one
+	stop, err := SpawnProcess(l.dataDir, l.paths.Dir)(context.Background(), l.dev, "/tmp") // the real one
 	if err != nil {
 		t.Fatal(err)
 	}

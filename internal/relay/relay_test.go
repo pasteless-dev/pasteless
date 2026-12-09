@@ -1,193 +1,32 @@
 package relay
 
 import (
-	"bufio"
-	"context"
 	"crypto/hpke"
-	"crypto/mldsa"
-	"crypto/sha256"
 	"net"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/keyring"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
-func xkey(name string) hpke.PrivateKey {
-	s := sha256.Sum256([]byte("x25519 relay test: " + name))
-	k, _ := hpke.MLKEM768X25519().NewPrivateKey(s[:])
-	return k
-}
-
-func edkey(name string) *mldsa.PrivateKey {
-	s := sha256.Sum256([]byte("ed25519 relay test: " + name))
-	k, _ := mldsa.NewPrivateKey(mldsa.MLDSA44(), s[:])
-	return k
-}
-
-func xid(name string) protocol.EncID { return protocol.NewEncID(xkey(name).PublicKey()) }
-
-func hash(c string) protocol.Hash { return protocol.Hash("sha256:" + strings.Repeat(c, 64)) }
-
-func u(n uint64) *uint64 { return &n }
-
-func start(t *testing.T) (*Relay, Paths) {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "pr")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	r := New(Config{Dir: dir, Logf: t.Logf})
-	if err := r.Listen(); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { r.Serve(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); r.Close(); <-done })
-	return r, r.Paths()
-}
-
-type client struct {
-	t  *testing.T
-	nc net.Conn
-	br *bufio.Reader
-}
-
-func dialRaw(t *testing.T, path string) *client {
-	t.Helper()
-	nc, err := net.Dial("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { nc.Close() })
-	return &client{t, nc, bufio.NewReader(nc)}
-}
-
-func dial(t *testing.T, path string, h *protocol.Hello) *client {
-	c := dialRaw(t, path)
-	c.send(&protocol.Frame{Hello: h})
-	return c
-}
-
-func (c *client) send(f *protocol.Frame) {
-	c.t.Helper()
-	line, err := f.Line()
-	if err != nil {
-		c.t.Fatal(err)
-	}
-	if err := protocol.WriteLine(c.nc, line); err != nil {
-		c.t.Fatal(err)
-	}
-}
-
-func (c *client) recvWithin(d time.Duration) (*protocol.Frame, error) {
-	c.nc.SetReadDeadline(time.Now().Add(d))
-	line, err := protocol.ReadLine(c.br)
-	if err != nil {
-		return nil, err
-	}
-	return protocol.ParseFrame(line)
-}
-
-func (c *client) recv() *protocol.Frame {
-	c.t.Helper()
-	f, err := c.recvWithin(2 * time.Second)
-	if err != nil {
-		c.t.Fatalf("recv: %v", err)
-	}
-	return f
-}
-
-func (c *client) expectNothing() {
-	c.t.Helper()
-	if f, err := c.recvWithin(150 * time.Millisecond); err == nil {
-		c.t.Fatalf("unexpected frame: %+v", f)
-	}
-}
-
-func (c *client) expectError(code string) *protocol.Frame {
-	c.t.Helper()
-	f := c.recv()
-	if f.Error == nil || f.Error.Code != code {
-		c.t.Fatalf("want error %s, got %+v", code, f)
-	}
-	return f
-}
-
-func (c *client) expectClosed() {
-	c.t.Helper()
-	if _, err := c.recvWithin(2 * time.Second); err == nil {
-		c.t.Fatal("connection still open")
-	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
-		c.t.Fatal("connection still open (timeout)")
-	}
-}
-
-func runnerHello(env string) *protocol.Hello {
-	return &protocol.Hello{Protocol: []int{1}, Role: protocol.RoleRunner, Env: env}
-}
-func requesterHello() *protocol.Hello {
-	return &protocol.Hello{Protocol: []int{1}, Role: protocol.RoleRequester}
-}
-func deviceHello(names ...string) *protocol.Hello {
-	h := &protocol.Hello{Protocol: []int{1}, Role: protocol.RoleDevice}
-	for _, n := range names {
-		h.Keys = append(h.Keys, xid(n))
-	}
-	return h
-}
-
-func sealed(t *testing.T, kind, env string, to ...string) *protocol.Sealed {
-	t.Helper()
-	var pubs []hpke.PublicKey
-	for _, n := range to {
-		pubs = append(pubs, xkey(n).PublicKey())
-	}
-	s, err := protocol.Seal(kind, env, pubs, []byte("m"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
-func signedDecision(t *testing.T) protocol.Envelope {
-	t.Helper()
-	x := hash("c")
-	ref := protocol.KeyringRef{Pin: hash("a"), Version: 1}
-	d := &protocol.Decision{Approve: &x, User: ref, Org: ref, At: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	e, err := protocol.SignMessage(d, edkey("dev"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return e
-}
-
-// settle gives the relay time to read the hello frames.
-// settle waits for the relay to process what clients sent. The relay has no
-// answer to most frames, so the tests wait. A slow machine needs more time than
-// a fast one: the value was 50 ms, and one test failed on a CI runner.
-func settle() { time.Sleep(200 * time.Millisecond) }
-
-func TestSocketsAndPermissions(t *testing.T) {
+func TestSocketAndPermissions(t *testing.T) {
 	_, p := start(t)
-	for _, path := range []string{p.Requesters, p.Runners, p.UI, p.Advisors} {
-		st, err := os.Stat(path)
-		if err != nil || st.Mode().Perm() != 0o600 || st.Mode()&os.ModeSocket == 0 {
-			t.Errorf("%s: %v %v", path, st, err)
-		}
+	st, err := os.Stat(p.Socket)
+	if err != nil || st.Mode().Perm() != 0o600 || st.Mode()&os.ModeSocket == 0 {
+		t.Errorf("%s: %v %v", p.Socket, st, err)
 	}
 	for _, d := range []string{p.Dir, p.Dir + "/requesters"} {
 		if st, _ := os.Stat(d); st.Mode().Perm() != 0o700 {
 			t.Errorf("%s: %v", d, st.Mode())
 		}
 	}
-	// The directory that sandboxes mount holds only requesters.sock.
+	// The directory that sandboxes mount holds only the socket.
 	es, _ := os.ReadDir(p.Dir + "/requesters")
-	if len(es) != 1 || es[0].Name() != "requesters.sock" {
+	if len(es) != 1 || es[0].Name() != "relay.sock" {
 		t.Errorf("requesters dir: %v", es)
 	}
 }
@@ -211,7 +50,7 @@ func TestSecondRelayAndStaleSocket(t *testing.T) {
 	}
 	r.Close()
 	// A stale socket file does not stop a new relay.
-	os.WriteFile(p.Runners, nil, 0o600)
+	os.WriteFile(p.Socket, nil, 0o600)
 	r3 := New(Config{Dir: p.Dir})
 	if err := r3.Listen(); err != nil {
 		t.Fatalf("stale: %v", err)
@@ -219,91 +58,204 @@ func TestSecondRelayAndStaleSocket(t *testing.T) {
 	r3.Close()
 }
 
-func TestHelloRules(t *testing.T) {
+// The relay sends a challenge first. A key that no keyring has, a wrong proof
+// and a role that does not fit the key close the connection (ADR 0049).
+func TestAuth(t *testing.T) {
 	_, p := start(t)
-	t.Run("role must match the socket", func(t *testing.T) {
-		c := dial(t, p.Requesters, runnerHello("prod"))
-		c.expectError(protocol.ErrForbidden)
+	w := newWorld(t, p, "alice")
+
+	proof := func(c *client, k *store.KeyPair, host, challenge string, role protocol.Role) {
+		env, err := protocol.SignAuth(k.Signer(), host, challenge, role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.send(&protocol.Frame{Auth: &protocol.AuthFrame{Envelope: env}})
+	}
+	upload := func(c *client) {
+		for _, f := range w.upload() {
+			c.send(f)
+		}
+	}
+
+	t.Run("a key that no keyring has", func(t *testing.T) {
+		c := dialRaw(t, p.Socket)
+		ch := c.challenge()
+		proof(c, newKeys(t), Host, ch, protocol.RoleRunner)
+		c.expectError(protocol.ErrUnknownKey)
 		c.expectClosed()
-		c = dial(t, p.Runners, requesterHello())
-		c.expectError(protocol.ErrForbidden)
+	})
+	t.Run("a key of a keyring that the relay has not got yet", func(t *testing.T) {
+		c := dialRaw(t, p.Socket)
+		ch := c.challenge()
+		proof(c, w.run, Host, ch, protocol.RoleRunner)
+		c.expectError(protocol.ErrUnknownKey)
 		c.expectClosed()
-		c = dial(t, p.UI, requesterHello())
+	})
+	t.Run("a proof for another challenge", func(t *testing.T) {
+		c := dialRaw(t, p.Socket)
+		c.challenge()
+		upload(c)
+		proof(c, w.run, Host, strings.Repeat("a", 64), protocol.RoleRunner)
+		c.expectError(protocol.ErrBadSignature)
+		c.expectClosed()
+	})
+	t.Run("a proof for another host", func(t *testing.T) {
+		c := dialRaw(t, p.Socket)
+		ch := c.challenge()
+		upload(c)
+		proof(c, w.run, "other.example", ch, protocol.RoleRunner)
+		c.expectError(protocol.ErrBadSignature)
+		c.expectClosed()
+	})
+	t.Run("a proof that another connection signed", func(t *testing.T) {
+		a := dialRaw(t, p.Socket)
+		a.challenge()
+		b := dialRaw(t, p.Socket)
+		ch := b.challenge()
+		upload(a)
+		upload(b)
+		// A proof for the challenge of b, sent on a.
+		proof(a, w.run, Host, ch, protocol.RoleRunner)
+		a.expectError(protocol.ErrBadSignature)
+		a.expectClosed()
+	})
+	t.Run("a role that does not fit the key", func(t *testing.T) {
+		c := dialRaw(t, p.Socket)
+		ch := c.challenge()
+		upload(c)
+		proof(c, w.run, Host, ch, protocol.RoleDevice)
 		c.expectError(protocol.ErrForbidden)
 		c.expectClosed()
 	})
+	t.Run("auth twice", func(t *testing.T) {
+		c := dialRaw(t, p.Socket)
+		ch := c.challenge()
+		upload(c)
+		proof(c, w.run, Host, ch, protocol.RoleRunner)
+		proof(c, w.run, Host, ch, protocol.RoleRunner)
+		c.expectError(protocol.ErrBadFrame)
+		c.expectClosed()
+	})
+	t.Run("a hello that does not fit the key", func(t *testing.T) {
+		for name, h := range map[string]*protocol.Hello{
+			"role":                  w.hello(protocol.RoleDevice, w.id.Device),
+			"environment of a key":  {Protocol: []int{1}, Role: protocol.RoleRunner, Env: "prod"},
+			"environment of anyone": {Protocol: []int{1}, Role: protocol.RoleRunner, Env: string(newKeys(t).KeyID())},
+		} {
+			c := dialRaw(t, p.Socket)
+			ch := c.challenge()
+			upload(c)
+			proof(c, w.run, Host, ch, protocol.RoleRunner)
+			c.send(&protocol.Frame{Hello: h})
+			c.expectError(protocol.ErrForbidden)
+			c.expectClosed()
+			_ = name
+		}
+		// An encryption key that is not the key of the device.
+		c := dialRaw(t, p.Socket)
+		ch := c.challenge()
+		upload(c)
+		proof(c, w.id.Device, Host, ch, protocol.RoleDevice)
+		c.send(&protocol.Frame{Hello: w.hello(protocol.RoleDevice, newKeys(t))})
+		c.expectError(protocol.ErrForbidden)
+		c.expectClosed()
+	})
+	t.Run("a good proof", func(t *testing.T) {
+		c := w.runner()
+		settle()
+		c.expectNothing()
+	})
+}
+
+func TestHelloRules(t *testing.T) {
+	_, p := start(t)
+	w := newWorld(t, p, "alice")
 	t.Run("a frame before hello", func(t *testing.T) {
-		c := dialRaw(t, p.Requesters)
+		c := dialRaw(t, p.Socket)
+		c.challenge()
 		c.send(&protocol.Frame{Environments: &protocol.Empty{}})
 		c.expectError(protocol.ErrBadFrame)
 		c.expectClosed()
 	})
 	t.Run("no common version", func(t *testing.T) {
-		c := dial(t, p.Requesters, &protocol.Hello{Protocol: []int{7}, Role: protocol.RoleRequester})
+		c := w.connect(protocol.RoleRequester, w.req, &protocol.Hello{Protocol: []int{7}, Role: protocol.RoleRequester})
 		c.expectError(protocol.ErrUnsupportedVersion)
 		c.expectClosed()
 	})
 	t.Run("hello twice", func(t *testing.T) {
-		c := dial(t, p.Requesters, requesterHello())
-		c.send(&protocol.Frame{Hello: requesterHello()})
+		c := w.requester()
+		c.send(&protocol.Frame{Hello: w.hello(protocol.RoleRequester, w.req)})
 		c.expectError(protocol.ErrBadFrame)
 		c.expectClosed()
 	})
 	t.Run("garbage", func(t *testing.T) {
-		c := dialRaw(t, p.Requesters)
+		c := dialRaw(t, p.Socket)
+		c.challenge()
 		protocol.WriteLine(c.nc, []byte(`{"hello":{"protocol":[1],"role":"requester","keyrings":null},"x":1}`))
 		c.expectError(protocol.ErrBadFrame)
 		c.expectClosed()
 	})
 	t.Run("a line over 64 KiB", func(t *testing.T) {
-		c := dial(t, p.Requesters, requesterHello())
+		c := w.requester()
 		c.nc.Write([]byte(strings.Repeat("a", protocol.MaxLine+10) + "\n"))
 		c.expectError(protocol.ErrTooLarge)
 		c.expectClosed()
 	})
-	t.Run("a runner name that is taken", func(t *testing.T) {
-		dial(t, p.Runners, runnerHello("dup"))
-		settle()
-		c := dial(t, p.Runners, runnerHello("dup"))
-		c.expectError(protocol.ErrNameTaken)
-		c.expectClosed()
-	})
-	t.Run("the name is free again after a runner leaves", func(t *testing.T) {
-		a := dial(t, p.Runners, runnerHello("again"))
-		settle()
-		a.nc.Close()
-		settle()
-		b := dial(t, p.Runners, runnerHello("again"))
-		settle()
-		req := dial(t, p.Requesters, requesterHello())
-		req.send(&protocol.Frame{Environments: &protocol.Empty{}, Ref: u(1)})
-		f := req.recv()
-		found := false
-		for _, e := range f.Online.Envs {
-			found = found || e == "again"
+	t.Run("no hello in time", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("waits for the hello timeout")
 		}
-		if !found {
-			t.Errorf("online: %v", f.Online.Envs)
+		c := dialRaw(t, p.Socket)
+		c.challenge()
+		c.nc.SetReadDeadline(time.Now().Add(helloTimeout + 3*time.Second))
+		if _, err := protocol.ReadLine(c.br); err == nil {
+			t.Fatal("got a frame")
+		} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			t.Fatal("the relay did not close the connection")
 		}
-		_ = b
 	})
+}
+
+// A second connection with the same key replaces the first (ADR 0049).
+func TestNewestConnectionWins(t *testing.T) {
+	_, p := start(t)
+	w := newWorld(t, p, "alice")
+	old := w.runner()
+	settle()
+	fresh := w.runner()
+	settle()
+	old.expectClosed()
+	req := w.requester()
+	settle()
+	req.send(&protocol.Frame{Sealed: sealedTo(t, protocol.SealedRequest, w.env(), w.run), Ref: u(1)})
+	if f := fresh.recv(); f.Sealed == nil {
+		t.Fatalf("%+v", f)
+	}
+	// The name is free again after the runner leaves.
+	fresh.nc.Close()
+	settle()
+	req.send(&protocol.Frame{Environments: &protocol.Empty{}, Ref: u(2)})
+	if f := req.recv(); f.Online == nil || len(f.Online.Envs) != 0 {
+		t.Fatalf("%+v", f)
+	}
 }
 
 func TestRequestAndStatus(t *testing.T) {
 	_, p := start(t)
-	run := dial(t, p.Runners, runnerHello("prod"))
-	req := dial(t, p.Requesters, requesterHello())
-	other := dial(t, p.Requesters, requesterHello())
+	w := newWorld(t, p, "alice")
+	run := w.runner()
+	req := w.requester()
+	other := w.requester()
 	settle()
 
 	// A request goes to the runner, with conn.
-	req.send(&protocol.Frame{Sealed: sealed(t, protocol.SealedRequest, "prod", "runner"), Ref: u(5)})
+	req.send(&protocol.Frame{Sealed: sealedTo(t, protocol.SealedRequest, w.env(), w.run), Ref: u(5)})
 	got := run.recv()
 	if got.Sealed == nil || got.Ref == nil || *got.Ref != 5 || got.Conn == nil {
 		t.Fatalf("runner got %+v", got)
 	}
 	// The runner answers with the status, and copies ref and conn.
-	st := sealed(t, protocol.SealedStatus, "prod", "req")
+	st := sealedTo(t, protocol.SealedStatus, w.env(), w.req)
 	run.send(&protocol.Frame{Sealed: st, Ref: got.Ref, Conn: got.Conn})
 	back := req.recv()
 	if back.Sealed == nil || back.Conn != nil || *back.Ref != 5 || back.Sealed.Type != protocol.SealedStatus {
@@ -317,7 +269,7 @@ func TestRequestAndStatus(t *testing.T) {
 	other.expectNothing()
 
 	// A conn number that the requester sends is ignored.
-	req.send(&protocol.Frame{Sealed: sealed(t, protocol.SealedRequest, "prod", "runner"), Ref: u(6), Conn: u(9999)})
+	req.send(&protocol.Frame{Sealed: sealedTo(t, protocol.SealedRequest, w.env(), w.run), Ref: u(6), Conn: u(9999)})
 	got = run.recv()
 	if got.Conn == nil || *got.Conn == 9999 {
 		t.Fatalf("a client set conn: %+v", got)
@@ -326,46 +278,49 @@ func TestRequestAndStatus(t *testing.T) {
 
 func TestOffline(t *testing.T) {
 	_, p := start(t)
-	req := dial(t, p.Requesters, requesterHello())
-	req.send(&protocol.Frame{Sealed: sealed(t, protocol.SealedRequest, "nowhere", "runner"), Ref: u(1)})
+	w := newWorld(t, p, "alice")
+	req := w.requester()
+	dev := w.device()
+	settle()
+	nowhere := string(newKeys(t).KeyID())
+	req.send(&protocol.Frame{Sealed: sealedTo(t, protocol.SealedRequest, nowhere, w.run), Ref: u(1)})
 	f := req.expectError(protocol.ErrOffline)
 	if *f.Ref != 1 {
 		t.Error("ref")
 	}
-	req.send(&protocol.Frame{Wait: &protocol.WaitFrame{Env: "nowhere", ID: "nowhere:1", Seconds: 5}, Ref: u(2)})
+	req.send(&protocol.Frame{Wait: &protocol.WaitFrame{Env: nowhere, ID: nowhere + ":1", Seconds: 5}, Ref: u(2)})
 	req.expectError(protocol.ErrOffline)
-	req.send(&protocol.Frame{Get: &protocol.GetFrame{Env: "nowhere", Blob: hash("d")}, Ref: u(3)})
-	req.expectError(protocol.ErrOffline)
-	// Join with no approval UI.
-	req.send(&protocol.Frame{Join: &protocol.JoinFrame{Pin: hash("a"), Envelope: signedDecision(t)}, Ref: u(4)})
+	req.send(&protocol.Frame{Get: &protocol.GetFrame{Env: nowhere, Blob: hash("d")}, Ref: u(3)})
 	req.expectError(protocol.ErrOffline)
 	// A decision with no runner.
-	dev := dial(t, p.UI, deviceHello("dev"))
-	dev.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: "nowhere", Envelope: signedDecision(t)}})
+	dev.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: nowhere, Envelope: w.decision()}})
+	dev.expectError(protocol.ErrOffline)
+	// The runner of the environment exists in the keyring but is not connected.
+	dev.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: w.env(), Envelope: w.decision()}})
 	dev.expectError(protocol.ErrOffline)
 }
 
 func TestForbiddenFrames(t *testing.T) {
 	_, p := start(t)
-	req := dial(t, p.Requesters, requesterHello())
-	run := dial(t, p.Runners, runnerHello("prod"))
-	dev := dial(t, p.UI, deviceHello("dev"))
+	w := newWorld(t, p, "alice")
+	req := w.requester()
+	run := w.runner()
+	dev := w.device()
 	settle()
-	env := signedDecision(t)
+	env := w.decision()
 
 	// What an agent in a sandbox must not do.
-	for name, f := range map[string]*protocol.Frame{
-		"decision": {Decision: &protocol.DecisionFrame{Env: "prod", Envelope: env}},
-		"watch":    {Watch: &protocol.WatchFrame{Env: "prod"}},
-		"keyrings": {Keyrings: &protocol.KeyringsFrame{Pin: hash("a"), From: 1, Versions: []protocol.Envelope{env}}},
-		"policy":   {Policy: &protocol.PolicyFrame{Env: "prod", Org: hash("a"), Version: 1, Envelope: env}},
-		"review":   {Sealed: sealed(t, protocol.SealedReview, "prod", "dev")},
-		"online":   {Online: &protocol.OnlineFrame{Envs: []string{"x"}}},
+	for _, f := range []*protocol.Frame{
+		{Decision: &protocol.DecisionFrame{Env: w.env(), Envelope: env}},
+		{Watch: &protocol.WatchFrame{Env: w.env()}},
+		{Keyrings: &protocol.KeyringsFrame{Pin: hash("a"), From: 1, Versions: []protocol.Envelope{env}}},
+		{Policy: &protocol.PolicyFrame{Env: w.env(), Org: hash("a"), Version: 1, Envelope: env}},
+		{Sealed: sealedTo(t, protocol.SealedReview, w.env(), w.id.Device)},
+		{Online: &protocol.OnlineFrame{Envs: []string{"x"}}},
 	} {
 		f.Ref = u(1)
 		req.send(f)
 		req.expectError(protocol.ErrForbidden)
-		_ = name
 	}
 	run.expectNothing()
 	dev.expectNothing()
@@ -376,45 +331,49 @@ func TestForbiddenFrames(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	// A runner must not decide, and a device must not send a request.
-	run.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: "prod", Envelope: env}})
+	run.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: w.env(), Envelope: env}})
 	run.expectError(protocol.ErrForbidden)
-	dev.send(&protocol.Frame{Sealed: sealed(t, protocol.SealedRequest, "prod", "runner")})
+	dev.send(&protocol.Frame{Sealed: sealedTo(t, protocol.SealedRequest, w.env(), w.run)})
 	dev.expectError(protocol.ErrForbidden)
 }
 
 func TestReviewsGoToTheirDevices(t *testing.T) {
 	_, p := start(t)
-	run := dial(t, p.Runners, runnerHello("prod"))
-	d1 := dial(t, p.UI, deviceHello("d1"))
-	d2 := dial(t, p.UI, deviceHello("d2"))
-	d3 := dial(t, p.UI, deviceHello("d3"))
+	w := newWorld(t, p, "alice")
+	d2, d3 := newKeys(t), newKeys(t)
+	w.addDevice(d2, "d2")
+	w.addDevice(d3, "d3")
+	run := w.runner()
+	c1 := w.device()
+	c2 := w.deviceOf(d2)
+	c3 := w.deviceOf(d3)
 	settle()
-	run.send(&protocol.Frame{Sealed: sealed(t, protocol.SealedReview, "prod", "d1", "d3")})
-	if f := d1.recv(); f.Sealed == nil {
+	run.send(&protocol.Frame{Sealed: sealedTo(t, protocol.SealedReview, w.env(), w.id.Device, d3)})
+	if f := c1.recv(); f.Sealed == nil {
 		t.Fatal("d1")
 	}
-	if f := d3.recv(); f.Sealed == nil {
+	if f := c3.recv(); f.Sealed == nil {
 		t.Fatal("d3")
 	}
-	d2.expectNothing()
+	c2.expectNothing()
 }
 
 func TestDecisionAndQuestionsGoToTheRunner(t *testing.T) {
 	_, p := start(t)
-	run := dial(t, p.Runners, runnerHello("prod"))
-	other := dial(t, p.Runners, runnerHello("staging"))
-	dev := dial(t, p.UI, deviceHello("dev"))
-	req := dial(t, p.Requesters, requesterHello())
+	w := newWorld(t, p, "alice")
+	run := w.runner()
+	dev := w.device()
+	req := w.requester()
 	settle()
 
-	dev.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: "prod", Envelope: signedDecision(t)}})
+	dev.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: w.env(), Envelope: w.decision()}})
 	if f := run.recv(); f.Decision == nil {
 		t.Fatalf("%+v", f)
 	}
-	other.expectNothing()
 
 	// wait: the runner says "pending" with the ref and conn that it got.
-	req.send(&protocol.Frame{Wait: &protocol.WaitFrame{Env: "prod", ID: "prod:1", Seconds: 5}, Ref: u(8)})
+	id := w.env() + ":1"
+	req.send(&protocol.Frame{Wait: &protocol.WaitFrame{Env: w.env(), ID: id, Seconds: 5}, Ref: u(8)})
 	q := run.recv()
 	if q.Wait == nil || q.Conn == nil || *q.Ref != 8 {
 		t.Fatalf("%+v", q)
@@ -425,55 +384,129 @@ func TestDecisionAndQuestionsGoToTheRunner(t *testing.T) {
 	}
 
 	// get: the runner sends a blob.
-	req.send(&protocol.Frame{Get: &protocol.GetFrame{Env: "prod", Blob: hash("d")}, Ref: u(9)})
+	req.send(&protocol.Frame{Get: &protocol.GetFrame{Env: w.env(), Blob: hash("d")}, Ref: u(9)})
 	q = run.recv()
-	run.send(&protocol.Frame{Ref: q.Ref, Conn: q.Conn, Sealed: sealed(t, protocol.SealedBlob, "prod", "req")})
+	run.send(&protocol.Frame{Ref: q.Ref, Conn: q.Conn, Sealed: sealedTo(t, protocol.SealedBlob, w.env(), w.req)})
 	if f := req.recv(); f.Sealed == nil || *f.Ref != 9 {
 		t.Fatalf("%+v", f)
 	}
 
 	// watch: the runner sends reviews to the device that asked.
-	dev.send(&protocol.Frame{Watch: &protocol.WatchFrame{Env: "prod"}, Ref: u(3)})
+	dev.send(&protocol.Frame{Watch: &protocol.WatchFrame{Env: w.env()}, Ref: u(3)})
 	q = run.recv()
 	if q.Watch == nil {
 		t.Fatalf("%+v", q)
 	}
-	run.send(&protocol.Frame{Ref: q.Ref, Conn: q.Conn, Sealed: sealed(t, protocol.SealedReview, "prod", "dev")})
+	run.send(&protocol.Frame{Ref: q.Ref, Conn: q.Conn, Sealed: sealedTo(t, protocol.SealedReview, w.env(), w.id.Device)})
 	if f := dev.recv(); f.Sealed == nil || *f.Ref != 3 {
 		t.Fatalf("%+v", f)
 	}
-	// A runner cannot send an answer to a runner.
-	run.send(&protocol.Frame{Conn: u(1), Error: &protocol.ErrorFrame{Code: protocol.ErrPending}})
-	other.expectNothing()
 }
 
-func TestJoinGoesToAllDevices(t *testing.T) {
+// A key reaches only the keyrings of its own groups (ADR 0049).
+func TestGroupsAreSeparate(t *testing.T) {
 	_, p := start(t)
-	d1 := dial(t, p.UI, deviceHello("d1"))
-	d2 := dial(t, p.UI, deviceHello("d2"))
-	req := dial(t, p.Requesters, requesterHello())
+	a := newWorld(t, p, "alice")
+	b := newWorld(t, p, "bob")
+	runA, runB := a.runner(), b.runner()
+	devA, devB := a.device(), b.device()
+	reqA, reqB := a.requester(), b.requester()
+	advA, advB := a.advisor(), b.advisor()
 	settle()
-	req.send(&protocol.Frame{Join: &protocol.JoinFrame{Pin: hash("a"), Envelope: signedDecision(t)}, Ref: u(1)})
-	for _, d := range []*client{d1, d2} {
-		if f := d.recv(); f.Join == nil || f.Conn != nil {
+
+	// The list of online runners has only the runner of the group.
+	for _, c := range []struct {
+		c   *client
+		env string
+	}{{reqA, a.env()}, {reqB, b.env()}} {
+		c.c.send(&protocol.Frame{Environments: &protocol.Empty{}, Ref: u(1)})
+		if f := c.c.recv(); f.Online == nil || len(f.Online.Envs) != 1 || f.Online.Envs[0] != c.env {
 			t.Fatalf("%+v", f)
 		}
 	}
-	req.expectNothing()
+	// A request, a question and a decision for the runner of another group are offline.
+	reqB.send(&protocol.Frame{Sealed: sealedTo(t, protocol.SealedRequest, a.env(), a.run), Ref: u(2)})
+	reqB.expectError(protocol.ErrOffline)
+	reqB.send(&protocol.Frame{Wait: &protocol.WaitFrame{Env: a.env(), ID: a.env() + ":1", Seconds: 5}, Ref: u(3)})
+	reqB.expectError(protocol.ErrOffline)
+	devB.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: a.env(), Envelope: b.decision()}})
+	devB.expectError(protocol.ErrOffline)
+	runA.expectNothing()
+
+	// A review for the device of another group is not sent, even with its key in `to`.
+	runA.send(&protocol.Frame{Sealed: sealedTo(t, protocol.SealedReview, a.env(), a.id.Device, b.id.Device)})
+	if f := devA.recv(); f.Sealed == nil {
+		t.Fatal("alice")
+	}
+	devB.expectNothing()
+
+	// A job goes to an advisor of the group of the runner only.
+	runA.send(&protocol.Frame{Ref: u(7), Sealed: sealedTo(t, protocol.SealedAdviceRequest, a.env(), a.adv, b.adv)})
+	if f := advA.recv(); f.Sealed == nil {
+		t.Fatal("job")
+	}
+	advB.expectNothing()
+	// Advice that names a runner of another group is dropped.
+	runBConn := uint64(0)
+	runB.send(&protocol.Frame{Ref: u(8), Sealed: sealedTo(t, protocol.SealedAdviceRequest, b.env(), b.adv)})
+	job := advB.recv()
+	runBConn = *job.Conn
+	advA.send(&protocol.Frame{Conn: &runBConn, Sealed: sealedTo(t, protocol.SealedAdvice, b.env(), b.run)})
+	runB.expectNothing()
+
+	// A join goes to the devices of the keyring that it names, from any client: the joiner has
+	// no key yet, and the device checks the invite. It does not go to the devices of the sender.
+	reqA.send(&protocol.Frame{Join: &protocol.JoinFrame{Pin: b.id.User.Pin(), Envelope: a.decision()}, Ref: u(9)})
+	if f := devB.recv(); f.Join == nil {
+		t.Fatalf("%+v", f)
+	}
+	devA.expectNothing()
+}
+
+// A client with no proof can only join and ask for keyrings (ADR 0049).
+func TestAnonymous(t *testing.T) {
+	_, p := start(t)
+	w := newWorld(t, p, "alice")
+	dev := w.device()
+	run := w.runner()
+	settle()
+	anon := w.anonymous()
+	settle()
+
+	// A join goes to the devices of the keyring that it names.
+	anon.send(&protocol.Frame{Join: &protocol.JoinFrame{Pin: w.id.User.Pin(), Envelope: w.decision()}, Ref: u(1)})
+	if f := dev.recv(); f.Join == nil || f.Conn != nil {
+		t.Fatalf("%+v", f)
+	}
+	anon.expectNothing()
+	// It can ask for a keyring.
+	anon.send(&protocol.Frame{Keyring: &protocol.KeyringQuestion{Pin: w.id.User.Pin(), After: 0}, Ref: u(2)})
+	if f := anon.recv(); f.Keyrings == nil || len(f.Keyrings.Versions) != w.id.User.Version() {
+		t.Fatalf("%+v", f)
+	}
+	// Nothing else.
+	for _, f := range []*protocol.Frame{
+		{Sealed: sealedTo(t, protocol.SealedRequest, w.env(), w.run)},
+		{Environments: &protocol.Empty{}},
+		{Wait: &protocol.WaitFrame{Env: w.env(), ID: w.env() + ":1", Seconds: 5}},
+		{Get: &protocol.GetFrame{Env: w.env(), Blob: hash("d")}},
+		{Decision: &protocol.DecisionFrame{Env: w.env(), Envelope: w.decision()}},
+		{Watch: &protocol.WatchFrame{Env: w.env()}},
+		{Ready: &protocol.Empty{}},
+	} {
+		f.Ref = u(3)
+		anon.send(f)
+		anon.expectError(protocol.ErrForbidden)
+	}
+	run.expectNothing()
 }
 
 func TestKeyringCopies(t *testing.T) {
 	_, p := start(t)
-	dev := dial(t, p.UI, deviceHello("dev"))
-	req := dial(t, p.Requesters, requesterHello())
+	w := newWorld(t, p, "alice")
+	dev := w.device()
+	req := w.requester()
 	settle()
-
-	v1 := signedDecision(t) // any envelope will do: the relay opens nothing
-	payload, _ := v1.Bytes()
-	pin := protocol.HashOf(v1.PayloadType, payload)
-	v2 := protocol.Sign("t2", []byte("v2"), edkey("dev"))
-	v3 := protocol.Sign("t3", []byte("v3"), edkey("dev"))
-
 	ask := func(pin protocol.Hash, after int) []*protocol.Frame {
 		req.send(&protocol.Frame{Keyring: &protocol.KeyringQuestion{Pin: pin, After: after}, Ref: u(1)})
 		var out []*protocol.Frame
@@ -485,112 +518,146 @@ func TestKeyringCopies(t *testing.T) {
 			}
 		}
 	}
-	// Unknown.
-	if f := ask(pin, 0); f[0].Error == nil || f[0].Error.Code != protocol.ErrUnknownKeyring {
+	userPin := w.id.User.Pin()
+	userEnvs := w.id.User.Envelopes()
+
+	// The relay has the chain that clients sent.
+	fs := ask(userPin, 0)
+	if len(fs) != 1 || len(fs[0].Keyrings.Versions) != len(userEnvs) {
+		t.Fatalf("%+v", fs[0])
+	}
+	fs = ask(userPin, 1)
+	if fs[0].Keyrings.From != 2 || len(fs[0].Keyrings.Versions) != len(userEnvs)-1 {
+		t.Fatalf("%+v", fs[0].Keyrings)
+	}
+	fs = ask(userPin, len(userEnvs))
+	if len(fs[0].Keyrings.Versions) != 0 || fs[0].Keyrings.From != len(userEnvs)+1 {
+		t.Fatalf("%+v", fs[0].Keyrings)
+	}
+	if f := ask(hash("e"), 0); f[0].Error == nil || f[0].Error.Code != protocol.ErrUnknownKeyring {
 		t.Fatalf("%+v", f[0])
 	}
-	// A first version that does not hash to the pin is ignored.
-	dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: hash("e"), From: 1, Versions: []protocol.Envelope{v1}}})
-	// A chain that starts in the middle is ignored.
-	dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: 2, Versions: []protocol.Envelope{v2}}})
+
+	// A new version of a keyring: the relay accepts it, a device that signed it.
+	n := newKeys(t)
+	w.addRequester(n)
+	dev.send(protocol.ChainFrames(userPin, len(userEnvs)+1, w.id.User.Envelopes()[len(userEnvs):])[0])
 	settle()
-	if f := ask(pin, 0); f[0].Error == nil {
-		t.Fatalf("stored a bad copy: %+v", f[0])
-	}
-	// Good uploads, one with a gap.
-	dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: 1, Versions: []protocol.Envelope{v1}}})
-	dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: 3, Versions: []protocol.Envelope{v3}}}) // gap
-	dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: 1, Versions: []protocol.Envelope{v1, v2}}})
-	// Another version 2 does not replace the first one.
-	other := protocol.Sign("t9", []byte("other"), edkey("dev"))
-	dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: 2, Versions: []protocol.Envelope{other}}})
-	settle()
-	fs := ask(pin, 0)
-	if len(fs) != 1 || fs[0].Keyrings.From != 1 || len(fs[0].Keyrings.Versions) != 2 ||
-		fs[0].Keyrings.Versions[1].PayloadType != "t2" || fs[0].Keyrings.More {
-		t.Fatalf("%+v", fs[0].Keyrings)
-	}
-	// After version 1.
-	fs = ask(pin, 1)
-	if fs[0].Keyrings.From != 2 || len(fs[0].Keyrings.Versions) != 1 {
-		t.Fatalf("%+v", fs[0].Keyrings)
-	}
-	// After the last version: nothing new.
-	fs = ask(pin, 2)
-	if len(fs[0].Keyrings.Versions) != 0 || fs[0].Keyrings.From != 3 {
-		t.Fatalf("%+v", fs[0].Keyrings)
+	fs = ask(userPin, len(userEnvs))
+	if len(fs[0].Keyrings.Versions) != 1 {
+		t.Fatalf("a new version: %+v", fs[0].Keyrings)
 	}
 
-	// Policies: the newest one for each environment, in the last frame.
-	pol := func(env string, version int) protocol.PolicyFrame {
-		return protocol.PolicyFrame{Env: env, Org: pin, Version: version,
-			Envelope: protocol.Sign("pol", []byte(env+string(rune('0'+version))), edkey("dev"))}
+	// Bad copies. A version that is not signed by an allowed key: a new chain with one
+	// signature that is wrong for the pin does not get in.
+	other := newWorld(t, p, "mallory")
+	bad := other.id.User.Envelopes()[0]
+	payload, _ := bad.Bytes()
+	pinBad := protocol.HashOf(bad.PayloadType, payload)
+	dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: hash("e"), From: 1, Versions: []protocol.Envelope{bad}}}) // wrong pin
+	dev.expectError(protocol.ErrBadRequest)
+	dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pinBad, From: 2, Versions: []protocol.Envelope{bad}}}) // starts in the middle
+	dev.expectError(protocol.ErrBadRequest)
+	// A version of another chain does not extend this one.
+	dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: userPin, From: len(userEnvs) + 2, Versions: []protocol.Envelope{other.id.User.Envelopes()[1]}}})
+	dev.expectError(protocol.ErrBadRequest)
+	// An organization chain before the user chains of its members is not verified.
+	fresh := newWorld(t, p, "carol")
+	orgFrame := protocol.ChainFrames(fresh.id.Org.Pin(), 1, fresh.id.Org.Envelopes())[0]
+	dev.send(orgFrame)
+	dev.expectError(protocol.ErrBadRequest)
+	if f := ask(fresh.id.Org.Pin(), 0); f[0].Error == nil {
+		t.Fatalf("stored an organization chain that it could not verify: %+v", f[0])
 	}
-	for _, pf := range []protocol.PolicyFrame{pol("prod", 1), pol("prod", 3), pol("prod", 2), pol("staging", 1)} {
+	// The user chain first, then the organization chain: both are accepted.
+	for _, f := range fresh.upload() {
+		dev.send(f)
+	}
+	settle()
+	if f := ask(fresh.id.Org.Pin(), 0); f[0].Keyrings == nil {
+		t.Fatalf("%+v", f[0])
+	}
+
+	// Policies are kept for an organization that the relay knows: the newest one for each
+	// environment, in the last frame.
+	pol := func(org protocol.Hash, env string, version int) protocol.PolicyFrame {
+		e, err := protocol.SignWith("pol", []byte(env+string(rune('0'+version))), w.id.Device.Signer())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return protocol.PolicyFrame{Env: env, Org: org, Version: version, Envelope: e}
+	}
+	org := w.id.Org.Pin()
+	for _, pf := range []protocol.PolicyFrame{pol(org, "prod", 1), pol(org, "prod", 3), pol(org, "prod", 2),
+		pol(org, "staging", 1), pol(hash("f"), "other", 1)} {
 		pf := pf
 		dev.send(&protocol.Frame{Policy: &pf})
 	}
 	settle()
-	fs = ask(pin, 2)
+	fs = ask(org, 0)
 	ps := fs[len(fs)-1].Keyrings.Policies
 	if len(ps) != 2 || ps[0].Env != "prod" || ps[0].Version != 3 || ps[1].Env != "staging" {
 		t.Fatalf("%+v", ps)
 	}
 }
 
+// The answer to `keyring` is split in frames of at most MaxLine bytes. A
+// signature of ML-DSA-44 is 2.4 KB, so 30 versions do not fit in one frame.
 func TestKeyringAnswerIsSplitInFrames(t *testing.T) {
 	_, p := start(t)
-	dev := dial(t, p.UI, deviceHello("dev"))
-	req := dial(t, p.Requesters, requesterHello())
+	w := newWorld(t, p, "alice")
+	for i := 0; i < 30; i++ {
+		w.addRequester(newKeys(t))
+	}
+	dev := w.device() // it sends the chain in frames that fit
+	req := w.requester()
 	settle()
-	// Versions of about 6 KB each: 30 of them do not fit in one frame.
-	big := strings.Repeat("x", 6000)
-	var chain []protocol.Envelope
-	chain = append(chain, protocol.Sign("t", []byte(big+"0"), edkey("dev")))
-	payload, _ := chain[0].Bytes()
-	pin := protocol.HashOf("t", payload)
-	for i := 1; i < 30; i++ {
-		chain = append(chain, protocol.Sign("t", []byte(big+string(rune('a'+i))), edkey("dev")))
-	}
-	for i := 0; i < len(chain); i += 5 { // upload in pieces of 5
-		dev.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: i + 1, Versions: chain[i : i+5]}})
-	}
-	// The relay has no answer to an upload: ask until it has all the versions.
-	var total, frames int
-	for attempt := uint64(1); ; attempt++ {
-		req.send(&protocol.Frame{Keyring: &protocol.KeyringQuestion{Pin: pin, After: 0}, Ref: u(attempt)})
-		total, frames = 0, 0
-		next := 1
-		for {
-			f := req.recv()
-			if f.Error != nil && f.Error.Code == protocol.ErrUnknownKeyring {
-				break // the relay has not got the first piece yet
-			}
-			if f.Keyrings == nil || f.Keyrings.From != next {
-				t.Fatalf("%+v", f)
-			}
-			frames++
-			total += len(f.Keyrings.Versions)
-			next += len(f.Keyrings.Versions)
-			if !f.Keyrings.More {
-				break
-			}
+	want := w.id.User.Version()
+	req.send(&protocol.Frame{Keyring: &protocol.KeyringQuestion{Pin: w.id.User.Pin(), After: 0}, Ref: u(1)})
+	total, frames, next := 0, 0, 1
+	for {
+		f := req.recv()
+		if f.Keyrings == nil || f.Keyrings.From != next {
+			t.Fatalf("%+v", f)
 		}
-		if total == 30 || attempt >= 100 {
+		frames++
+		total += len(f.Keyrings.Versions)
+		next += len(f.Keyrings.Versions)
+		if !f.Keyrings.More {
 			break
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
-	if total != 30 || frames < 2 {
-		t.Fatalf("total %d in %d frames", total, frames)
+	if total != want || frames < 2 {
+		t.Fatalf("total %d of %d in %d frames", total, want, frames)
 	}
+	_ = dev
+}
+
+// A key that a new version of a keyring removes loses its connection (ADR 0049).
+func TestRemovedKeyIsDisconnected(t *testing.T) {
+	_, p := start(t)
+	w := newWorld(t, p, "alice")
+	dev := w.device()
+	req := w.requester()
+	settle()
+	before := len(w.id.User.Envelopes())
+	w.userChange(keyringRemoveRequester(w.req))
+	dev.send(protocol.ChainFrames(w.id.User.Pin(), before+1, w.id.User.Envelopes()[before:])[0])
+	req.expectError(protocol.ErrUnknownKey)
+	req.expectClosed()
+	// The key cannot connect again.
+	c := dialRaw(t, p.Socket)
+	ch := c.challenge()
+	env, _ := protocol.SignAuth(w.req.Signer(), Host, ch, protocol.RoleRequester)
+	c.send(&protocol.Frame{Auth: &protocol.AuthFrame{Envelope: env}})
+	c.expectError(protocol.ErrUnknownKey)
 }
 
 func TestConnectionLimit(t *testing.T) {
 	_, p := start(t)
 	var cs []net.Conn
-	for i := 0; i < MaxOtherConns+5; i++ {
-		nc, err := net.Dial("unix", p.UI)
+	for i := 0; i < MaxConns+5; i++ {
+		nc, err := net.Dial("unix", p.Socket)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -601,8 +668,13 @@ func TestConnectionLimit(t *testing.T) {
 	results := make(chan bool, len(cs))
 	for _, nc := range cs {
 		go func(nc net.Conn) {
-			nc.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
-			_, err := nc.Read(make([]byte, 1))
+			nc.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+			// The first line of an accepted connection is its challenge: read it, then wait.
+			buf := make([]byte, 4096)
+			n, err := nc.Read(buf)
+			if err == nil && n > 0 {
+				_, err = nc.Read(buf)
+			}
 			ne, isNet := err.(net.Error)
 			results <- err != nil && !(isNet && ne.Timeout()) // closed, not a timeout
 		}(nc)
@@ -621,10 +693,12 @@ func TestConnectionLimit(t *testing.T) {
 // The queue of a connection is limited in bytes, not only in frames (ADR 0042).
 func TestSlowClientIsClosedByBytes(t *testing.T) {
 	_, p := start(t)
-	run := dial(t, p.Runners, runnerHello("prod"))
-	slow := dial(t, p.UI, deviceHello("slow")) // never reads
+	w := newWorld(t, p, "alice")
+	run := w.runner()
+	slow := w.device() // never reads
 	settle()
-	big, err := protocol.Seal(protocol.SealedBlob, "prod", []hpke.PublicKey{xkey("slow").PublicKey()}, make([]byte, 100<<10))
+	_, x := w.id.Device.PublicKeys()
+	big, err := protocol.Seal(protocol.SealedBlob, w.env(), []hpke.PublicKey{x}, make([]byte, 100<<10))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -648,13 +722,15 @@ func TestSlowClientIsClosedByBytes(t *testing.T) {
 
 func TestSlowClientIsClosed(t *testing.T) {
 	_, p := start(t)
-	run := dial(t, p.Runners, runnerHello("prod"))
-	// A device that never reads.
-	slow := dial(t, p.UI, deviceHello("slow"))
+	w := newWorld(t, p, "alice")
+	run := w.runner()
+	slow := w.device() // never reads
 	settle()
-	fast := dial(t, p.UI, deviceHello("slow"))
+	d2 := newKeys(t)
+	w.addDevice(d2, "fast")
+	fast := w.deviceOf(d2)
 	settle()
-	rev := &protocol.Frame{Sealed: sealed(t, protocol.SealedReview, "prod", "slow")}
+	rev := &protocol.Frame{Sealed: sealedTo(t, protocol.SealedReview, w.env(), w.id.Device, d2)}
 	for i := 0; i < 5000; i++ {
 		run.send(rev)
 		if i%50 == 0 {
@@ -677,9 +753,13 @@ func TestSlowClientIsClosed(t *testing.T) {
 		t.Errorf("the slow device got %d frames", n)
 	}
 	// The relay must still serve others.
-	req := dial(t, p.Requesters, requesterHello())
+	req := w.requester()
 	req.send(&protocol.Frame{Environments: &protocol.Empty{}, Ref: u(1)})
 	if f := req.recv(); f.Online == nil {
 		t.Fatalf("%+v", f)
 	}
+}
+
+func keyringRemoveRequester(k *store.KeyPair) keyring.UserChange {
+	return keyring.UserChange{Remove: "requester", Key: k.SigKey()}
 }

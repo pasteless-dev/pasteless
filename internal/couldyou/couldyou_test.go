@@ -308,7 +308,7 @@ func (w *world) proxy(t *testing.T) string {
 				return
 			}
 			go func() {
-				up, err := net.Dial("unix", w.paths.Requesters)
+				up, err := net.Dial("unix", w.paths.Socket)
 				if err != nil {
 					c.Close()
 					return

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/relay"
 )
 
 var (
@@ -33,6 +34,11 @@ func dial(path string) (*conn, error) {
 	nc, err := net.DialTimeout("unix", path, 5*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("cannot connect to %s (is pasteless running, and is this the right --dir?): %w", path, err)
+	}
+	// A key that joins is in no keyring yet, so it connects without proof (ADR 0049).
+	if err := relay.Start(nc, protocol.RoleRequester, nil, nil); err != nil {
+		nc.Close()
+		return nil, err
 	}
 	c := &conn{nc: nc, br: bufio.NewReaderSize(nc, 32<<10)}
 	h := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRequester, Keyrings: []protocol.KeyringRef{}}

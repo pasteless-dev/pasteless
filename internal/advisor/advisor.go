@@ -83,7 +83,7 @@ func Serve(ctx context.Context, o Options) error {
 	if _, ok := keys.Org().Latest().AdvisorKey(key.KeyID()); !ok {
 		return fmt.Errorf("advisor: the key of this machine (%s) is not an advisor in the organization keyring", key.KeyID())
 	}
-	o.logf("advisor: serving %s", relay.PathsIn(o.RelayDir).Advisors)
+	o.logf("advisor: serving %s", relay.PathsIn(o.RelayDir).Socket)
 	pause := time.Second
 	for ctx.Err() == nil {
 		start := time.Now()
@@ -124,8 +124,12 @@ func (a *advisor) run(ctx context.Context) error {
 			return err
 		}
 	}
-	nc, err := net.DialTimeout("unix", relay.PathsIn(a.o.RelayDir).Advisors, 5*time.Second)
+	nc, err := net.DialTimeout("unix", relay.PathsIn(a.o.RelayDir).Socket, 5*time.Second)
 	if err != nil {
+		return err
+	}
+	if err := relay.Start(nc, protocol.RoleAdvisor, a.key.Signer(), a.keys.Upload()); err != nil {
+		nc.Close()
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)

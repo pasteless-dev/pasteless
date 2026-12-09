@@ -120,9 +120,15 @@ func open(ctx context.Context, o Options) (*UI, context.Context, func(), error) 
 			return nil, nil, nil, err
 		}
 	}
-	nc, err := net.DialTimeout("unix", relay.PathsIn(o.RelayDir).UI, 5*time.Second)
+	nc, err := net.DialTimeout("unix", relay.PathsIn(o.RelayDir).Socket, 5*time.Second)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("cannot connect to the relay in %s: %w", o.RelayDir, err)
+	}
+	// The chain of the user makes the device key known to the relay (ADR 0049).
+	userChain := protocol.ChainFrames(u.id.User.Pin(), 1, u.id.User.Envelopes())
+	if err := relay.Start(nc, protocol.RoleDevice, u.id.Device.Signer(), userChain); err != nil {
+		nc.Close()
+		return nil, nil, nil, err
 	}
 	u.nc = nc
 	ctx, cancel := context.WithCancel(ctx)
@@ -221,7 +227,7 @@ func (u *UI) readFrames() {
 	}
 }
 
-// connect sends hello, and the chains and policies that this device has.
+// connect sends hello, and the organization chain and the policies that this device has.
 // With keys, the relay sends this connection the reviews for the device. A
 // program that only makes an invite connects without them.
 func (u *UI) connect(withKeys bool) error {
@@ -233,11 +239,6 @@ func (u *UI) connect(withKeys bool) error {
 	}
 	if err := u.send(&protocol.Frame{Hello: h}); err != nil {
 		return err
-	}
-	for _, f := range protocol.ChainFrames(u.id.User.Pin(), 1, u.id.User.Envelopes()) {
-		if err := u.send(f); err != nil {
-			return err
-		}
 	}
 	return u.publishOrg(0)
 }

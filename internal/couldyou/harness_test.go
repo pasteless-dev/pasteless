@@ -97,12 +97,16 @@ func (w *world) publish(pin protocol.Hash, from int, envs []protocol.Envelope) {
 }
 
 func (w *world) startApprover() {
-	nc, err := net.Dial("unix", w.paths.UI)
+	nc, err := net.Dial("unix", w.paths.Socket)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	w.t.Cleanup(func() { nc.Close() })
 	w.dev = nc
+	if err := relay.Start(nc, protocol.RoleDevice, w.id.Device.Signer(),
+		protocol.ChainFrames(w.id.User.Pin(), 1, w.id.User.Envelopes())); err != nil {
+		w.t.Fatal(err)
+	}
 	_, x := w.id.Device.PublicKeys()
 	h := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
 		Keys: []protocol.EncID{protocol.NewEncID(x)}, Keyrings: []protocol.KeyringRef{}}
@@ -159,7 +163,7 @@ func (w *world) newInvite(env string) string {
 }
 
 func (w *world) config() Config {
-	return Config{Dir: w.reqDir, Socket: w.paths.Requesters, Now: w.now, Every: 20 * time.Millisecond}
+	return Config{Dir: w.reqDir, Socket: w.paths.Socket, Now: w.now, Every: 20 * time.Millisecond}
 }
 
 // join makes the requester join, with a real run of couldyou --join.
@@ -272,12 +276,18 @@ func (r *fakeRunner) send(f *protocol.Frame) {
 
 // connect connects the runner to the relay and serves in the background.
 func (r *fakeRunner) connect() {
-	nc, err := net.Dial("unix", r.w.paths.Runners)
+	nc, err := net.Dial("unix", r.w.paths.Socket)
 	if err != nil {
 		r.w.t.Fatal(err)
 	}
 	r.w.t.Cleanup(func() { nc.Close() })
 	r.nc = nc
+	id := r.w.id
+	up := protocol.ChainFrames(id.User.Pin(), 1, id.User.Envelopes())
+	up = append(up, protocol.ChainFrames(id.Org.Pin(), 1, id.Org.Envelopes())...)
+	if err := relay.Start(nc, protocol.RoleRunner, r.key.Signer(), up); err != nil {
+		r.w.t.Fatal(err)
+	}
 	r.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner,
 		Env: r.env, Keyrings: []protocol.KeyringRef{}}})
 	go r.serve(bufio.NewReader(nc))
@@ -293,14 +303,19 @@ func (r *fakeRunner) connect() {
 }
 
 func (w *world) online(env string) bool {
-	nc, err := net.Dial("unix", w.paths.Requesters)
+	nc, err := net.Dial("unix", w.paths.Socket)
 	if err != nil {
 		return false
 	}
 	defer nc.Close()
+	// A device asks: the relay lists the runners of the group of the asker (ADR 0049).
+	if err := relay.Start(nc, protocol.RoleDevice, w.id.Device.Signer(),
+		protocol.ChainFrames(w.id.User.Pin(), 1, w.id.User.Envelopes())); err != nil {
+		return false
+	}
 	br := bufio.NewReader(nc)
 	hello, _ := (&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions,
-		Role: protocol.RoleRequester, Keyrings: []protocol.KeyringRef{}}}).Line()
+		Role: protocol.RoleDevice, Keyrings: []protocol.KeyringRef{}}}).Line()
 	protocol.WriteLine(nc, hello)
 	ref := uint64(1)
 	q, _ := (&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}}).Line()

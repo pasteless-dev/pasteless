@@ -111,7 +111,7 @@ func (c *Client) Run(o RunOptions) (*Result, error) {
 			if attempt+1 >= maxAttempts {
 				return nil, fail("the connection to pasteless closed before the runner answered")
 			}
-			if err := c.connect(); err != nil { // the same request bytes: the same ID
+			if err := c.connect(true); err != nil { // the same request bytes: the same ID
 				return nil, err
 			}
 		default:
