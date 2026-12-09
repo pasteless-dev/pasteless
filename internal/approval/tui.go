@@ -217,6 +217,7 @@ func (n *naming) lines() []string {
 type ask struct {
 	p       *publicFile
 	name    string // the name that the UI suggests, and that the admin can change (ADR 0048)
+	dir     string // where the runner started last. "": unknown
 	editing bool   // the admin types the name
 	err     string
 }
@@ -229,18 +230,22 @@ func (a ask) text() string {
 		}
 		return s
 	}
-	return fmt.Sprintf("Add the runner %q to your environments? Press e to change the name.", title(string(a.p.Signing.ID()), a.name))
+	return fmt.Sprintf("Add the runner %q to your environments? Press e to change the name.%s", titleWithID(string(a.p.Signing.ID()), a.name), a.where())
+}
+
+// where says in which directory the runner started last, when the UI knows it.
+func (a ask) where() string {
+	if a.dir == "" {
+		return ""
+	}
+	return "\nIt runs in " + safe(tilde(a.dir)) + "."
 }
 
 // askToAdd makes one question for each local runner that is in no keyring.
 func (m *tuiModel) askToAdd() error {
 	ps, err := m.u.offers()
 	for _, p := range ps {
-		name, err := runner.NewName()
-		if err != nil {
-			return err
-		}
-		m.asks = append(m.asks, ask{p: p, name: name})
+		m.asks = append(m.asks, ask{p: p, name: runner.NewName(string(p.Signing.ID())), dir: m.u.dirOf(string(p.Signing.ID()))})
 	}
 	return err
 }
@@ -883,11 +888,7 @@ func (m *tuiModel) onStarted(msg startedMsg) {
 	if r, ok := m.u.id.Org.Latest().RunnerKey(msg.p.Signing.ID()); ok && r.Key == msg.p.Signing {
 		name = r.Name
 	} else {
-		var err error
-		if name, err = runner.NewName(); err != nil {
-			m.setNotice(err.Error())
-			return
-		}
+		name = runner.NewName(string(msg.p.Signing.ID()))
 		if err := m.u.addRunner(msg.p, name); err != nil {
 			m.setNotice(err.Error())
 			return
@@ -1014,7 +1015,7 @@ func reviewLines(r *Review, now time.Time, width int, auto string) []string {
 		}
 	}
 	var l []string
-	banner := fmt.Sprintf(" ON %s — %s ", strings.ToUpper(title(rv.Env, r.Name)), strings.ToUpper(string(rv.Mode)))
+	banner := fmt.Sprintf(" ON %s — %s ", strings.ToUpper(titleWithID(rv.Env, r.Name)), strings.ToUpper(string(rv.Mode)))
 	l = append(l, modeStyle(rv.Mode).Render(banner))
 	l = append(l, wrap(fmt.Sprintf("runs on host %s, as user %s, in %s", safe(place["host"]), safe(place["user"]), safe(place["directory"])), width, "")...)
 	if rv.Mode == protocol.ModeIrreversible {
@@ -1151,7 +1152,11 @@ func (m *tuiModel) whoLines() []string {
 		if isOnline(string(r.Key.ID())) {
 			state = styleGood.Render("online")
 		}
-		l = append(l, fmt.Sprintf("  %-24s %s  %s", title(string(r.Key.ID()), r.Name), shortKey(r.Key), state))
+		line := fmt.Sprintf("  %s  %s", titleWithID(string(r.Key.ID()), r.Name), state)
+		if d := m.u.dirOf(string(r.Key.ID())); d != "" {
+			line += styleDim.Render("  in " + safe(tilde(d)))
+		}
+		l = append(l, line)
 	}
 	if len(os.Runners) == 0 {
 		l = append(l, styleDim.Render("  none"))

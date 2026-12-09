@@ -112,7 +112,7 @@ When `pasteless` starts, it starts the relay if no relay runs. Then:
 
 1. **If one or more local runners run,** it connects to them through
    the relay, and starts no runner. The header shows which runner, for
-   example `runner chmd@laptop-3f9a1c`.
+   example `runner chmd@laptop-3f9a1c2b`.
 2. **If no local runner runs,** the full-screen UI shows
    `No runner is online. Press s to start one in ~/code/b.` If a
    runner started last in this directory, the text names it: `Press s
@@ -127,8 +127,8 @@ The runner that `pasteless` starts:
 
 - is the runner that started last in the current directory. When
   there is none, it is a new runner with a new key. The approval UI gives it a
-  name that it makes from the user, the host and 6 random hexadecimal digits,
-  for example `chmd@laptop-3f9a1c` (ADR 0048). The admin can change the name
+  name that it makes from the user, the host and the first 8 hexadecimal
+  digits of its key ID, for example `chmd@laptop-3f9a1c2b` (ADR 0048). The admin can change the name
   with the key `e` when the UI asks to add a runner, and later with `pasteless name`.
   Later starts in the same directory use the same runner and the same key;
 - is `pasteless serve`, in its own process. It gets the process
@@ -1105,8 +1105,11 @@ The state that the changes give:
   must not be longer than 128 bytes (ADR 0005), and must not have a
   control character or a slash. It must not be a valid key ID. It must not equal
   the name of another runner in the same keyring. A program that shows a
-  runner shows the name and the ID, for example
-  `production, Europe (mldsa44:3f9a1c…)`. A program may shorten the ID. Requests, policies, the history and the
+  runner shows the name, for example `production, Europe`. The approval UI
+  shows the full ID next to the name where the user decides about the runner:
+  in the review of a command, when it asks to add a runner, and in the list of
+  keyrings (key `w`). The list of keyrings also shows the directory where a
+  local runner started last. Requests, policies, the history and the
   audit log use the ID only. `pasteless name ID [NAME]` sets the name
   of a runner of the personal organization. With no `NAME`, it removes
   the name. `couldyou --environments` writes the name after the ID and
@@ -1221,8 +1224,8 @@ Name: [claude@myproject]
 
 - The invite of an admin is `pasteless invite --runner`. The runner makes its key at
   the join. `pasteless join` prints the key ID.
-- The runner proposes a name in its `join`. The default is the user, the host and 6
-  random hexadecimal digits, for example `deploy@web1-3f9a1c`. `pasteless join --name NAME`
+- The runner proposes a name in its `join`. The default is the user, the host and the
+  first 8 hexadecimal digits of the key ID, for example `deploy@web1-3f9a1c2b`. `pasteless join --name NAME`
   proposes another name. The admin has the last word,
   as for the name of a requester. The UI shows the proposal, and the admin presses
   enter to keep it or types another name. The UI asks again for a name that is not
@@ -1264,7 +1267,9 @@ A local runner joins the personal organization with no invite:
 - **A runner that `pasteless serve` started** says that its key is in
   no keyring, and waits. When the approval UI finds, through the
   relay, a runner that is not in a keyring, the full-screen UI asks the
-  user: `Add the runner "chmd@laptop-3f9a1c" to your environments?`
+  user: `Add the runner "chmd@laptop-3f9a1c2b (mldsa44:…)" to your environments?`
+  The question also says in which directory the runner runs, when it is a
+  local runner.
   The user presses `y` or `n`. If the name is in the keyring with another
   key, the UI asks a second question: `Replace it?` If the user
   agrees, the approval UI gets the runner key through the relay and

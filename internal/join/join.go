@@ -319,12 +319,10 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) (err error) 
 		return err
 	}
 	name := o.Name // the admin can change it (ADR 0048)
-	if name == "" {
-		if name, err = runner.NewName(); err != nil {
+	if name != "" {
+		if err := keyring.CheckRunnerName(name); err != nil {
 			return err
 		}
-	} else if err := keyring.CheckRunnerName(name); err != nil {
-		return err
 	}
 	rd, err := st.NewRunner() // a new key: a new environment (ADR 0048)
 	if err != nil {
@@ -339,6 +337,9 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) (err error) 
 	key, err := rd.Key()
 	if err != nil {
 		return err
+	}
+	if name == "" {
+		name = runner.NewName(string(key.SigKey().ID()))
 	}
 
 	c, err := dial(o.RelayAddr)

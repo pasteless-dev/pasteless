@@ -2,7 +2,6 @@ package runner
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,9 +44,10 @@ func (o *ServeOptions) logf(format string, args ...any) {
 	}
 }
 
-// NewName makes the name that a new runner proposes: the user, the host and 6 random
-// hexadecimal digits, for example `chmd@laptop-3f9a1c` (ADR 0048). The admin can change it.
-func NewName() (string, error) {
+// NewName makes the name that a new runner proposes: the user, the host and the
+// first 8 hexadecimal digits of the hash in its key ID, for example
+// `chmd@laptop-3f9a1c2b` (ADR 0048). The admin can change it.
+func NewName(id string) string {
 	name := "user"
 	if u, err := user.Current(); err == nil {
 		name = u.Username
@@ -56,11 +56,11 @@ func NewName() (string, error) {
 	if err != nil || host == "" {
 		host = "host"
 	}
-	var r [3]byte
-	if _, err := rand.Read(r[:]); err != nil {
-		return "", err
+	_, h, _ := strings.Cut(id, ":")
+	if len(h) > 8 {
+		h = h[:8]
 	}
-	return fmt.Sprintf("%s@%s-%x", name, host, r), nil
+	return name + "@" + host + "-" + h
 }
 
 // LastIn returns the first runner, in the order of the IDs, that started last
