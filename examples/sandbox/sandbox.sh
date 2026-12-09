@@ -103,6 +103,12 @@ home=pasteless-$name-$(printf %s "$project" | sha256sum | cut -c1-12)
 
 # The image. To use your own, replace this build: the image needs couldyou, and
 # the directory /home/agent with the mode 777.
+#
+# The build uses the cache, so a new version of the package pasteless does not
+# arrive by itself. To update couldyou, remove the image and run this file
+# again: `podman rmi pasteless-sandbox`. The volume of the home directory stays.
+# Update when the pasteless of the host changes its protocol: an old couldyou
+# cannot connect to a new relay.
 image=pasteless-sandbox
 "$rt" build -q -t "$image" - >/dev/null <<'EOT' || fail "the image build failed"
 FROM docker.io/library/debian:stable-slim
