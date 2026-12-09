@@ -30,8 +30,6 @@
 #   INVITE           an invite string: the container joins with it before it starts the agent
 #   IMAGE            an image to use, and not the one of this file. It needs couldyou, and the
 #                    directory /home/agent with the mode 777, as the Dockerfile below has
-#   COULDYOU         a couldyou of the host, to use in place of the one of the image. For
-#                    example a build that the repository has, and no release has yet
 #   RUNTIME          podman or docker. The default is the first one that is installed
 #   RUNTIME_OPTIONS  more options for `podman run` or `docker run`, separated by spaces
 #   PROTECT          the paths of the project that are read-only in the container. The
@@ -84,9 +82,6 @@ for c in podman docker; do
 done
 [ -n "$rt" ] || fail "no podman and no docker"
 command -v "$rt" >/dev/null || fail "$rt is not installed"
-# COULDYOU, a program of the host, is mounted over the couldyou of the image.
-couldyou=${COULDYOU:-}
-[ -z "$couldyou" ] || [ -x "$couldyou" ] || fail "COULDYOU is not an executable file"
 
 project=$(pwd -P)
 name=$(basename "$project" | tr -c 'a-zA-Z0-9_.\n-' -)
@@ -158,7 +153,6 @@ fi
 exec "$rt" run --rm --interactive \
 	--cap-drop ALL --security-opt no-new-privileges \
 	--network host \
-	${couldyou:+--volume "$couldyou:/usr/local/bin/couldyou:ro"} \
 	--hostname "$name" --volume "$home:/home/agent" --env HOME=/home/agent \
 	--volume "$project:$project" --workdir "$project" \
 	${RUNTIME_OPTIONS:-} "$@"

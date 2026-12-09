@@ -6,12 +6,11 @@
 #   - the container cannot replace the socket, and has no way to the container runtime;
 #   - the files that the host runs without review are read-only (design 3.5), in a git
 #     repository and in a git worktree.
-# Usage: test/sandbox.sh DIR RUNTIME   (DIR has the programs pasteless and couldyou)
+# Usage: test/sandbox.sh DIR RUNTIME   (DIR has the program pasteless. The container has the couldyou of the release)
 set -eu
 
 bin=$(cd "$1" && pwd)
 export RUNTIME=$2
-export COULDYOU=$bin/couldyou # the build of this commit, not the release
 src=$(cd "$(dirname "$0")/.." && pwd)
 tmp=$(mktemp -d /tmp/pl.XXXXXX)
 run=$tmp/run data=$tmp/data work=$tmp/work
