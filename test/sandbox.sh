@@ -56,7 +56,11 @@ git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m fi
 git worktree add -q "$tmp/plt-wt"
 echo envrc >.envrc
 echo envrc >"$tmp/plt-wt/.envrc"
-sandbox() { sh "$src/examples/sandbox/sandbox.sh" "$@"; }
+# The example has no AGENT variable: the test sets the line `agent=` in a copy.
+sandbox() {
+	sed "s|^agent=.*|agent=\"$AGENT\"|" "$src/examples/sandbox/sandbox.sh" >"$tmp/sandbox.sh"
+	sh "$tmp/sandbox.sh" "$@"
+}
 
 # A container joins with an invite.
 # The answer to the question about the name: enter takes the name that the container suggests.
@@ -68,7 +72,7 @@ until grep -q 'pasteless-invite-v1' "$tmp/invite"; do
 	sleep 0.1
 done
 str=$(grep -o 'pasteless-invite-v1[^ ]*' "$tmp/invite" | head -1)
-INVITE=$str AGENT=true sandbox >"$tmp/join" 2>&1 || { cat "$tmp/join"; fail "couldyou --join in the container"; }
+AGENT="couldyou --join $str" sandbox >"$tmp/join" 2>&1 || { cat "$tmp/join"; fail "couldyou --join in the container"; }
 
 # The container suggested the name of the project, and not a name that it made up.
 i=0

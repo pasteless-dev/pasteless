@@ -1,47 +1,55 @@
-# An example: run a command, for example a coding agent, in a podman or docker
-# container that follows design section 3.5. Pasteless does not ship a sandbox.
-# This file is not executable on purpose. Read it, change it, run it with sh.
+# This file demonstrates one of the many ways to setup a coding agent in a
+# container for Pasteless. It should not be interpreted as an advice.
+# Pasteless does not provide sandboxing since many projects are already
+# doing that. It is there for illustrative purposes, so that you can adapt
+# it to your needs. IT is not executable, in order to encourage you to
+# hand-edit it and make it your own. The intention is for you to copy it
+# as e.g. ~/.local/bin/sandbox, make the necessary adjustments,
+# and make it executable.
 #
 # Usage: sh sandbox.sh [ARG...]
 #
-# The arguments go to the agent: `sh sandbox.sh --resume` runs `AGENT --resume`.
-# The agent is the command in the variable AGENT (below). The default is bash,
-# so that you can look around.
+# The arguments are passed to the agent: `sh sandbox.sh --resume` runs
+# `agent --resume`. The agent is the command in the variable `agent`
+# (below).  The default is bash, so that you can look around.
 #
-# The image comes from the Dockerfile in this file: Debian and git. Add your
-# agent to it. The builder keeps the layers, so only the first run is slow.
+# The container sees the current directory (the project) at the same path.
+# Pasteless does not need this. The same path keeps the absolute paths
+# valid: a git worktree names the main repository with one, and the paths
+# in the messages of the agent are the paths on the host.
 #
-# The container sees the current directory (the project) at the same path. Its
-# home directory, /home/agent, is a volume of the runtime. There are the login
-# and the settings of the agent, and the key of the requester. Each project has
-# its own volume, pasteless-NAME-HASH, with the name and a hash of the path of
-# the project. The first time, make an invite with `pasteless invite` or the key
-# i of `pasteless`, and join and start the agent in one step:
+# The home directory of the container, /home/agent, is a volume of the
+# runtime. There are the login and the settings of the agent, and the key
+# of the requester. Each project has its own volume, pasteless-NAME-HASH,
+# with the name and a hash of the path of the project.
 #
-#   INVITE=STRING sh sandbox.sh
+# The first time, the agent has not joined: couldyou says so, and the
+# agent asks you for an invite. Make one with `pasteless invite` or the
+# key i of `pasteless`, and give it to the agent. It runs `couldyou --join
+# STRING`.
 #
-# The container suggests the name of the project as the name of the requester,
-# because it has that name as its host name. `pasteless` asks you to confirm the
-# name when the invite is used. Use `--name claude@NAME` to suggest another
-# name.
+# The container suggests the name of the project as the name of the
+# requester, because it has that name as its host name. `pasteless` asks
+# you to confirm the name when the invite is used. Use `--name
+# claude@NAME` to suggest another name.
 #
 # Environment:
-#   AGENT    the command of the agent and its options, separated by spaces. For
-#            Claude Code in a container that is the sandbox, use
-#            AGENT="claude --dangerously-skip-permissions". The default is bash
-#   INVITE   an invite string: the container joins with it before it starts the
-#            agent
 #   RUNTIME  podman or docker. The default is the first one that is installed
 #
 # To use this with an agent (Claude Code, opencode, Antigravity):
-#   1. Install the agent in the Dockerfile below, and put its command in the
-#      line `agent=` below. Claude Code and opencode are npm packages, so add
-#      `nodejs npm` to the apt line:
+#   1. Install the packages that your agent needs. Copy this block to the end
+#      of the Dockerfile below, and change the names of the packages. Claude
+#      Code and opencode are npm packages, so they need `nodejs npm`:
+#        RUN apt-get update \
+#         && apt-get install -y --no-install-recommends nodejs npm \
+#         && rm -rf /var/lib/apt/lists/*
+#   2. Install the agent in the Dockerfile below, after the packages, and put
+#      its command in the line `agent=` below:
 #        RUN npm install -g @anthropic-ai/claude-code    (Claude Code)
 #        RUN npm install -g opencode-ai                  (opencode)
 #      Antigravity has a CLI, `agy`. Its installer puts the program in
 #      ~/.local/bin.
-#   2. Log in once for each project: the volume keeps the login and the
+#   3. Log in once for each project: the volume keeps the login and the
 #      settings, for any agent. An agent in another project cannot read them.
 #      To remove them, run `podman volume rm pasteless-NAME-HASH`
 #      (`podman volume ls` shows the names). To share one login between
@@ -51,14 +59,14 @@
 #      Do not mount your real ~/.claude: it has your settings and hooks. An API
 #      key can go in with `--env NAME` in the same place. The agent can read
 #      it: use a key for this.
-#   3. Protect the files of the project that the agent reads and the host can
+#   4. Protect the files of the project that the agent reads and the host can
 #      run: add them to the line `protect=` below. For example `.opencode` and
 #      `opencode.json` for opencode, `.agents` for Antigravity. The list has
 #      `.claude` already.
-#   4. Tell the agent to run its commands with couldyou. `couldyou --join`
+#   5. Tell the agent to run its commands with couldyou. `couldyou --join`
 #      prints a short paragraph for that. Put it in the instruction file of the
 #      agent: CLAUDE.md for Claude Code, AGENTS.md for opencode.
-#   5. The container needs the network, to reach the API of the agent.
+#   6. The container needs the network, to reach the API of the agent.
 # The names and the paths above come from searches on 2026-12-04, and the
 # agents change. Check the documentation of your agent, in particular the paths
 # for opencode (settings and project files) and for Antigravity (its guides do
@@ -113,29 +121,22 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends pasteless \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -m 777 /home/agent
-# Install your agent here (see the top of this file).
+# Add the packages and the agent here (steps 1 and 2 at the top of this file).
 EOT
 
-# The agent: edit this line, or set AGENT. It has no quotes inside: a space
-# separates the words.
-agent=${AGENT:-bash}
+# The agent and its options, separated by spaces: there are no quotes inside.
+# For Claude Code in a container that is the sandbox, use
+# agent="claude --dangerously-skip-permissions".
+agent=bash
 
-# In the container, a shell joins if there is an invite, and then it runs the
-# agent. The agent does not need the invite: it is not in its environment.
-set -- "$image" sh -c '
-	if [ -n "${INVITE:-}" ]; then
-		couldyou --join "$INVITE" || exit
-		unset INVITE
-	fi
-	exec "$@"' sh $agent "$@"
-[ -z "${INVITE:-}" ] || set -- --env INVITE "$@"
+set -- "$image" $agent "$@"
 
 # The image and the command are in "$@". Each `set --` puts options before
 # them, so the options that come later in the list are set first: a mount that
 # is read-only must come after the mount that has it.
 #
 # The files that the host runs without review are read-only (design 3.5). Add
-# the files of your agent here (step 3 at the top of this file).
+# the files of your agent here (step 4 at the top of this file).
 protect=".envrc .devcontainer .vscode .idea .claude .cursor .mcp.json"
 for p in $protect; do
 	[ -e "$project/$p" ] || continue
