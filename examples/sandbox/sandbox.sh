@@ -28,13 +28,7 @@
 #                    Claude Code in a container that is the sandbox, use
 #                    AGENT="claude --dangerously-skip-permissions". The default is bash
 #   INVITE           an invite string: the container joins with it before it starts the agent
-#   IMAGE            an image to use, and not the one of this file. It needs couldyou, and the
-#                    directory /home/agent with the mode 777, as the Dockerfile below has
 #   RUNTIME          podman or docker. The default is the first one that is installed
-#   RUNTIME_OPTIONS  more options for `podman run` or `docker run`, separated by spaces
-#   PROTECT          the paths of the project that are read-only in the container. The
-#                    default has the files that the host runs without review, for example
-#                    `.envrc`, `.vscode` and `.devcontainer`. Add the files of your agent.
 #
 # To use this with an agent (Claude Code, opencode, Antigravity):
 #   1. Install the agent in the Dockerfile below, and put its command in the line `agent=` below. Claude Code and opencode are npm
@@ -45,14 +39,14 @@
 #   2. Log in once for each project: the volume keeps the login and the settings, for
 #      any agent. An agent in another project cannot read them. To remove them, run
 #      `podman volume rm pasteless-NAME-HASH` (`podman volume ls` shows the names).
-#      To share one login between projects, mount a directory of your own with
-#      RUNTIME_OPTIONS, for example `--volume $HOME/.config/pasteless-claude:/home/agent/.claude`.
+#      To share one login between projects, add a mount of a directory of your own to the
+#      last command of this file, for example
+#      `--volume $HOME/.config/pasteless-claude:/home/agent/.claude`.
 #      Do not mount your real ~/.claude: it has your settings and hooks. An API key can go
-#      in with `--env NAME` in RUNTIME_OPTIONS. The agent can read it: use a key for this.
-#   3. Protect the files of the project that the agent reads and the host can run, with
-#      PROTECT. It replaces the default list, so copy that list and add yours:
-#      `.opencode` and `opencode.json` for opencode, `.agents` for Antigravity. The
-#      default has `.claude`.
+#      in with `--env NAME` in the same place. The agent can read it: use a key for this.
+#   3. Protect the files of the project that the agent reads and the host can run: add them
+#      to the line `protect=` below. For example `.opencode` and `opencode.json` for
+#      opencode, `.agents` for Antigravity. The list has `.claude` already.
 #   4. Tell the agent to run its commands with couldyou. `couldyou --join` prints a short
 #      paragraph for that. Put it in the instruction file of the agent: CLAUDE.md for
 #      Claude Code, AGENTS.md for opencode.
@@ -87,11 +81,10 @@ project=$(pwd -P)
 name=$(basename "$project" | tr -c 'a-zA-Z0-9_.\n-' -)
 home=pasteless-$name-$(printf %s "$project" | sha256sum | cut -c1-12)
 
-# The image.
-image=${IMAGE:-}
-if [ -z "$image" ]; then
-	image=pasteless-sandbox
-	"$rt" build --quiet --tag "$image" - >/dev/null <<'EOT' || fail "the build of the image failed"
+# The image. To use your own, replace this build: the image needs couldyou, and the directory
+# /home/agent with the mode 777.
+image=pasteless-sandbox
+"$rt" build --quiet --tag "$image" - >/dev/null <<'EOT' || fail "the build of the image failed"
 FROM docker.io/library/debian:stable-slim
 # couldyou comes from the apt repository of Pasteless, in the package pasteless. The key
 # must have this fingerprint: the build stops if it has not.
@@ -108,7 +101,6 @@ RUN apt-get update \
  && mkdir -m 777 /home/agent
 # Install your agent here (see the top of this file).
 EOT
-fi
 
 # The agent: edit this line, or set AGENT. It has no quotes inside: a space separates the words.
 agent=${AGENT:-bash}
@@ -122,8 +114,9 @@ set -- "$image" sh -c 'if [ -n "${INVITE:-}" ]; then couldyou --join "$INVITE" |
 # the options that come later in the list are set first: a mount that is read-only must
 # come after the mount that has it.
 #
-# The files that the host runs without review are read-only (design 3.5).
-protect=${PROTECT:-".envrc .devcontainer .vscode .idea .claude .cursor .mcp.json"}
+# The files that the host runs without review are read-only (design 3.5). Add the files of your
+# agent here (step 3 at the top of this file).
+protect=".envrc .devcontainer .vscode .idea .claude .cursor .mcp.json"
 for p in $protect; do
 	[ -e "$project/$p" ] && set -- --volume "$project/$p:$project/$p:ro" "$@"
 done
@@ -146,13 +139,13 @@ fi
 if command -v getenforce >/dev/null && [ "$(getenforce)" = Enforcing ]; then
 	set -- --security-opt label=disable "$@"
 fi
-
-# The container shares the network of the host, so that couldyou reaches the relay on
-# 127.0.0.1:7785 (design 2.5). The agent can then reach every service on the loopback of the host.
 [ -t 0 ] && [ -t 1 ] && set -- --tty "$@"
+
+# --network host: couldyou reaches the relay on 127.0.0.1:7785 (design 2.4). The agent can then
+# reach every service on the loopback of the host.
 exec "$rt" run --rm --interactive \
 	--cap-drop ALL --security-opt no-new-privileges \
 	--network host \
 	--hostname "$name" --volume "$home:/home/agent" --env HOME=/home/agent \
 	--volume "$project:$project" --workdir "$project" \
-	${RUNTIME_OPTIONS:-} "$@"
+	"$@"
