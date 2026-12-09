@@ -84,7 +84,7 @@ done
 command -v "$rt" >/dev/null || fail "$rt is not installed"
 [ -n "${XDG_RUNTIME_DIR:-}" ] || fail "XDG_RUNTIME_DIR is not set"
 sockdir=$XDG_RUNTIME_DIR/pasteless/requesters
-[ -S "$sockdir/requesters.sock" ] || fail "no relay at $sockdir: start pasteless first"
+[ -S "$sockdir/relay.sock" ] || fail "no relay at $sockdir: start pasteless first"
 couldyou=$(command -v couldyou) || fail "couldyou is not installed on this host"
 
 project=$(pwd -P)

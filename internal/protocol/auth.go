@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"crypto"
 	"crypto/mldsa"
 	"errors"
 	"strings"
@@ -99,4 +100,13 @@ func checkChallenge(c string) error {
 		return errors.New("auth: the challenge is 64 lowercase hex digits")
 	}
 	return nil
+}
+
+// SignAuth signs the proof of a key for a challenge (ADR 0046, ADR 0049).
+func SignAuth(signer crypto.Signer, host, challenge string, role Role) (Envelope, error) {
+	pub, ok := signer.Public().(*mldsa.PublicKey)
+	if !ok {
+		return Envelope{}, errors.New("auth: the signer does not hold an ML-DSA key")
+	}
+	return SignMessage(&Auth{Host: host, Challenge: challenge, Role: role, Key: NewKeyID(pub)}, signer)
 }

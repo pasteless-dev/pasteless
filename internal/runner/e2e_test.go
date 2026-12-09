@@ -105,12 +105,16 @@ func (e *e2e) publish(pin protocol.Hash, from int, envs []protocol.Envelope) {
 
 // startUI connects an approval UI that follows e.decide.
 func (e *e2e) startUI() {
-	nc, err := net.Dial("unix", e.paths.UI)
+	nc, err := net.Dial("unix", e.paths.Socket)
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	e.t.Cleanup(func() { nc.Close() })
 	e.ui = nc
+	if err := relay.Start(nc, protocol.RoleDevice, e.id.Device.Signer(),
+		protocol.ChainFrames(e.id.User.Pin(), 1, e.id.User.Envelopes())); err != nil {
+		e.t.Fatal(err)
+	}
 	_, x := e.id.Device.PublicKeys()
 	e.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
 		Keys: []protocol.EncID{protocol.NewEncID(x)}, Keyrings: []protocol.KeyringRef{}}})
@@ -169,7 +173,7 @@ func (e *e2e) startRunner() {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
 	e.done = make(chan error, 1)
-	opts := runner.ServeOptions{ID: e.name, DataDir: e.st.Dir(), RelayDir: filepath.Dir(e.paths.Runners),
+	opts := runner.ServeOptions{ID: e.name, DataDir: e.st.Dir(), RelayDir: e.paths.Dir,
 		RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: e.t.Logf,
 		// Not the default: the program of a test is not `pasteless`.
 		AuditLog: "off"}
@@ -248,7 +252,7 @@ func (e *e2e) joinRequester() {
 
 func (e *e2e) couldyou(args ...string) (stdout, stderr string, code int) {
 	var out, errb bytes.Buffer
-	code = couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: e.reqDir, Socket: e.paths.Requesters, Every: 20 * time.Millisecond})
+	code = couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: e.reqDir, Socket: e.paths.Socket, Every: 20 * time.Millisecond})
 	return out.String(), errb.String(), code
 }
 

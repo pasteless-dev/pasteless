@@ -49,6 +49,8 @@ programs.
 | Members and teams: design the proposal flow (it includes the command that sets the name of a runner in a shared organization, [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md)), so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
+| The `env` of a runner `hello` must be the key ID of its `auth` key: say it in the protocol (the relay of ADR 0049 does it; pasteless.dev is not said to) | [ADR 0046](decisions/0046-challenge-and-login.md), [ADR 0049](decisions/0049-one-tcp-endpoint-for-the-relay.md) | v1 |
+| Fight the flood at the relay: limit the keyrings that it accepts, for example with a list of allowed pins, and limit connections | [ADR 0049](decisions/0049-one-tcp-endpoint-for-the-relay.md) | later |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
 
 ## Decisions to make
@@ -107,7 +109,8 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | The approval UI cannot remove a requester (a requester key does not expire) | [ADR 0045](decisions/0045-requester-keys-do-not-expire.md) | v1 |
 | Records are written but not sent | ADR 0012 | v1 |
 | Plain text approval UI: a review that the runner replaces while the user types an answer gets that answer | [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
-| Plain text approval UI: show the result of a request (`done`, the exit code) and reconnect to the relay when it drops | ADR 0012 | later |
+| Plain text approval UI: show the result of a request (`done`, the exit code) | ADR 0012 | later |
+| Runner, approval UI and advisor connect again to the relay when it drops, and start one if none runs | [design 2.5](design.md#25-starting-the-relay-proposed-adr-0049) | next |
 | A review that nobody decides stays until a decision arrives: no timer makes a new one after 60 minutes | [ADR 0004](decisions/0004-review-expiry.md), [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | One organization for each runner: say it in the design | ADR 0012 | v1 |
 | Verb rules: add the programs that the first table leaves out (`podman`, `aws`, `gcloud`, `az`, `apt`, `dnf`, `pacman`, `npm`, `pip`, `ip`) and grow the corpus | [ADR 0014](decisions/0014-verb-rules.md) | v1 |

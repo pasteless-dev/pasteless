@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"io"
@@ -124,7 +125,7 @@ func newLab(t *testing.T) *lab {
 }
 
 func (l *lab) options() Options {
-	return Options{DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI), In: strings.NewReader(""), Out: l.out,
+	return Options{DataDir: l.dataDir, RelayDir: l.paths.Dir, In: strings.NewReader(""), Out: l.out,
 		Wd: "/tmp", Settle: 15 * time.Second}
 }
 
@@ -157,7 +158,7 @@ func (l *lab) serve(id string) func() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, RelayDir: filepath.Dir(l.paths.UI),
+		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, RelayDir: l.paths.Dir,
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: l.t.Logf,
 			AuditLog: "off"})
 		if err != nil {
@@ -288,7 +289,7 @@ func (l *lab) joinAs(suggestion string, answer func(), want string) string {
 	go func() {
 		var out, errb bytes.Buffer
 		code := couldyou.Execute([]string{"--join", str, "--name", suggestion}, &out, &errb,
-			couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
+			couldyou.Config{Dir: l.reqDir, Socket: l.paths.Socket, Every: 20 * time.Millisecond})
 		done <- result{code, out.String(), errb.String()}
 	}()
 	waitFor(l.t, "the question about the name", func() bool {
@@ -311,7 +312,7 @@ func (l *lab) joinAs(suggestion string, answer func(), want string) string {
 
 func (l *lab) couldyou(args ...string) (string, string, int) {
 	var out, errb bytes.Buffer
-	code := couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
+	code := couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: l.reqDir, Socket: l.paths.Socket, Every: 20 * time.Millisecond})
 	return out.String(), errb.String(), code
 }
 
@@ -431,34 +432,30 @@ func TestOffersToAddARunnerThatWaits(t *testing.T) {
 	waitFor(t, "the connection", func() bool { return l.online(rd.Name) })
 }
 
-func TestIgnoresAReviewThatIsNotValid(t *testing.T) {
+// A runner with a key that no keyring has cannot connect to the relay, so it cannot send a review
+// (ADR 0049). The UI checks a review too: review_test.go has the checks.
+func TestARunnerWithAnUnknownKeyIsRefused(t *testing.T) {
 	l := newLab(t)
 	l.startWithRunner(l.options())
 	waitFor(t, "the runner to start", func() bool { return l.online(l.dev) })
 
-	st, _ := store.Open(l.dataDir, false)
-	id, _ := store.LoadIdentity(st)
-	// A runner with another name, and a key that is in no keyring, sends a review.
-	nc, err := net.Dial("unix", l.paths.Runners)
+	nc, err := net.Dial("unix", l.paths.Socket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer nc.Close()
-	send := func(f *protocol.Frame) {
-		line, err := f.Line()
-		if err != nil {
-			t.Fatal(err)
-		}
-		protocol.WriteLine(nc, line)
-	}
-	send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner, Env: "evil",
-		Keyrings: []protocol.KeyringRef{}}})
-	w := &reviewWorld{t: t, id: id}
 	evil, _ := store.NewKeyPair()
-	send(&protocol.Frame{Sealed: w.review(evil, "evil", []protocol.KeyID{id.Device.KeyID()}, nil)})
-	waitFor(t, "the warning", func() bool { return strings.Contains(l.screen(), "I ignored a review that is not valid") })
-	if strings.Contains(l.screen(), "kubectl get pods") {
-		t.Error("the UI showed a review that the runner did not sign")
+	if err := relay.Start(nc, protocol.RoleRunner, evil.Signer(), nil); err != nil {
+		t.Fatal(err)
+	}
+	nc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	line, err := protocol.ReadLine(bufio.NewReader(nc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := protocol.ParseFrame(line)
+	if err != nil || f.Error == nil || f.Error.Code != protocol.ErrUnknownKey {
+		t.Fatalf("%+v %v", f, err)
 	}
 }
 
@@ -490,7 +487,7 @@ func TestAnInviteWorksOnce(t *testing.T) {
 	other := privateDir(t)
 	var out, errb bytes.Buffer
 	code := couldyou.Execute([]string{"--join", str, "-t", "1"}, &out, &errb,
-		couldyou.Config{Dir: other, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
+		couldyou.Config{Dir: other, Socket: l.paths.Socket, Every: 20 * time.Millisecond})
 	if code != couldyou.NoResult || !strings.Contains(errb.String(), "not approved in time") {
 		t.Fatalf("a second use of an invite: exit %d: %q", code, errb.String())
 	}
@@ -523,7 +520,7 @@ func TestRunInvite(t *testing.T) {
 	str := strings.Fields(text[strings.Index(text, "couldyou --join ")+len("couldyou --join "):])[0]
 	var out, errb bytes.Buffer
 	code := couldyou.Execute([]string{"--join", str}, &out, &errb,
-		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Requesters, Every: 20 * time.Millisecond})
+		couldyou.Config{Dir: l.reqDir, Socket: l.paths.Socket, Every: 20 * time.Millisecond})
 	if code != 0 {
 		t.Fatalf("join: exit %d: %s", code, errb.String())
 	}

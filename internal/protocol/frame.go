@@ -11,6 +11,7 @@ type Frame struct {
 	Ref  *uint64 `json:"ref,omitempty"`  // chosen by the asker
 	Conn *uint64 `json:"conn,omitempty"` // set by the relay or the server
 
+	Challenge    *ChallengeFrame  `json:"challenge,omitempty"`
 	Auth         *AuthFrame       `json:"auth,omitempty"`
 	Hello        *Hello           `json:"hello,omitempty"`
 	Sealed       *Sealed          `json:"sealed,omitempty"`
@@ -30,6 +31,12 @@ type Frame struct {
 
 // Empty is the body of a question with no field.
 type Empty struct{}
+
+// ChallengeFrame is the first frame that a relay sends on a connection
+// (ADR 0049). The client signs it in `auth`, or ignores it.
+type ChallengeFrame struct {
+	Challenge string `json:"challenge"`
+}
 
 // AuthFrame carries a signed `auth` message. It is the first frame of a client
 // on a connection to a server (ADR 0046).
@@ -137,6 +144,7 @@ type ErrorFrame struct {
 
 // Kinds of frames, as the names of their body keys.
 const (
+	KindChallenge    = "challenge"
 	KindAuth         = "auth"
 	KindHello        = "hello"
 	KindSealed       = "sealed"
@@ -161,7 +169,7 @@ func (f *Frame) Kind() string {
 		kind string
 		set  bool
 	}{
-		{KindAuth, f.Auth != nil}, {KindHello, f.Hello != nil}, {KindSealed, f.Sealed != nil}, {KindDecision, f.Decision != nil},
+		{KindChallenge, f.Challenge != nil}, {KindAuth, f.Auth != nil}, {KindHello, f.Hello != nil}, {KindSealed, f.Sealed != nil}, {KindDecision, f.Decision != nil},
 		{KindJoin, f.Join != nil}, {KindPolicy, f.Policy != nil}, {KindKeyrings, f.Keyrings != nil},
 		{KindWait, f.Wait != nil}, {KindGet, f.Get != nil}, {KindKeyring, f.Keyring != nil},
 		{KindWatch, f.Watch != nil}, {KindEnvironments, f.Environments != nil},
@@ -185,6 +193,8 @@ func (f *Frame) Validate() error {
 		return errors.New("frame: exactly one body is needed")
 	}
 	switch kind {
+	case KindChallenge:
+		return checkChallenge(f.Challenge.Challenge)
 	case KindAuth:
 		return checkEnvelope(&f.Auth.Envelope)
 	case KindHello:
@@ -328,8 +338,8 @@ func (f *Frame) Line() ([]byte, error) {
 // to a relay or a server (ADR 0007). It does not look at signatures.
 func (f *Frame) MaySend(role Role) bool {
 	kind := f.Kind()
-	if kind == KindAuth {
-		return false // a server reads `auth` before any other frame; a relay has no use for it
+	if kind == KindAuth || kind == KindChallenge {
+		return false // a relay reads `auth` only before `hello` (ADR 0049), and only a relay sends `challenge`
 	}
 	if kind == KindHello {
 		return f.Hello.Role == role

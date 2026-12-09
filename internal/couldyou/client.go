@@ -1,6 +1,7 @@
 package couldyou
 
 import (
+	"crypto"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/keyring"
 	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/internal/relay"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
@@ -20,7 +22,7 @@ const maxQuestions = 16
 // Client is one run of couldyou.
 type Client struct {
 	Dir    string           // the requester directory
-	Socket string           // the path of requesters.sock
+	Socket string           // the path of the socket of the relay
 	Now    func() time.Time // nil: the real clock
 
 	cache store.ChainCache
@@ -92,14 +94,24 @@ func (c *Client) loadState() (*store.RequesterFile, error) {
 	return rf, nil
 }
 
-// connect opens the connection and sends hello.
-func (c *Client) connect() error {
+// connect opens the connection and sends hello. With proof, the requester proves
+// its key (ADR 0049). A requester that joins has no key in a keyring yet, so it
+// connects without proof, and can only join and ask for keyrings.
+func (c *Client) connect(proof bool) error {
 	c.Close()
 	nc, err := dial(c.Socket)
 	if err != nil {
 		return fail("%v", err)
 	}
 	c.conn = nc
+	var signer crypto.Signer
+	if proof {
+		signer = c.key.Signer()
+	}
+	if err := relay.Start(nc.nc, protocol.RoleRequester, signer, nil); err != nil {
+		c.Close()
+		return fail("%v", err)
+	}
 	known := []protocol.KeyringRef{}
 	for pin, ch := range c.users {
 		known = append(known, protocol.KeyringRef{Pin: pin, Version: ch.Version()})
@@ -341,7 +353,7 @@ func (c *Client) prepare(env string) (*store.RequesterFile, *target, error) {
 	if env == "" {
 		env = rf.Env
 	}
-	if err := c.connect(); err != nil {
+	if err := c.connect(true); err != nil {
 		return nil, nil, err
 	}
 	user, orgs, err := c.syncChains(rf.Pin)

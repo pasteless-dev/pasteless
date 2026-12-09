@@ -329,6 +329,32 @@ machines: it forwards messages that it cannot read, make or change.
 - **The relay is local only** in version 1. Runners and approval UIs
   connect to pasteless.dev themselves.
 
+### 2.5 Starting the relay (proposed, ADR 0049)
+
+This section describes the relay on one TCP port. It applies when the user
+accepts ADR 0049. Until then, the relay listens on the sockets of section 2.4.
+
+- **The default address is `127.0.0.1:7785`.** The port is PSTL on a phone
+  keyboard. IANA lists it as unassigned [checked 2026-12-09]. The client and the
+  relay hold the address in one place.
+- **A program that needs the relay starts it if none runs.** It connects to the
+  address of the relay. If nothing answers, and the address is the default, the
+  program starts `pasteless relay` as a child process. The relay stops when its
+  parent stops. The program then connects. If two programs start a relay
+  together, one bind fails, and that program connects to the other relay. The
+  bind is the lock.
+- **A relay that stops is replaced.** The runners, the approval UIs and the
+  advisors that lose the connection connect again, start a relay if none runs, and
+  send their keyrings. The relay keeps nothing else.
+- **A program never starts a relay for another address.** A relay that must run
+  all the time, for example on a LAN, is a service that the admin configures with
+  the launcher of the host, for example systemd. If nothing answers at that
+  address, the program stops with an error.
+- **Plain TCP shows metadata.** A host that can sniff the network sees
+  environment IDs, key IDs and sizes. For a relay on a LAN, put a TLS terminator
+  in front of it, or use a VPN or a tunnel. The client connects with
+  `tls://host:port`.
+
 ## 3. Threat model
 
 ### 3.1 What Pasteless protects

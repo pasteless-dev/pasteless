@@ -65,7 +65,7 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 		return fail("%v", err)
 	}
 	c.key = k
-	if err := c.connect(); err != nil {
+	if err := c.connect(false); err != nil {
 		return err
 	}
 	defer c.Close()
@@ -123,7 +123,7 @@ func (c *Client) Environments() ([]EnvStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.connect(); err != nil {
+	if err := c.connect(true); err != nil {
 		return nil, err
 	}
 	_, orgs, err := c.syncChains(rf.Pin)

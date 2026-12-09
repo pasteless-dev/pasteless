@@ -101,7 +101,7 @@ check() {
 		echo "gitconfig=$(echo x >>"$gd/config" 2>/dev/null && echo writable || echo read-only)"
 		echo "hooks=$(touch "$gd/hooks/pre-commit" 2>/dev/null && echo writable || echo read-only)"
 		echo "git=$(git status >/dev/null 2>&1 && echo works || echo broken)"
-		echo "socket=$(rm -f /run/pasteless/requesters.sock 2>/dev/null && echo removable || echo kept)"
+		echo "socket=$(rm -f /run/pasteless/relay.sock 2>/dev/null && echo removable || echo kept)"
 		echo "project=$(touch newfile 2>/dev/null && echo writable || echo read-only)"
 		echo "home=$(cat ~/kept 2>/dev/null || echo new)"
 		echo mark >~/kept
@@ -117,5 +117,5 @@ check "$tmp/plt-wt" home=new  # another project has its own volume
 check "$tmp/plt-proj" home=mark
 check "$tmp/plt-wt" home=mark
 
-[ -S "$run/pasteless/requesters/requesters.sock" ] || fail "the socket is gone"
+[ -S "$run/pasteless/requesters/relay.sock" ] || fail "the socket is gone"
 echo "sandbox test ($RUNTIME): ok"

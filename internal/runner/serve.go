@@ -300,7 +300,7 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		o.logf("runner: %d requests did not finish before the last stop: they have the status ignored", len(ignored))
 	}
 
-	sock := relay.PathsIn(o.RelayDir).Runners // step 5
+	sock := relay.PathsIn(o.RelayDir).Socket // step 5
 	loop := &Loop{Core: core, Keys: keys, Logf: o.Logf, Dial: func() (net.Conn, error) {
 		if o.StartRelay {
 			if err := relay.EnsureRunning(o.RelayDir); err != nil {

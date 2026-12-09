@@ -98,9 +98,12 @@ type fakeRunner struct {
 
 func (l *lab) connectRunner(t *testing.T) *fakeRunner {
 	t.Helper()
-	nc, err := net.Dial("unix", relay.PathsIn(l.relayDir).Runners)
+	nc, err := net.Dial("unix", relay.PathsIn(l.relayDir).Socket)
 	must(t, err)
 	t.Cleanup(func() { nc.Close() })
+	up := protocol.ChainFrames(l.id.User.Pin(), 1, l.id.User.Envelopes())
+	up = append(up, protocol.ChainFrames(l.id.Org.Pin(), 1, l.id.Org.Envelopes())...)
+	must(t, relay.Start(nc, protocol.RoleRunner, l.runnerKey.Signer(), up))
 	r := &fakeRunner{t: t, nc: nc, br: bufio.NewReader(nc)}
 	r.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner, Env: l.env(), Keyrings: []protocol.KeyringRef{}}})
 	return r
