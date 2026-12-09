@@ -82,6 +82,8 @@ for c in podman docker; do
 done
 [ -n "$rt" ] || fail "no podman and no docker"
 command -v "$rt" >/dev/null || fail "$rt is not installed"
+# TODO: install couldyou in the image from the deb package, and drop this mount. Wait for a
+# release that has the relay of ADR 0049: the packaged couldyou cannot talk to that relay.
 couldyou=$(command -v couldyou) || fail "couldyou is not installed on this host"
 
 project=$(pwd -P)
