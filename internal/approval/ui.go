@@ -147,7 +147,7 @@ func open(ctx context.Context, o Options, reconnect bool) (*UI, context.Context,
 // user makes the device key known to the relay (ADR 0049).
 func (u *UI) dial() (net.Conn, error) {
 	if u.o.StartRelay {
-		if err := relaynet.EnsureRunning(u.o.RelayAddr, []protocol.Hash{u.id.User.Pin(), u.id.Org.Pin()}); err != nil {
+		if err := relaynet.EnsureRunning(u.o.RelayAddr, u.id.Store.Dir()); err != nil {
 			return nil, err
 		}
 	}

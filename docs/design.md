@@ -161,7 +161,8 @@ bigger organization, an admin invites the advisor.
 `pasteless serve [ID]` starts a runner that does not depend on an
 approval UI. It connects to the relay, and starts no relay: it tries again
 until one answers (section 2.4). On a server, the admin runs the relay as another
-unit, and for a system service sets `PASTELESS_RELAY` to its address.
+unit, and for a system service sets `PASTELESS_RELAY` to its address. The package
+has user units for both (section 2.4).
 
 - **The ID.** `ID` is the key ID of a runner of the data directory. It
   must name a runner that exists. Else `serve` stops with an error. It never makes a
@@ -347,12 +348,23 @@ machines: it forwards messages that it cannot read, make or change.
   the lock.
 - **The approval UI starts the relay for one user.** When the UI starts the
   relay, the relay keeps the keyrings of the user: the user keyring and the
-  personal organization. The UI starts it with `--allow-pin` and these two pins.
-  A pin is the hash of version 1, so the pins do not change, and the relay needs
-  no restart when a device or a runner is added. A rogue agent on the host cannot
+  personal organization. The UI starts `pasteless relay --personal`. The flag
+  reads the two pins from the data directory (`PASTELESS_DATA_DIR`, or the
+  default), and it stops with an error when the directory has no keyring. A pin
+  is the hash of version 1, so the pins do not change, and the relay needs no
+  restart when a device or a runner is added. A rogue agent on the host cannot
   store a keyring of its own, so it cannot fill the relay (ADR 0051). Only the UI
   starts a relay. `serve` and `advisor` connect to a relay, and they try again
   every 10 seconds at most until one answers.
+  - **The package has user units** (`/usr/lib/systemd/user/`, none enabled).
+    `pasteless-relay.service` runs `pasteless relay --personal`, so a relay that
+    systemd starts keeps the same keyrings as the relay of the UI. It limits its
+    memory and its privileges, and it holds no secret.
+    `pasteless-runner@ID.service` runs `pasteless serve ID` after the relay unit.
+    It has no sandbox options, because `bwrap` needs user namespaces. The admin
+    changes the directory and the environment of a runner with a drop-in
+    (`systemctl --user edit`). On a server, `loginctl enable-linger USER` starts
+    the units with no login.
   - **Everything else needs a relay that the admin runs.** This is the case for
     a runner or an advisor with no UI, another organization, a second unix user
     on the same host, and a relay on a LAN. The admin starts `pasteless relay`

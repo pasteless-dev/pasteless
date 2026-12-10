@@ -167,11 +167,22 @@ jobs:
           for arch in amd64 arm64; do packaging/build-deb.sh 0.0.0 "$arch"; done
           for arch in x86_64 aarch64; do packaging/build-rpm.sh 0.0.0 "$arch"; done
           ls -l pasteless*
+      # The units are in both packages, and systemd accepts them.
+      - name: check the units
+        run: |
+          set -eu
+          sudo apt-get install -y --no-install-recommends ./pasteless_0.0.0_amd64.deb
+          systemd-analyze verify --user /usr/lib/systemd/user/pasteless-relay.service \
+            /usr/lib/systemd/user/pasteless-runner@.service
+          for f in pasteless-0.0.0-1.x86_64.rpm pasteless-0.0.0-1.aarch64.rpm; do
+            rpm -qlp "$f" | grep -q '/usr/lib/systemd/user/pasteless-relay.service'
+            rpm -qlp "$f" | grep -q '/usr/lib/systemd/user/pasteless-runner@.service'
+          done
       - name: the .rpm has the right content
         run: |
           set -eu
           rpm -qpl pasteless-0.0.0-1.x86_64.rpm | sort > files
-          printf '%s\n' /usr/bin/couldyou /usr/bin/pasteless /usr/share/doc/pasteless/copyright /usr/share/doc/pasteless/examples/sandbox.sh | cmp - files
+          printf '%s\n' /usr/bin/couldyou /usr/bin/pasteless /usr/lib/systemd/user/pasteless-relay.service /usr/lib/systemd/user/pasteless-runner@.service /usr/share/doc/pasteless/copyright /usr/share/doc/pasteless/examples/sandbox.sh | cmp - files
           # the example is not executable
           rpm -qp --queryformat '[%{FILEMODES:perms} %{FILENAMES}\n]' pasteless-0.0.0-1.x86_64.rpm | grep -x -- '-rw-r--r-- /usr/share/doc/pasteless/examples/sandbox.sh'
           rpm -qp --requires pasteless-0.0.0-1.x86_64.rpm | grep -qx bubblewrap

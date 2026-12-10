@@ -46,6 +46,12 @@ chmod 644 "$doc/copyright"
 # An example, and not a program: it is not executable (design 3.5).
 install -D -m 644 examples/sandbox/sandbox.sh "$doc/examples/sandbox.sh"
 
+# The units of the user (design 2.1, 2.4). The package enables and starts none.
+install -D -m 644 packaging/systemd/pasteless-relay.service \
+	"$pkg/usr/lib/systemd/user/pasteless-relay.service"
+install -D -m 644 "packaging/systemd/pasteless-runner@.service" \
+	"$pkg/usr/lib/systemd/user/pasteless-runner@.service"
+
 cat >"$pkg/DEBIAN/control" <<EOT
 Package: pasteless
 Version: $version
