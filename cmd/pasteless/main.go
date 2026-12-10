@@ -13,7 +13,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
+	"github.com/pasteless-dev/pasteless/relay"
 )
 
 func main() {
@@ -75,17 +76,17 @@ func usage() {
 
 func runRelay(args []string) {
 	fs := flag.NewFlagSet("relay", flag.ExitOnError)
-	addr := fs.String("listen", relay.DefaultAddr, "the address to listen on")
+	addr := fs.String("listen", relaynet.DefaultAddr, "the address to listen on")
 	hosts := fs.String("host", "", "other host names that clients use for this relay, separated by commas")
 	child := fs.Bool("child", false, "stop when the standard input closes (a program that started the relay uses this)")
 	fs.Parse(args)
-	cfg := relay.Config{Addr: *addr, Logf: log.Printf}
+	cfg := relay.Config{Logf: log.Printf}
 	if *hosts != "" {
 		cfg.Hosts = strings.Split(*hosts, ",")
 	}
-	r := relay.New(cfg)
-	if err := r.Listen(); err != nil {
-		if errors.Is(err, relay.ErrAlreadyRunning) {
+	r, err := relaynet.Listen(*addr, cfg)
+	if err != nil {
+		if errors.Is(err, relaynet.ErrAlreadyRunning) {
 			log.Fatalf("pasteless: the relay is already running: %v", err)
 		}
 		log.Fatalf("pasteless: %v", err)

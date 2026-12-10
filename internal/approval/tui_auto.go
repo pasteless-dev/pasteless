@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Follow strong advice (ADR 0027). The approval UI can decide a review by itself, when

@@ -10,7 +10,7 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Join is the `join` message (ADR 0011). The new key signs it.

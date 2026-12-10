@@ -3,8 +3,8 @@ package runner
 import (
 	"testing"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/verbs"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // layerExec is a fake sandbox that has the layer of ADR 0032.

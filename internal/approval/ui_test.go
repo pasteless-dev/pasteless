@@ -17,11 +17,12 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/pasteless-dev/pasteless/internal/couldyou"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/sandbox"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
+	"github.com/pasteless-dev/pasteless/relay"
 )
 
 // syncBuf is a terminal that the test reads while the UI writes to it.
@@ -67,7 +68,7 @@ type lab struct {
 	mu sync.Mutex
 	d  *tuiDriver // the model of the TUI, when the UI has started
 
-	relay     *relay.Relay // the current relay: restartRelay replaces it
+	relay     *relaynet.Server // the current relay: restartRelay replaces it
 	relayDone chan struct{}
 
 	dev string // the ID of the runner of startWithRunner: the ID of its key (ADR 0048)
@@ -115,8 +116,8 @@ func newLab(t *testing.T) *lab {
 	if err := (sandbox.Bwrap{}).Check(); err != nil {
 		t.Skipf("bwrap does not work here: %v", err)
 	}
-	r := relay.New(relay.Config{Addr: "127.0.0.1:0"})
-	if err := r.Listen(); err != nil {
+	r, err := relaynet.Listen("127.0.0.1:0", relay.Config{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -135,8 +136,8 @@ func (l *lab) restartRelay() {
 	l.mu.Unlock()
 	old.Close()
 	<-oldDone
-	r := relay.New(relay.Config{Addr: l.addr})
-	if err := r.Listen(); err != nil {
+	r, err := relaynet.Listen(l.addr, relay.Config{})
+	if err != nil {
 		l.t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -469,7 +470,7 @@ func TestARunnerWithAnUnknownKeyIsRefused(t *testing.T) {
 	}
 	defer nc.Close()
 	evil, _ := store.NewKeyPair()
-	if err := relay.Start(nc, l.addr, protocol.RoleRunner, evil.Signer(), nil); err != nil {
+	if err := relaynet.Start(nc, l.addr, protocol.RoleRunner, evil.Signer(), nil); err != nil {
 		t.Fatal(err)
 	}
 	nc.SetReadDeadline(time.Now().Add(5 * time.Second))

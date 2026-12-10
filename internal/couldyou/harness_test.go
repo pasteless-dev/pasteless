@@ -16,9 +16,10 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
+	"github.com/pasteless-dev/pasteless/relay"
 )
 
 // world is a relay, the identity of a user, an approver that signs joins,
@@ -57,8 +58,8 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { w.pl.Close() })
-	r := relay.New(relay.Config{Addr: "127.0.0.1:0", Hosts: []string{w.pl.Addr().String()}, Logf: t.Logf})
-	if err := r.Listen(); err != nil {
+	r, err := relaynet.Listen("127.0.0.1:0", relay.Config{Hosts: []string{w.pl.Addr().String()}, Logf: t.Logf})
+	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -109,7 +110,7 @@ func (w *world) startApprover() {
 	}
 	w.t.Cleanup(func() { nc.Close() })
 	w.dev = nc
-	if err := relay.Start(nc, w.addr, protocol.RoleDevice, w.id.Device.Signer(),
+	if err := relaynet.Start(nc, w.addr, protocol.RoleDevice, w.id.Device.Signer(),
 		protocol.ChainFrames(w.id.User.Pin(), 1, w.id.User.Envelopes())); err != nil {
 		w.t.Fatal(err)
 	}
@@ -291,7 +292,7 @@ func (r *fakeRunner) connect() {
 	id := r.w.id
 	up := protocol.ChainFrames(id.User.Pin(), 1, id.User.Envelopes())
 	up = append(up, protocol.ChainFrames(id.Org.Pin(), 1, id.Org.Envelopes())...)
-	if err := relay.Start(nc, r.w.addr, protocol.RoleRunner, r.key.Signer(), up); err != nil {
+	if err := relaynet.Start(nc, r.w.addr, protocol.RoleRunner, r.key.Signer(), up); err != nil {
 		r.w.t.Fatal(err)
 	}
 	r.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner,
@@ -315,7 +316,7 @@ func (w *world) online(env string) bool {
 	}
 	defer nc.Close()
 	// A device asks: the relay lists the runners of the group of the asker (ADR 0049).
-	if err := relay.Start(nc, w.addr, protocol.RoleDevice, w.id.Device.Signer(),
+	if err := relaynet.Start(nc, w.addr, protocol.RoleDevice, w.id.Device.Signer(),
 		protocol.ChainFrames(w.id.User.Pin(), 1, w.id.User.Envelopes())); err != nil {
 		return false
 	}

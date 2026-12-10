@@ -3,21 +3,41 @@ package relay
 import (
 	"crypto/hpke"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
-func TestSecondRelay(t *testing.T) {
-	_, addr := start(t)
-	r2 := New(Config{Addr: addr})
-	if err := r2.Listen(); !errors.Is(err, ErrAlreadyRunning) {
-		t.Fatalf("second relay: %v", err)
+// A relay with no host would refuse every client with bad-signature.
+func TestNewNeedsAHost(t *testing.T) {
+	if _, err := New(Config{}); err == nil {
+		t.Fatal("a relay with no host")
+	}
+}
+
+// A connection that arrives while Close runs is closed, and Close returns when
+// the loops of every connection have ended (ADR 0050).
+func TestAcceptAndCloseAtTheSameTime(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		r, err := New(Config{Hosts: []string{"relay.test"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, b := net.Pipe()
+		go r.Accept(a)
+		r.Close()
+		// The relay closed its end, or it will: the other end ends.
+		b.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, err := io.Copy(io.Discard, b); err != nil && !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("round %d: the connection stays open: %v", i, err)
+		}
+		b.Close()
 	}
 }
 
@@ -619,7 +639,7 @@ func TestRemovedKeyIsDisconnected(t *testing.T) {
 func TestConnectionLimit(t *testing.T) {
 	_, addr := start(t)
 	var cs []net.Conn
-	for i := 0; i < MaxConns+5; i++ {
+	for i := 0; i < maxConns+5; i++ {
 		nc, err := net.Dial("tcp", addr)
 		if err != nil {
 			t.Fatal(err)

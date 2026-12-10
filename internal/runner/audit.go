@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // The audit log (design 6.12, ADR 0030): one line for each step of a request. A line has what

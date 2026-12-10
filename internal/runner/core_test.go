@@ -4,7 +4,7 @@ import (
 	"crypto/mldsa"
 	"testing"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 func (w *world) core(dir string) *Core {

@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 
 	"github.com/pasteless-dev/pasteless/internal/advisor"
 )
@@ -40,7 +40,7 @@ func runAdvisor(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err = advisor.Serve(ctx, advisor.Options{DataDir: *dataDir, RelayAddr: relay.Address(), StartRelay: true,
+	err = advisor.Serve(ctx, advisor.Options{DataDir: *dataDir, RelayAddr: relaynet.Address(), StartRelay: true,
 		Command: advisor.Command{Argv: argv, Timeout: *timeout}, Logf: log.Printf})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)

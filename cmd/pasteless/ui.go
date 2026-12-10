@@ -10,7 +10,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 
 	"github.com/pasteless-dev/pasteless/internal/advise"
 	"github.com/pasteless-dev/pasteless/internal/approval"
@@ -35,7 +35,7 @@ func runUI(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := approval.Run(ctx, approval.Options{DataDir: *dataDir, RelayAddr: relay.Address(), StartRelay: true,
+	err := approval.Run(ctx, approval.Options{DataDir: *dataDir, RelayAddr: relaynet.Address(), StartRelay: true,
 		ModelURL: *modelURL, In: os.Stdin, Out: os.Stdout})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)
@@ -71,7 +71,7 @@ func runInvite(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o := approval.Options{DataDir: *dataDir, RelayAddr: relay.Address(), StartRelay: true, In: os.Stdin, Out: os.Stdout}
+	o := approval.Options{DataDir: *dataDir, RelayAddr: relaynet.Address(), StartRelay: true, In: os.Stdin, Out: os.Stdout}
 	err := approval.RunInvite(ctx, o, approval.InviteOptions{Kind: kind, Env: *env, Life: *life})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)
@@ -94,7 +94,7 @@ func runName(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o := approval.Options{DataDir: *dataDir, RelayAddr: relay.Address(), StartRelay: true, In: strings.NewReader(""), Out: os.Stdout}
+	o := approval.Options{DataDir: *dataDir, RelayAddr: relaynet.Address(), StartRelay: true, In: strings.NewReader(""), Out: os.Stdout}
 	if err := approval.RunName(ctx, o, fs.Arg(0), name); err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}

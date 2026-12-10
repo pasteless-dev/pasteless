@@ -12,8 +12,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // The runner asks the advisors of the keyring for advice (ADR 0017, ADR 0044). It makes a job,

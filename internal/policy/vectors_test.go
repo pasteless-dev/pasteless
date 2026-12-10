@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/vectors/policy.json")

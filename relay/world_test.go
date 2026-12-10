@@ -2,7 +2,6 @@ package relay
 
 import (
 	"bufio"
-	"context"
 	"crypto/hpke"
 	"net"
 	"path/filepath"
@@ -10,26 +9,39 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 func u(n uint64) *uint64 { return &n }
 
 func hash(c string) protocol.Hash { return protocol.Hash("sha256:" + strings.Repeat(c, 64)) }
 
+// start makes a relay and a listener that gives each connection to Accept. The
+// package relay has no listener, and these tests cannot import relaynet (an
+// import cycle).
 func start(t *testing.T) (*Relay, string) {
 	t.Helper()
-	r := New(Config{Addr: "127.0.0.1:0", Logf: t.Logf})
-	if err := r.Listen(); err != nil {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { r.Serve(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); r.Close(); <-done })
-	return r, r.Addr()
+	r, err := New(Config{Hosts: []string{l.Addr().String()}, Logf: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			nc, err := l.Accept()
+			if err != nil {
+				return
+			}
+			r.Accept(nc)
+		}
+	}()
+	t.Cleanup(func() { l.Close(); r.Close() })
+	return r, l.Addr().String()
 }
 
 // A client is a raw connection to the relay.

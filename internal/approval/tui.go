@@ -17,8 +17,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/runner"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // The full-screen approval UI (ADR 0025). It shows one review at a time, in the

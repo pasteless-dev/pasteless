@@ -21,10 +21,10 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/advisor"
 	"github.com/pasteless-dev/pasteless/internal/invite"
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 func init() { lipgloss.SetColorProfile(termenv.Ascii) } // the tests read the text, with no colors

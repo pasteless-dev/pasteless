@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/pasteless-dev/pasteless/internal/audit"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/sandbox"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // lines gives the lines of the audit log.

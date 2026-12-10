@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/redact"
 	"github.com/pasteless-dev/pasteless/internal/sandbox"
 	"github.com/pasteless-dev/pasteless/internal/secrets"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // RunConfig says how the commands run (design 2.1, 6.3).

@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/couldyou"
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // requesterNames gives the names of the requesters in the user keyring on disk.

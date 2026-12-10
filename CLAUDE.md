@@ -36,7 +36,11 @@ safe is not allowed.
 ## Layout
 
 - `cmd/`: the programs.
-- `internal/`: the code, with one package for each part.
+- `protocol/`, `keyring/` and `relay/`: the public packages. The protocol, the
+  keyrings and their test vectors, and the core of the relay (ADR 0050). The
+  relay has no listener: the caller gives it each connection with `Accept`.
+  Other repositories can import them.
+- `internal/`: the other code, with one package for each part.
 - `testdata/`: the test vectors and the other data of the tests.
 - `docs/design.md`: living doc. The protocol and the design, as they are now.
 - `docs/decisions/`: ADRs. They say why, and are not rewritten. A new ADR
@@ -65,6 +69,12 @@ safe is not allowed.
 - **The server is not hard-coded.** The client assumes one server domain
   name, held in one place. It does not assume that the name is
   pasteless.dev. Self-hosting is not planned, but it must stay possible.
+- **A public package imports only the standard library, `golang.org/x` and
+  other public packages.** It never imports `internal/` or a closed
+  repository. `test/public.sh` checks this, and CI runs it. The API of a
+  public package is not stable before version 1. The wire protocol and the
+  test vectors are the stable contract. A change to a public package says
+  which repositories it affects. They need Go 1.27, like this one.
 - **Nothing private goes into this repository:** server internals,
   business reasons, links to private repositories, secrets.
 - **A decision that changes what clients must verify or trust is recorded

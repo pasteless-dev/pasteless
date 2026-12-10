@@ -5,7 +5,7 @@ import (
 	"io"
 	"slices"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // NoResult is the exit code when there is no result (ADR 0012, like the 125

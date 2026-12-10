@@ -15,8 +15,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Server is the one server domain name of the client (design 4.9). Nothing else in the

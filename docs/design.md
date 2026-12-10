@@ -266,6 +266,9 @@ machines: it forwards messages that it cannot read, make or change.
   belong to the runner. When it restarts, nothing is lost. The runners
   and the approval UIs connect again and send their keyrings, and a
   `couldyou` that waited uses `--resume`.
+  A `couldyou` sends no chains. After a restart, the relay answers it
+  `unknown-key` until a runner or an approval UI of its group has connected
+  again and sent the chains.
 - **One TCP port.** The default address is `127.0.0.1:7785`. The port is PSTL on
   a phone keyboard. IANA lists it as unassigned [checked 2026-12-09]. The
   client and the relay hold the address in one place. `PASTELESS_RELAY` names

@@ -1,55 +1,56 @@
-// Package relay is the local relay (design 2.4, ADR 0007, ADR 0008, ADR 0049). It
-// forwards frames between the sandboxes, the runners, the advisors and the
-// approval UIs of a machine. Each connection proves a key that a verified
-// keyring contains, and the relay forwards a frame only inside one group of
-// keyrings. It opens no sealed or signed message.
+// Package relay is the core of the relay (design 2.4, ADR 0007, ADR 0008, ADR
+// 0049, ADR 0050). It forwards frames between the sandboxes, the runners, the
+// advisors and the approval UIs. The relay has no listener and no address: the
+// caller gives it each connection with Accept.
+//
+// What the caller must know:
+//   - Each connection proves a key that a verified keyring contains, and the
+//     relay forwards a frame only inside one group of keyrings. The relay opens
+//     no sealed or signed message. Accept needs no check by the caller.
+//   - Config.Hosts must hold the host names that clients dial, in lower case.
+//     The `auth` of a client must name one of them (ADR 0046). New refuses an
+//     empty list.
+//   - The relay is for a loopback address or a trusted network. It limits
+//     neither the keyrings that a client sends nor the number of connections
+//     of one client. A relay on a public address needs these limits first
+//     (docs/todo.md, "Fight the flood at the relay").
 package relay
 
 import (
 	"bufio"
-	"context"
 	"crypto/mldsa"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"net"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Limits (ADR 0008).
 const (
-	MaxConns      = 512
+	maxConns      = 512
 	queueSize     = 64
 	maxQueueBytes = 1 << 20 // bytes in the output queue of one connection (ADR 0042)
 	writeTimeout  = 10 * time.Second
 	helloTimeout  = 10 * time.Second
 	maxChains     = 1000
 	maxPolicies   = 10000
-
-	// DefaultAddr is where the relay listens and where a client connects, unless
-	// the user says otherwise. 7785 is PSTL on a phone keyboard. IANA lists the
-	// port as unassigned (checked 2026-12-09).
-	DefaultAddr = "127.0.0.1:7785"
 )
 
 // Config configures a relay.
 type Config struct {
-	Addr  string                           // the address to listen on: "": DefaultAddr
-	Hosts []string                         // the hosts that `auth` may name, besides the address of the listener
+	Hosts []string                         // the hosts that `auth` may name (ADR 0046). At least one
 	Logf  func(format string, args ...any) // optional
 }
 
 // Relay is a relay.
 type Relay struct {
-	addr  string
 	hosts map[string]bool
 	logf  func(string, ...any)
 
@@ -59,7 +60,6 @@ type Relay struct {
 	runners  map[string]*conn // environment ID -> runner
 	keys     *keyStore
 	policies map[policyKey]protocol.PolicyFrame
-	listener net.Listener
 	closed   bool
 	wg       sync.WaitGroup
 }
@@ -69,95 +69,42 @@ type policyKey struct {
 	env string
 }
 
-// New makes a relay. Call Listen, then Serve.
-func New(cfg Config) *Relay {
+// New makes a relay. It returns an error when cfg.Hosts is empty: a relay with
+// no host refuses every client with `bad-signature`, and that looks like a wrong
+// key. Give each connection to Accept.
+func New(cfg Config) (*Relay, error) {
+	if len(cfg.Hosts) == 0 {
+		return nil, errors.New("relay: no host in Config.Hosts")
+	}
 	logf := cfg.Logf
 	if logf == nil {
 		logf = func(string, ...any) {}
-	}
-	addr := cfg.Addr
-	if addr == "" {
-		addr = DefaultAddr
 	}
 	hosts := map[string]bool{}
 	for _, h := range cfg.Hosts {
 		hosts[strings.ToLower(h)] = true
 	}
-	return &Relay{addr: addr, hosts: hosts, logf: logf,
+	return &Relay{hosts: hosts, logf: logf,
 		conns: map[uint64]*conn{}, runners: map[string]*conn{},
 		keys:     newKeyStore(),
-		policies: map[policyKey]protocol.PolicyFrame{}}
+		policies: map[policyKey]protocol.PolicyFrame{}}, nil
 }
 
-// Addr returns the address that the relay listens on. It is the address that the
-// relay was given, until Listen made the listener.
-func (r *Relay) Addr() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.addr
-}
-
-// ErrAlreadyRunning is returned by Listen when a relay answers on the socket.
-var ErrAlreadyRunning = errors.New("relay: already running")
-
-// Listen opens the port. The `auth` of a client must name this address, or a host
-// in Config.Hosts (ADR 0046).
-func (r *Relay) Listen() error {
-	l, err := net.Listen("tcp", r.addr)
-	if err != nil {
-		if errors.Is(err, syscall.EADDRINUSE) {
-			return fmt.Errorf("%s: %w", r.addr, ErrAlreadyRunning)
-		}
-		return err
-	}
-	r.mu.Lock()
-	r.listener = l
-	r.addr = l.Addr().String()
-	r.hosts[r.addr] = true
-	r.mu.Unlock()
-	return nil
-}
-
-// Serve accepts connections until ctx ends or Close is called.
-func (r *Relay) Serve(ctx context.Context) error {
-	go func() { <-ctx.Done(); r.Close() }()
-	r.mu.Lock()
-	l := r.listener
-	r.mu.Unlock()
-	if l == nil {
-		return errors.New("relay: not listening")
-	}
-	for {
-		nc, err := l.Accept()
-		if err != nil {
-			break
-		}
-		r.accept(nc)
-	}
-	r.wg.Wait()
-	return nil
-}
-
-// Close stops the relay and closes all connections.
+// Close closes all connections and waits until their loops end. After Close,
+// Accept closes the connection that it gets. A connection that Accept took
+// before Close is closed by Close.
 func (r *Relay) Close() {
 	r.mu.Lock()
-	if r.closed {
-		r.mu.Unlock()
-		return
-	}
 	r.closed = true
-	l := r.listener
 	cs := make([]*conn, 0, len(r.conns))
 	for _, c := range r.conns {
 		cs = append(cs, c)
 	}
 	r.mu.Unlock()
-	if l != nil {
-		l.Close()
-	}
 	for _, c := range cs {
 		c.close()
 	}
+	r.wg.Wait()
 }
 
 // ---- connections ----
@@ -184,9 +131,12 @@ type conn struct {
 	idleSince time.Time
 }
 
-func (r *Relay) accept(nc net.Conn) {
+// Accept gives the relay a connection. The relay owns it from now on, and closes
+// it. The relay sends the challenge, and the client proves its key (ADR 0049).
+// Accept does not wait: the connection runs in two goroutines.
+func (r *Relay) Accept(nc net.Conn) {
 	r.mu.Lock()
-	if r.closed || len(r.conns) >= MaxConns {
+	if r.closed || len(r.conns) >= maxConns {
 		r.mu.Unlock()
 		nc.Close()
 		return
@@ -194,8 +144,8 @@ func (r *Relay) accept(nc net.Conn) {
 	r.nextConn++
 	c := &conn{r: r, id: r.nextConn, nc: nc, out: make(chan []byte, queueSize), done: make(chan struct{})}
 	r.conns[c.id] = c
+	r.wg.Add(2) // under the lock: Close must see this connection, or not wait for it
 	r.mu.Unlock()
-	r.wg.Add(2)
 	go func() { defer r.wg.Done(); c.writeLoop() }()
 	go func() { defer r.wg.Done(); c.readLoop() }()
 }

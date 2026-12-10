@@ -19,10 +19,10 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/advise"
 	"github.com/pasteless-dev/pasteless/internal/invite"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Options are the settings of the approval UI.
@@ -147,12 +147,12 @@ func open(ctx context.Context, o Options, reconnect bool) (*UI, context.Context,
 // user makes the device key known to the relay (ADR 0049).
 func (u *UI) dial() (net.Conn, error) {
 	if u.o.StartRelay {
-		if err := relay.EnsureRunning(u.o.RelayAddr); err != nil {
+		if err := relaynet.EnsureRunning(u.o.RelayAddr); err != nil {
 			return nil, err
 		}
 	}
 	userChain := protocol.ChainFrames(u.id.User.Pin(), 1, u.id.User.Envelopes())
-	return relay.Connect(u.o.RelayAddr, protocol.RoleDevice, u.id.Device.Signer(), userChain)
+	return relaynet.Connect(u.o.RelayAddr, protocol.RoleDevice, u.id.Device.Signer(), userChain)
 }
 
 // Run runs the approval UI until the context ends, the input ends, or the
