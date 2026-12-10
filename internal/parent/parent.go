@@ -64,7 +64,9 @@ func Watch(stop func()) error {
 	if !ok {
 		return nil
 	}
-	os.Unsetenv(Env) // a process that this one starts must not read it
+	if err := os.Unsetenv(Env); err != nil { // a process that this one starts must not read it
+		return err
+	}
 	fd, err := strconv.Atoi(v)
 	if err != nil || fd < 3 {
 		return fmt.Errorf("%s=%q is not a file descriptor", Env, v)
