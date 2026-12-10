@@ -1,0 +1,18 @@
+# A runner of the user. The name of the instance is the key ID of the runner:
+#   systemctl --user enable --now pasteless-runner@mldsa44:3f9a….service
+# Change the directory of the commands and their environment with a drop-in:
+#   systemctl --user edit pasteless-runner@mldsa44:3f9a….service
+# The runner uses `bwrap`, which needs user namespaces: do not add the options that
+# restrict them (NoNewPrivileges, RestrictNamespaces, a system call filter).
+[Unit]
+Description=Pasteless runner %I
+Wants=pasteless-relay.service
+After=pasteless-relay.service
+
+[Service]
+ExecStart=/usr/bin/pasteless serve %I
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

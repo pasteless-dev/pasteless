@@ -1,0 +1,19 @@
+# The relay of the user: it keeps the user keyring and the personal organization
+# (design 2.4). Enable it with: systemctl --user enable --now pasteless-relay
+# It needs the first start of `pasteless` (the keyring). On a server, run
+# `loginctl enable-linger USER` so that the unit runs with no login.
+[Unit]
+Description=Pasteless relay, for the personal keyrings of the user
+
+[Service]
+ExecStart=/usr/bin/pasteless relay --personal
+Restart=on-failure
+RestartSec=5
+# The relay holds no secret. These options need no user namespace, so they work
+# where a user cannot make one. The memory is more than the limits of ADR 0051.
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

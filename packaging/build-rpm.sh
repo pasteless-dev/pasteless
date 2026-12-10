@@ -42,6 +42,7 @@ done
 } >"$src/copyright"
 
 cp examples/sandbox/sandbox.sh "$src/sandbox.sh"
+cp packaging/systemd/pasteless-relay.service "packaging/systemd/pasteless-runner@.service" "$src/"
 
 rpmbuild -bb --target "$arch" --define "_topdir $tmp/top" --define "version $version" \
 	--define "srcdir $src" packaging/pasteless.spec

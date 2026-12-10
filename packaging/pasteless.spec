@@ -25,9 +25,14 @@ install -D -m 755 %{srcdir}/pasteless %{buildroot}%{_bindir}/pasteless
 install -D -m 755 %{srcdir}/couldyou %{buildroot}%{_bindir}/couldyou
 install -D -m 644 %{srcdir}/copyright %{buildroot}%{_docdir}/pasteless/copyright
 install -D -m 644 %{srcdir}/sandbox.sh %{buildroot}%{_docdir}/pasteless/examples/sandbox.sh
+# The units of the user (design 2.1, 2.4). The package enables and starts none.
+install -D -m 644 %{srcdir}/pasteless-relay.service %{buildroot}%{_prefix}/lib/systemd/user/pasteless-relay.service
+install -D -m 644 %{srcdir}/pasteless-runner@.service %{buildroot}%{_prefix}/lib/systemd/user/pasteless-runner@.service
 
 %files
 %{_bindir}/pasteless
 %{_bindir}/couldyou
 %{_docdir}/pasteless/copyright
 %{_docdir}/pasteless/examples/sandbox.sh
+%{_prefix}/lib/systemd/user/pasteless-relay.service
+%{_prefix}/lib/systemd/user/pasteless-runner@.service

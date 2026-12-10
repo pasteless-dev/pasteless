@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -40,21 +41,27 @@ func TestRelayAllowPin(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	// start runs `pasteless relay` with args and env, and returns its address.
+	start := func(env []string, args ...string) string {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := l.Addr().String()
+		l.Close()
+		cmd := exec.Command(bin, append([]string{"relay", "--listen", addr}, args...)...)
+		cmd.Env = append(os.Environ(), env...)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+		return addr
 	}
-	addr := l.Addr().String()
-	l.Close()
-	cmd := exec.Command(bin, "relay", "--listen", addr, "--allow-pin", string(pins[0])+","+string(pins[1]))
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { cmd.Process.Kill(); cmd.Wait() }()
 
 	// send makes a connection, uploads the chains of id and reads what the relay answers.
-	send := func(id *store.Identity) *protocol.Frame {
+	send := func(addr string, id *store.Identity) *protocol.Frame {
 		var nc net.Conn
+		var err error
 		for i := 0; i < 100; i++ {
 			if nc, err = net.Dial("tcp", addr); err == nil {
 				break
@@ -80,14 +87,25 @@ func TestRelayAllowPin(t *testing.T) {
 		}
 		return f
 	}
-	if f := send(alice); f != nil {
-		t.Fatalf("the relay refused the keyring of its user: %+v", f)
+	// check says that a relay keeps the keyrings of alice and refuses those of mallory.
+	check := func(what, addr string) {
+		t.Helper()
+		if f := send(addr, alice); f != nil {
+			t.Fatalf("%s: the relay refused the keyring of its user: %+v", what, f)
+		}
+		if f := send(addr, mallory); f == nil || f.Error == nil || f.Error.Code != protocol.ErrForbidden {
+			t.Fatalf("%s: want forbidden for a keyring that is not allowed, got %+v", what, f)
+		}
 	}
-	if f := send(mallory); f == nil || f.Error == nil || f.Error.Code != protocol.ErrForbidden {
-		t.Fatalf("want forbidden for a keyring that is not allowed, got %+v", f)
-	}
-	bad := exec.Command(bin, "relay", "--listen", "127.0.0.1:0", "--allow-pin", "nonsense")
-	if out, err := bad.CombinedOutput(); err == nil || len(out) == 0 {
-		t.Fatalf("a bad pin must stop the relay with a message: %v %s", err, out)
+	check("--allow-pin", start(nil, "--allow-pin", string(pins[0])+","+string(pins[1])))
+	check("--personal", start([]string{"PASTELESS_DATA_DIR=" + alice.Store.Dir()}, "--personal"))
+
+	// A bad pin, or a data directory with no keyring, stops the relay with a message.
+	for _, args := range [][]string{{"--allow-pin", "nonsense"}, {"--personal"}} {
+		bad := exec.Command(bin, append([]string{"relay", "--listen", "127.0.0.1:0"}, args...)...)
+		bad.Env = append(os.Environ(), "PASTELESS_DATA_DIR="+t.TempDir())
+		if out, err := bad.CombinedOutput(); err == nil || len(out) == 0 {
+			t.Fatalf("%v must stop the relay with a message: %v %s", args, err, out)
+		}
 	}
 }

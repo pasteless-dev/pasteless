@@ -14,6 +14,7 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/parent"
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
+	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/protocol"
 	"github.com/pasteless-dev/pasteless/relay"
 )
@@ -80,13 +81,14 @@ func runRelay(args []string) {
 	addr := fs.String("listen", relaynet.DefaultAddr, "the address to listen on")
 	hosts := fs.String("host", "", "other host names that clients use for this relay, separated by commas")
 	allow := fs.String("allow-pin", "", "keep only the keyrings with these pins, separated by commas (the default keeps every keyring)")
+	personal := fs.Bool("personal", false, "keep the keyrings of the user of the data directory: the user keyring and the personal organization (PASTELESS_DATA_DIR sets the directory)")
 	fs.Parse(args)
 	cfg := relay.Config{Logf: log.Printf}
 	if *hosts != "" {
 		cfg.Hosts = strings.Split(*hosts, ",")
 	}
+	pins := map[protocol.Hash]bool{}
 	if *allow != "" {
-		pins := map[protocol.Hash]bool{}
 		for _, p := range strings.Split(*allow, ",") {
 			h := protocol.Hash(strings.TrimSpace(p))
 			if !h.Valid() {
@@ -94,6 +96,13 @@ func runRelay(args []string) {
 			}
 			pins[h] = true
 		}
+	}
+	if *personal {
+		for _, h := range personalPins() {
+			pins[h] = true
+		}
+	}
+	if len(pins) > 0 {
 		cfg.AllowPin = func(pin protocol.Hash) bool { return pins[pin] }
 	}
 	r, err := relaynet.Listen(*addr, cfg)
@@ -112,4 +121,25 @@ func runRelay(args []string) {
 	if err := r.Serve(ctx); err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}
+}
+
+// personalPins returns the pins of the user keyring and of the personal organization of
+// the data directory. It stops the program when the directory has no keyring.
+func personalPins() []protocol.Hash {
+	dir, err := store.DataDir("")
+	if err != nil {
+		log.Fatalf("pasteless: --personal: %v", err)
+	}
+	st, err := store.Open(dir, false)
+	if err != nil {
+		log.Fatalf("pasteless: --personal: %v", err)
+	}
+	pins, err := st.PersonalPins()
+	if err != nil {
+		log.Fatalf("pasteless: --personal: %v", err)
+	}
+	if len(pins) == 0 {
+		log.Fatalf("pasteless: --personal: no keyring in %s: run pasteless first", dir)
+	}
+	return pins
 }
