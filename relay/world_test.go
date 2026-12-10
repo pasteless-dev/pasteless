@@ -23,11 +23,17 @@ func hash(c string) protocol.Hash { return protocol.Hash("sha256:" + strings.Rep
 // import cycle).
 func start(t *testing.T) (*Relay, string) {
 	t.Helper()
+	return startWith(t, nil)
+}
+
+// startWith is start with a Config.AllowPin.
+func startWith(t *testing.T, allow func(protocol.Hash) bool) (*Relay, string) {
+	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(Config{Hosts: []string{l.Addr().String()}, Logf: t.Logf})
+	r, err := New(Config{Hosts: []string{l.Addr().String()}, Logf: t.Logf, AllowPin: allow})
 	if err != nil {
 		t.Fatal(err)
 	}

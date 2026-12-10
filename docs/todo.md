@@ -51,7 +51,10 @@ programs.
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
 | The `env` of a runner `hello` must be the key ID of its `auth` key: say it in the protocol (the relay of ADR 0049 does it; pasteless.dev is not said to) | [ADR 0046](decisions/0046-challenge-and-login.md), [ADR 0049](decisions/0049-one-tcp-endpoint-for-the-relay.md) | v1 |
 | After a relay restart, `couldyou` gets `unknown-key` until a runner or an approval UI has sent the chains again: let a requester send its user chain | [design 2.4](design.md#24-the-relay) | later |
-| Fight the flood at the relay: limit the keyrings that it accepts, for example with a list of allowed pins, and limit connections | [ADR 0049](decisions/0049-one-tcp-endpoint-for-the-relay.md) | later |
+| Flood limits: a limit for the joiners that wait for an admin (64 connections with no key), if an organization needs more | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
+| Flood limits: a relay for each user on a shared host (an address that depends on the user) | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
+| Flood limits: a way to show the pin of a keyring, for `pasteless relay --allow-pin` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
+| Decide if a keyring chain needs a signed checkpoint, because it only grows and a large organization can reach `maxChainBytes` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
 
 ## Decisions to make

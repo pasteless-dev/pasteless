@@ -2,6 +2,7 @@ package relay
 
 import (
 	"crypto/mldsa"
+	"encoding/json"
 	"errors"
 	"sort"
 
@@ -28,14 +29,23 @@ type keyStore struct {
 	users map[protocol.Hash]*keyring.UserChain
 	orgs  map[protocol.Hash]*keyring.OrgChain
 	keys  map[protocol.KeyID]*keyInfo
+
+	// bytes of the versions that the store keeps (ADR 0051)
+	size               map[protocol.Hash]int
+	total              int
+	maxChain, maxStore int
 }
 
 func newKeyStore() *keyStore {
 	return &keyStore{users: map[protocol.Hash]*keyring.UserChain{},
-		orgs: map[protocol.Hash]*keyring.OrgChain{}, keys: map[protocol.KeyID]*keyInfo{}}
+		orgs: map[protocol.Hash]*keyring.OrgChain{}, keys: map[protocol.KeyID]*keyInfo{},
+		size: map[protocol.Hash]int{}, maxChain: maxChainBytes, maxStore: maxStoreBytes}
 }
 
-var errNoChain = errors.New("relay: no chain for this pin")
+var (
+	errNoChain = errors.New("relay: no chain for this pin")
+	errTooBig  = errors.New("relay: the chain or the store is too large")
+)
 
 // lookup gives the state of a user keyring at a version, for the verification of an
 // organization keyring.
@@ -76,7 +86,13 @@ func (s *keyStore) add(k *protocol.KeyringsFrame) (bool, error) {
 	}
 	added := false
 	for i, env := range k.Versions[skip:] {
-		var err error
+		b, err := json.Marshal(env)
+		if err != nil {
+			return added, err
+		}
+		if s.size[k.Pin]+len(b) > s.maxChain || s.total+len(b) > s.maxStore {
+			return added, errTooBig
+		}
 		switch {
 		case user != nil:
 			err = user.Append(env)
@@ -92,6 +108,8 @@ func (s *keyStore) add(k *protocol.KeyringsFrame) (bool, error) {
 		if err != nil {
 			return added, err
 		}
+		s.size[k.Pin] += len(b)
+		s.total += len(b)
 		added = true
 	}
 	return added, nil

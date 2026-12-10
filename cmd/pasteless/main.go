@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
+	"github.com/pasteless-dev/pasteless/protocol"
 	"github.com/pasteless-dev/pasteless/relay"
 )
 
@@ -78,11 +79,23 @@ func runRelay(args []string) {
 	fs := flag.NewFlagSet("relay", flag.ExitOnError)
 	addr := fs.String("listen", relaynet.DefaultAddr, "the address to listen on")
 	hosts := fs.String("host", "", "other host names that clients use for this relay, separated by commas")
+	allow := fs.String("allow-pin", "", "keep only the keyrings with these pins, separated by commas (the default keeps every keyring)")
 	child := fs.Bool("child", false, "stop when the standard input closes (a program that started the relay uses this)")
 	fs.Parse(args)
 	cfg := relay.Config{Logf: log.Printf}
 	if *hosts != "" {
 		cfg.Hosts = strings.Split(*hosts, ",")
+	}
+	if *allow != "" {
+		pins := map[protocol.Hash]bool{}
+		for _, p := range strings.Split(*allow, ",") {
+			h := protocol.Hash(strings.TrimSpace(p))
+			if !h.Valid() {
+				log.Fatalf("pasteless: --allow-pin: %q is not a pin", p)
+			}
+			pins[h] = true
+		}
+		cfg.AllowPin = func(pin protocol.Hash) bool { return pins[pin] }
 	}
 	r, err := relaynet.Listen(*addr, cfg)
 	if err != nil {

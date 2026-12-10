@@ -328,8 +328,13 @@ machines: it forwards messages that it cannot read, make or change.
   policy. It answers the `keyring` question from its copies. Clients send their
   chains and policies to pasteless.dev in the same way. Each reader still
   verifies a chain from its own pin.
-- **It does not fight a flood.** A client can send many keyrings. Limiting them
-  is open (`docs/todo.md`).
+- **It bounds a flood, and a list of pins stops it (ADR 0051).** The relay keeps
+  at most 8 MiB for a chain and 128 MiB for all chains. A connection with no
+  proven key sends at most 128 frames, and at most 64 such connections say
+  `hello` at one time. A flood then makes the relay refuse clients, and it cannot
+  make the relay run out of memory. With `--allow-pin PIN[,PIN]` the relay keeps
+  only the keyrings with these pins. A relay that is not on loopback needs it.
+  A limit by source address is for the proxy.
 - **What a broken relay can do:** delay, drop or send a message to the
   wrong place, as pasteless.dev can. It cannot read, make or change a message.
 - **Plain TCP shows metadata.** A host that can sniff the network sees

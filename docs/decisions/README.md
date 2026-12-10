@@ -60,3 +60,4 @@ wins.
 | [0048](0048-environment-id-is-the-runner-key.md) | The environment ID is the key ID of its runner | accepted |
 | [0049](0049-one-tcp-endpoint-for-the-relay.md) | One TCP endpoint for the relay | accepted |
 | [0050](0050-public-relay.md) | The relay is a public package | accepted |
+| [0051](0051-flood-limits-at-the-relay.md) | Limits against a flood at the relay | accepted |
