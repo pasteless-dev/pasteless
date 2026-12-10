@@ -10,10 +10,11 @@
 //   - Config.Hosts must hold the host names that clients dial, in lower case.
 //     The `auth` of a client must name one of them (ADR 0046). New refuses an
 //     empty list.
-//   - The relay is for a loopback address or a trusted network. It limits
-//     neither the keyrings that a client sends nor the number of connections
-//     of one client. A relay on a public address needs these limits first
-//     (docs/todo.md, "Fight the flood at the relay").
+//   - A flood cannot make the relay run out of memory: it bounds the bytes of
+//     the chains that it keeps, and what a connection with no proven key can
+//     send (ADR 0051). It does not limit the connections of one address: the
+//     caller of Accept does that. A relay that is not on loopback must also set
+//     Config.AllowPin, or anyone can fill it and make it refuse new clients.
 package relay
 
 import (
@@ -41,21 +42,34 @@ const (
 	helloTimeout  = 10 * time.Second
 	maxChains     = 1000
 	maxPolicies   = 10000
+
+	// Against a flood (ADR 0051).
+	maxChainBytes = 8 << 20   // bytes of the versions of one chain
+	maxStoreBytes = 128 << 20 // bytes of the versions of all chains
+	maxAnonFrames = 128       // frames of a connection with no proven key
+	maxAnon       = 64        // connections with no proven key, after hello
 )
 
 // Config configures a relay.
 type Config struct {
 	Hosts []string                         // the hosts that `auth` may name (ADR 0046). At least one
 	Logf  func(format string, args ...any) // optional
+	// AllowPin says whether the relay may keep a chain with this pin. The relay
+	// calls it for each `keyrings` frame, and refuses the frame with `forbidden`
+	// when it returns false. It must be fast and must not call the relay. With
+	// nil, the relay keeps every chain (ADR 0051).
+	AllowPin func(pin protocol.Hash) bool
 }
 
 // Relay is a relay.
 type Relay struct {
-	hosts map[string]bool
-	logf  func(string, ...any)
+	hosts    map[string]bool
+	logf     func(string, ...any)
+	allowPin func(protocol.Hash) bool
 
 	mu       sync.Mutex
 	nextConn uint64
+	nAnon    int // connections with anon set
 	conns    map[uint64]*conn
 	runners  map[string]*conn // environment ID -> runner
 	keys     *keyStore
@@ -84,7 +98,7 @@ func New(cfg Config) (*Relay, error) {
 	for _, h := range cfg.Hosts {
 		hosts[strings.ToLower(h)] = true
 	}
-	return &Relay{hosts: hosts, logf: logf,
+	return &Relay{hosts: hosts, logf: logf, allowPin: cfg.AllowPin,
 		conns: map[uint64]*conn{}, runners: map[string]*conn{},
 		keys:     newKeyStore(),
 		policies: map[policyKey]protocol.PolicyFrame{}}, nil
@@ -123,6 +137,9 @@ type conn struct {
 	once sync.Once
 	done chan struct{}
 
+	// anon is set under r.mu: the connection said hello with no proven key
+	anon bool
+
 	// set under r.mu, after hello
 	env  string
 	keys []protocol.EncID
@@ -156,6 +173,9 @@ func (c *conn) close() {
 		c.nc.Close()
 		c.r.mu.Lock()
 		delete(c.r.conns, c.id)
+		if c.anon {
+			c.r.nAnon--
+		}
 		if c.role == protocol.RoleRunner && c.env != "" && c.r.runners[c.env] == c {
 			delete(c.r.runners, c.env)
 		}
@@ -242,6 +262,7 @@ func (c *conn) readLoop() {
 		return
 	}
 	helloDone, authDone := false, false
+	frames := 0
 	for {
 		line, err := protocol.ReadLine(br)
 		if err != nil {
@@ -249,6 +270,12 @@ func (c *conn) readLoop() {
 				c.sendErrorAndClose(nil, protocol.ErrTooLarge, "line over 64 KiB")
 			}
 			return
+		}
+		if c.key == "" {
+			if frames++; frames > maxAnonFrames {
+				c.sendErrorAndClose(nil, protocol.ErrForbidden, "too many frames before a proven key")
+				return
+			}
 		}
 		f, err := protocol.ParseFrame(line)
 		if err != nil {
@@ -359,6 +386,17 @@ func (c *conn) hello(f *protocol.Frame) bool {
 	}
 	r := c.r
 	if c.key == "" { // a client with no proven key: it may only join and ask for keyrings
+		r.mu.Lock()
+		full := r.nAnon >= maxAnon
+		if !full {
+			r.nAnon++
+			c.anon = true
+		}
+		r.mu.Unlock()
+		if full {
+			c.sendErrorAndClose(f.Ref, protocol.ErrForbidden, "too many connections with no proven key")
+			return false
+		}
 		c.role = h.Role
 		return true
 	}
@@ -649,6 +687,11 @@ func (r *Relay) online(from *conn) []string {
 // connections whose key left its keyrings (ADR 0049).
 func (r *Relay) storeKeyrings(from *conn, f *protocol.Frame) {
 	k := f.Keyrings
+	if r.allowPin != nil && !r.allowPin(k.Pin) {
+		r.logf("relay: keyrings %s: the pin is not allowed", k.Pin)
+		from.sendError(f.Ref, protocol.ErrForbidden, "this relay does not keep this keyring")
+		return
+	}
 	r.mu.Lock()
 	_, known := r.keys.users[k.Pin]
 	if _, ok := r.keys.orgs[k.Pin]; ok {
