@@ -82,6 +82,7 @@ says where the options are.
 | Input for the command (`--input FILE`) | [design 7.18](design.md#718-input-for-the-command-later) | later |
 | Devices and auto-accept: reconsider the exclusion | [design 7.19](design.md#719-devices-and-auto-accept-later), [ADR 0013](decisions/0013-exposures.md) | later |
 | Enforcing the auto-accept check: a modified approval UI can ignore `auto_acceptable` | [design 7.20](design.md#720-enforcing-the-auto-accept-check-later) | v1 |
+| The relay that a program starts takes no options, so it has no `--allow-pin` (a relay for each user is the same question) | [design 2.4](design.md#24-the-relay), [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 
 Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 

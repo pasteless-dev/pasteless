@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/parent"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
 
@@ -51,10 +52,11 @@ func SpawnProcess(dataDir, relayAddr string) func(ctx context.Context, id, dir s
 }
 
 // startChild starts a child process of the UI. The child gets the environment of the user,
-// without the variables of Pasteless, and writes to logf. The function that it returns sends
-// SIGTERM, and kills the child after 5 seconds.
+// without the variables of Pasteless, and writes to logf. The child stops when the UI stops,
+// also in a crash (package parent). The function that it returns sends SIGTERM, and kills the
+// child after 5 seconds.
 func startChild(cmd *exec.Cmd, logf *os.File, relayAddr, what string) (func(), error) {
-	cmd.Env = nil
+	cmd.Env = []string{} // not nil: nil would mean the whole environment
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(e, "PASTELESS_") {
 			cmd.Env = append(cmd.Env, e)
@@ -64,11 +66,12 @@ func startChild(cmd *exec.Cmd, logf *os.File, relayAddr, what string) (func(), e
 		cmd.Env = append(cmd.Env, "PASTELESS_RELAY="+relayAddr)
 	}
 	cmd.Stdout, cmd.Stderr = logf, logf
-	if err := cmd.Start(); err != nil {
+	pipe, err := parent.Start(cmd)
+	if err != nil {
 		return nil, fmt.Errorf("cannot start %s: %w", what, err)
 	}
 	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
+	go func() { _ = cmd.Wait(); pipe.Close(); close(done) }()
 	return func() {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
 		select {

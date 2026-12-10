@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"time"
+
+	"github.com/pasteless-dev/pasteless/internal/parent"
 )
 
 func canDial(addr string) bool {
@@ -21,9 +23,8 @@ func canDial(addr string) bool {
 // EnsureRunning starts a relay when none runs (design 2.5). It starts one only for
 // DefaultAddr. For another address it returns an error: the admin runs that relay.
 //
-// The relay is a child process of the caller. It reads its standard input, and it
-// stops when the input closes, that is, when the caller stops. The caller must not
-// close the pipe, so the function keeps it open for the life of the process.
+// The relay is a child process of the caller, and it stops when the caller stops
+// (package parent). The function keeps the pipe open for the life of the process.
 func EnsureRunning(addr string) error {
 	if addr == "" {
 		addr = Address()
@@ -38,12 +39,9 @@ func EnsureRunning(addr string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(exe, "relay", "--child")
-	pipe, err := cmd.StdinPipe()
+	cmd := exec.Command(exe, "relay")
+	pipe, err := parent.Start(cmd)
 	if err != nil {
-		return err
-	}
-	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("relay: cannot start the relay: %w", err)
 	}
 	children = append(children, pipe) // keeps the pipe open until this program stops
