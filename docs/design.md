@@ -118,7 +118,7 @@ When `pasteless` starts, it starts the relay if no relay runs. Then:
    runner started last in this directory, the text names it: `Press s
    to start the runner ID in ~/code/b.` The UI starts no runner until
    the user presses `s`. The key does nothing when a runner is online.
-   Then the UI starts the runner as a child process.
+   Then the UI starts the runner as a child process (section 2.4).
 
 Pasteless has no config file and no option to start no runner: the UI
 starts a runner only on a key press.
@@ -342,9 +342,36 @@ machines: it forwards messages that it cannot read, make or change.
   in front of it, or use a VPN or a tunnel, and connect with `tls://host:port`.
 - **A program starts the relay if none runs.** A program that needs the relay
   connects to its address. If nothing answers, and the address is the default,
-  the program starts `pasteless relay --child` as a child process. The relay
-  stops when its parent stops. If two programs start a relay together, one bind
-  fails, and that program connects to the other relay. The bind is the lock.
+  the program starts `pasteless relay` as a child process. If two programs start
+  a relay together, one bind fails, and that program connects to the other relay.
+  The bind is the lock. The relay that a program starts has the default address,
+  and the program passes it no option, for example no `--allow-pin`
+  (ADR 0051). A relay with options is a service that the admin runs.
+- **A program stops the processes that it started.** This is one rule for the
+  relay, the runner and the advisor, and for any program that starts one. The
+  approval UI starts the runner and the advisor. A runner, an advisor or the UI
+  starts the relay. When the starter stops, for any reason and a crash included,
+  the processes that it started stop. A process that was already running is not
+  stopped: the starter did not start it. A second program that uses a process of
+  another program loses it when that program stops. The runner and the advisor
+  connect again and start a new relay, and the UI offers to start a runner.
+  - **How it works.** The starter makes a pipe and passes the read end to the
+    child as a file descriptor. It sets the variable `PASTELESS_PARENT_FD` to the
+    number of the descriptor. The starter keeps the write end open. When the
+    starter stops, the system closes it. The child reads end-of-file and stops,
+    as if it got `SIGTERM`. The commands `relay`, `serve` and `advisor` do this
+    with one function (`internal/parent`), and they have no flag for it.
+  - **No variable, no rule.** A process that a user starts, in a terminal or from
+    a launcher such as systemd, has no variable and runs until a signal. An admin
+    can set the variable in a unit file on purpose. The commands do not read their
+    standard input, so a pipe that a wrapper gives them (`ssh`, `docker run -i`,
+    cron) does not stop them.
+  - **The child does not pass it on.** The child removes the variable from its
+    environment and sets close-on-exec on the descriptor, so the commands that a
+    runner runs do not get it.
+  - **A clean stop is quicker.** The UI sends `SIGTERM` to a child when it exits
+    normally, and kills the child after 5 seconds. The pipe is the way when the
+    UI cannot do that.
 - **A relay that stops is replaced.** The runners, the approval UIs and the
   advisors that lose the connection connect again with a pause that grows to
   10 seconds, start a relay if none runs, and send their keyrings. The relay

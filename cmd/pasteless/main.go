@@ -6,13 +6,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
+	"github.com/pasteless-dev/pasteless/internal/parent"
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/protocol"
 	"github.com/pasteless-dev/pasteless/relay"
@@ -80,7 +80,6 @@ func runRelay(args []string) {
 	addr := fs.String("listen", relaynet.DefaultAddr, "the address to listen on")
 	hosts := fs.String("host", "", "other host names that clients use for this relay, separated by commas")
 	allow := fs.String("allow-pin", "", "keep only the keyrings with these pins, separated by commas (the default keeps every keyring)")
-	child := fs.Bool("child", false, "stop when the standard input closes (a program that started the relay uses this)")
 	fs.Parse(args)
 	cfg := relay.Config{Logf: log.Printf}
 	if *hosts != "" {
@@ -107,11 +106,8 @@ func runRelay(args []string) {
 	log.Printf("relay: listening on %s", r.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if *child {
-		go func() {
-			_, _ = io.Copy(io.Discard, os.Stdin)
-			stop()
-		}()
+	if err := parent.Watch(stop); err != nil {
+		log.Fatalf("pasteless: %v", err)
 	}
 	if err := r.Serve(ctx); err != nil {
 		log.Fatalf("pasteless: %v", err)

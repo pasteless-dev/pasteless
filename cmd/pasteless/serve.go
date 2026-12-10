@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/parent"
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 
 	"github.com/pasteless-dev/pasteless/internal/runner"
@@ -42,6 +43,9 @@ func runServe(args []string) {
 		LocalPolicy: *policyFile, RunTimeout: time.Duration(*timeout) * time.Second, AuditLog: *auditLog, AdviceTimeout: *adviceTimeout, Logf: log.Printf}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := parent.Watch(stop); err != nil {
+		log.Fatalf("pasteless: %v", err)
+	}
 	if err := runner.Serve(ctx, opts); err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}

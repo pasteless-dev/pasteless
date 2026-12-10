@@ -20,7 +20,7 @@ sock=pl-sandbox-$$
 
 cleanup() {
 	tmux -L "$sock" kill-server 2>/dev/null || true
-	pkill -f "pasteless relay --child" 2>/dev/null || true
+	# The relay, the runner and the advisor are children of the UI: they stop with it (design 7.23).
 	# The volumes of this test, and only them: their names have plt-.
 	"$RUNTIME" volume ls -q 2>/dev/null | grep '^pasteless-plt-' | xargs -r "$RUNTIME" volume rm >/dev/null 2>&1 || true
 	rm -rf "$tmp"
