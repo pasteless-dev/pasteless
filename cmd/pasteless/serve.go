@@ -39,7 +39,7 @@ func runServe(args []string) {
 	if *adviceTimeout < time.Second {
 		log.Fatal("pasteless: --advice-timeout must be at least 1s")
 	}
-	opts := runner.ServeOptions{ID: fs.Arg(0), DataDir: *dataDir, RelayAddr: relaynet.Address(), StartRelay: true,
+	opts := runner.ServeOptions{ID: fs.Arg(0), DataDir: *dataDir, RelayAddr: relaynet.Address(),
 		LocalPolicy: *policyFile, RunTimeout: time.Duration(*timeout) * time.Second, AuditLog: *auditLog, AdviceTimeout: *adviceTimeout, Logf: log.Printf}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

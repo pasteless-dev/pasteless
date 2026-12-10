@@ -225,6 +225,19 @@ type Self struct {
 // ErrNoSelf is returned when the first start has not happened.
 var ErrNoSelf = errors.New("store: no keyring yet: this is the first start")
 
+// PersonalPins returns the pins of the user keyring and of the personal
+// organization (design 2.4). It returns nil before the first start.
+func (s *Store) PersonalPins() ([]protocol.Hash, error) {
+	self, err := s.LoadSelf()
+	if errors.Is(err, ErrNoSelf) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []protocol.Hash{self.User, self.PersonalOrg}, nil
+}
+
 // SaveSelf writes self.json. It never replaces an existing file.
 func (s *Store) SaveSelf(self Self) error {
 	if !self.User.Valid() || !self.PersonalOrg.Valid() {

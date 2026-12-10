@@ -25,7 +25,6 @@ type ServeOptions struct {
 	ID          string        // the key ID of the runner. "": the runner of this directory, or a new runner (ADR 0048)
 	DataDir     string        // "": the default (ADR 0010)
 	RelayAddr   string        // the directory of the sockets of the relay
-	StartRelay  bool          // start a relay when none runs
 	LocalPolicy string        // the path of a local policy file that narrows the policy
 	RunTimeout  time.Duration // the time limit of a command
 	// AdviceTimeout is how long the runner waits for advice. 0: DefaultAdviceTimeout.
@@ -301,11 +300,6 @@ func Serve(ctx context.Context, o ServeOptions) error {
 	}
 
 	loop := &Loop{Core: core, Keys: keys, Logf: o.Logf, Dial: func() (net.Conn, error) {
-		if o.StartRelay {
-			if err := relaynet.EnsureRunning(o.RelayAddr); err != nil {
-				return nil, err
-			}
-		}
 		// The chains make the key of the runner known to the relay (ADR 0049).
 		return relaynet.Connect(o.RelayAddr, protocol.RoleRunner, key.Signer(), keys.Upload())
 	}}

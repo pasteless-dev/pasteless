@@ -159,9 +159,9 @@ stops when the UI stops. A runner knows a new advisor after 30 seconds at most (
 bigger organization, an admin invites the advisor.
 
 `pasteless serve [ID]` starts a runner that does not depend on an
-approval UI. It connects to the relay, and starts the relay if no relay
-runs and the address is the default (section 2.4). For a systemd system
-service, the admin sets `PASTELESS_RELAY` to the relay of the machine.
+approval UI. It connects to the relay, and starts no relay: it tries again
+until one answers (section 2.4). On a server, the admin runs the relay as another
+unit, and for a system service sets `PASTELESS_RELAY` to its address.
 
 - **The ID.** `ID` is the key ID of a runner of the data directory. It
   must name a runner that exists. Else `serve` stops with an error. It never makes a
@@ -340,21 +340,38 @@ machines: it forwards messages that it cannot read, make or change.
 - **Plain TCP shows metadata.** A host that can sniff the network sees
   environment IDs, key IDs and sizes. For a relay on a LAN, put a TLS terminator
   in front of it, or use a VPN or a tunnel, and connect with `tls://host:port`.
-- **A program starts the relay if none runs.** A program that needs the relay
-  connects to its address. If nothing answers, and the address is the default,
-  the program starts `pasteless relay` as a child process. If two programs start
-  a relay together, one bind fails, and that program connects to the other relay.
-  The bind is the lock. The relay that a program starts has the default address,
-  and the program passes it no option, for example no `--allow-pin`
-  (ADR 0051). A relay with options is a service that the admin runs.
+- **The approval UI starts the relay if none runs.** The UI connects to the
+  address of the relay. If nothing answers, and the address is the default, the
+  UI starts `pasteless relay` as a child process. If two UIs start a relay
+  together, one bind fails, and that UI connects to the other relay. The bind is
+  the lock.
+- **The approval UI starts the relay for one user.** When the UI starts the
+  relay, the relay keeps the keyrings of the user: the user keyring and the
+  personal organization. The UI starts it with `--allow-pin` and these two pins.
+  A pin is the hash of version 1, so the pins do not change, and the relay needs
+  no restart when a device or a runner is added. A rogue agent on the host cannot
+  store a keyring of its own, so it cannot fill the relay (ADR 0051). Only the UI
+  starts a relay. `serve` and `advisor` connect to a relay, and they try again
+  every 10 seconds at most until one answers.
+  - **Everything else needs a relay that the admin runs.** This is the case for
+    a runner or an advisor with no UI, another organization, a second unix user
+    on the same host, and a relay on a LAN. The admin starts `pasteless relay`
+    with the launcher of the host (systemd), with `--allow-pin` for the pins to
+    keep or with no list, and the programs connect to it. The automatic relay
+    answers `forbidden` ("this relay does not keep this keyring") to the
+    keyrings that it refuses, and
+    `unknown-key` to the key that is in no keyring that it keeps, so the
+    connection fails. The relay logs the pin that it refuses.
+  - **Why.** The relay that Pasteless starts is made for the personal
+    organization of one user. A team or a company runs its own relay.
 - **A program stops the processes that it started.** This is one rule for the
   relay, the runner and the advisor, and for any program that starts one. The
-  approval UI starts the runner and the advisor. A runner, an advisor or the UI
-  starts the relay. When the starter stops, for any reason and a crash included,
-  the processes that it started stop. A process that was already running is not
-  stopped: the starter did not start it. A second program that uses a process of
+  approval UI starts the relay, the runner and the advisor. When the starter
+  stops, for any reason and a crash included, the processes that it started
+  stop. A process that was already running is not stopped: the starter did not
+  start it. A second program that uses a process of
   another program loses it when that program stops. The runner and the advisor
-  connect again and start a new relay, and the UI offers to start a runner.
+  try again until a relay answers, and the UI offers to start a runner.
   - **How it works.** The starter makes a pipe and passes the read end to the
     child as a file descriptor. It sets the variable `PASTELESS_PARENT_FD` to the
     number of the descriptor. The starter keeps the write end open. When the
@@ -374,12 +391,12 @@ machines: it forwards messages that it cannot read, make or change.
     UI cannot do that.
 - **A relay that stops is replaced.** The runners, the approval UIs and the
   advisors that lose the connection connect again with a pause that grows to
-  10 seconds, start a relay if none runs, and send their keyrings. The relay
-  keeps nothing else.
-- **A program never starts a relay for another address.** A relay that must run
+  10 seconds, and send their keyrings. The UI starts a relay if none runs. The
+  relay keeps nothing else.
+- **The UI never starts a relay for another address.** A relay that must run
   all the time, for example on a LAN, is a service that the admin configures with
   the launcher of the host, for example systemd. If nothing answers at that
-  address, the program stops with an error.
+  address, the UI stops with an error.
 - **A relay is local in version 1.** The relay of a LAN serves the hosts of that
   LAN. Runners and approval UIs connect to pasteless.dev themselves for the
   other hosts.
