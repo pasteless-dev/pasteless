@@ -175,3 +175,9 @@ Docs updated: the living docs this changed
 ```
 
 File name: `NNNN-short-title.md`, numbered from 0001.
+
+## User documentation
+
+Some rules for the README and for future extra user documentation: Make it
+self-contained: do not refer to ADRs or DESIGN.txt, there are too many of
+them and the user does not have time to read them.
