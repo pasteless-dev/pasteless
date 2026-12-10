@@ -18,8 +18,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Kinds of invite (design 5.8).

@@ -14,10 +14,10 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/audit"
 	"github.com/pasteless-dev/pasteless/internal/policy"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/sandbox"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // ServeOptions are the settings of `pasteless serve` (design 2.1, ADR 0012).
@@ -302,12 +302,12 @@ func Serve(ctx context.Context, o ServeOptions) error {
 
 	loop := &Loop{Core: core, Keys: keys, Logf: o.Logf, Dial: func() (net.Conn, error) {
 		if o.StartRelay {
-			if err := relay.EnsureRunning(o.RelayAddr); err != nil {
+			if err := relaynet.EnsureRunning(o.RelayAddr); err != nil {
 				return nil, err
 			}
 		}
 		// The chains make the key of the runner known to the relay (ADR 0049).
-		return relay.Connect(o.RelayAddr, protocol.RoleRunner, key.Signer(), keys.Upload())
+		return relaynet.Connect(o.RelayAddr, protocol.RoleRunner, key.Signer(), keys.Upload())
 	}}
 	o.logf("runner: %q serves %s", env, o.RelayAddr)
 	return serveLoop(ctx, &o, loop)

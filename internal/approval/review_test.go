@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 func privateDir(t testing.TB) string {

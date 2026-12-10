@@ -19,7 +19,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // ---- where things are ----

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Loop connects a Core to a relay (design 2.4, ADR 0007, ADR 0012). It sends

@@ -10,8 +10,8 @@ import (
 	"net"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 var (
@@ -32,7 +32,7 @@ type conn struct {
 
 func dial(addr string) (*conn, error) {
 	// A key that joins is in no keyring yet, so it connects without proof (ADR 0049).
-	nc, err := relay.Connect(addr, protocol.RoleRequester, nil, nil)
+	nc, err := relaynet.Connect(addr, protocol.RoleRequester, nil, nil)
 	if err != nil {
 		return nil, err
 	}

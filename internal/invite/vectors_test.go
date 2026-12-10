@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/vectors/invite.json")

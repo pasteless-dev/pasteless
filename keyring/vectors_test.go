@@ -6,12 +6,12 @@ import (
 	"os"
 	"testing"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/vectors/keyring.json")
 
-const vectorFile = "../../testdata/vectors/keyring.json"
+const vectorFile = "../testdata/vectors/keyring.json"
 
 // A case is a chain to verify. `users` are the user chains that the lookup
 // knows, by name, each verified before. An org case needs them.

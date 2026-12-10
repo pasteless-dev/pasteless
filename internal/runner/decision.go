@@ -4,7 +4,7 @@ import (
 	"crypto/mldsa"
 	"slices"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // DecisionResult is what a decision did. Why says it in a few words, for the

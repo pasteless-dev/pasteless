@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Config is what Execute needs from its surroundings. A test sets all
@@ -29,7 +29,7 @@ func DefaultConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{Dir: dir, Addr: relay.Address(), Every: time.Second}, nil
+	return Config{Dir: dir, Addr: relaynet.Address(), Every: time.Second}, nil
 }
 
 // Help is the text of `couldyou --help`. An agent reads it.

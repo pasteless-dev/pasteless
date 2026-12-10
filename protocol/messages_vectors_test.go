@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-const messagesVectorFile = "../../testdata/vectors/messages.json"
+const messagesVectorFile = "../testdata/vectors/messages.json"
 
 type messageCase struct {
 	Name      string   `json:"name"`

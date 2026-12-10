@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
+	"github.com/pasteless-dev/pasteless/relay"
 )
 
 func privateDir(t *testing.T) string {
@@ -70,8 +71,8 @@ func newLab(t *testing.T) *lab {
 	pub, x = l.advisorKey.PublicKeys()
 	must(t, l.id.AddLocalAdvisor("gpu-box", pub, x))
 	must(t, runner.WriteOrgFile(ad, l.id.Org.Pin()))
-	r := relay.New(relay.Config{Addr: "127.0.0.1:0", Logf: t.Logf})
-	must(t, r.Listen())
+	r, err := relaynet.Listen("127.0.0.1:0", relay.Config{Logf: t.Logf})
+	must(t, err)
 	l.relayDir = r.Addr()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -104,7 +105,7 @@ func (l *lab) connectRunner(t *testing.T) *fakeRunner {
 	t.Cleanup(func() { nc.Close() })
 	up := protocol.ChainFrames(l.id.User.Pin(), 1, l.id.User.Envelopes())
 	up = append(up, protocol.ChainFrames(l.id.Org.Pin(), 1, l.id.Org.Envelopes())...)
-	must(t, relay.Start(nc, l.relayDir, protocol.RoleRunner, l.runnerKey.Signer(), up))
+	must(t, relaynet.Start(nc, l.relayDir, protocol.RoleRunner, l.runnerKey.Signer(), up))
 	r := &fakeRunner{t: t, nc: nc, br: bufio.NewReader(nc)}
 	r.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner, Env: l.env(), Keyrings: []protocol.KeyringRef{}}})
 	return r

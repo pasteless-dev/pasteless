@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/pasteless-dev/pasteless/internal/policy"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // A runner that waits for its key finds it when the approval UI writes the

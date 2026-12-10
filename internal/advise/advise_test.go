@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/pasteless-dev/pasteless/internal/advisor"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 func facts(classified, matches, ask string) []protocol.Fact {

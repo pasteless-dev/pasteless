@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/sandbox"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // secretsWorld is a runner with a working directory that has a .env file and a home directory

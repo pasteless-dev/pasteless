@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Defaults and limits of the waiting time, in seconds (design 4.11).

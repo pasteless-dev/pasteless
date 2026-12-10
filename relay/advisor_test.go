@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 func (w *world) jobFrame(ref uint64, to ...*store.KeyPair) *protocol.Frame {

@@ -34,7 +34,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pasteless-dev/pasteless/internal/advisor"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 const (

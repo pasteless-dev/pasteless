@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Options are the settings of `pasteless advisor`.
@@ -120,11 +120,11 @@ type session struct {
 
 func (a *advisor) run(ctx context.Context) error {
 	if a.o.StartRelay {
-		if err := relay.EnsureRunning(a.o.RelayAddr); err != nil {
+		if err := relaynet.EnsureRunning(a.o.RelayAddr); err != nil {
 			return err
 		}
 	}
-	nc, err := relay.Connect(a.o.RelayAddr, protocol.RoleAdvisor, a.key.Signer(), a.keys.Upload())
+	nc, err := relaynet.Connect(a.o.RelayAddr, protocol.RoleAdvisor, a.key.Signer(), a.keys.Upload())
 	if err != nil {
 		return err
 	}

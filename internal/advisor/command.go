@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Limits of the advice command (ADR 0016).

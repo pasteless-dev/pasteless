@@ -1,4 +1,4 @@
-package relay
+package relaynet
 
 import (
 	"bufio"
@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Address returns the address of the relay for a client: PASTELESS_RELAY, or DefaultAddr.

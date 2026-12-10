@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // InviteOptions say what invite to make (ADR 0011, ADR 0015).

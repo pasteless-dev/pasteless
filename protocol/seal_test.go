@@ -183,7 +183,7 @@ func FuzzReadSealedOpen(f *testing.F) {
 
 // ---- test vectors ----
 
-const vectorFile = "../../testdata/vectors/sealed.json"
+const vectorFile = "../testdata/vectors/sealed.json"
 
 type vectorSuite struct {
 	KEM  string `json:"kem"`
@@ -210,7 +210,7 @@ func makeVectors(t *testing.T) vectors {
 	keys := map[string]hpke.PrivateKey{"alice": xkey("alice"), "bob": xkey("bob"), "carol": xkey("carol")}
 	v := vectors{
 		Comment: "Sealed envelopes of Pasteless (ADR 0002). `open_with` must open each valid case to " +
-			"plaintext_hex, and must fail on each invalid case. The layout is in internal/protocol/seal.go " +
+			"plaintext_hex, and must fail on each invalid case. The layout is in protocol/seal.go " +
 			"and docs/decisions/0002-encryption-format.md.",
 		Suite: vectorSuite{"MLKEM768-X25519 0x647a", "HKDF-SHA256 0x0001", "ChaCha20-Poly1305 0x0003"},
 		Keys:  map[string]string{},
@@ -256,7 +256,7 @@ func TestSealedVectors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.MkdirAll("../../testdata/vectors", 0o755); err != nil {
+		if err := os.MkdirAll("../testdata/vectors", 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(vectorFile, append(b, '\n'), 0o644); err != nil {

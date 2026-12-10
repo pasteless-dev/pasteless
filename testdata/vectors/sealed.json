@@ -1,5 +1,5 @@
 {
-  "comment": "Sealed envelopes of Pasteless (ADR 0002). `open_with` must open each valid case to plaintext_hex, and must fail on each invalid case. The layout is in internal/protocol/seal.go and docs/decisions/0002-encryption-format.md.",
+  "comment": "Sealed envelopes of Pasteless (ADR 0002). `open_with` must open each valid case to plaintext_hex, and must fail on each invalid case. The layout is in protocol/seal.go and docs/decisions/0002-encryption-format.md.",
   "suite": {
     "kem": "MLKEM768-X25519 0x647a",
     "kdf": "HKDF-SHA256 0x0001",

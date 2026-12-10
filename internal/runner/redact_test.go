@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/redact"
 	"github.com/pasteless-dev/pasteless/internal/sandbox"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // blob gives the text of one stream of a final status.

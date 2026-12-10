@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Payload types of the keyring versions (design 4.5).

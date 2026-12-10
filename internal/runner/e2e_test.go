@@ -13,12 +13,13 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/couldyou"
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/sandbox"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
+	"github.com/pasteless-dev/pasteless/relay"
 )
 
 // These tests run the whole path: couldyou, the relay, `pasteless serve` with
@@ -58,8 +59,8 @@ func newE2E(t *testing.T) *e2e {
 	}
 	e := &e2e{t: t, decide: func(*protocol.Review) string { return "approve" }}
 
-	r := relay.New(relay.Config{Addr: "127.0.0.1:0"})
-	if err := r.Listen(); err != nil {
+	r, err := relaynet.Listen("127.0.0.1:0", relay.Config{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -68,7 +69,6 @@ func newE2E(t *testing.T) *e2e {
 	t.Cleanup(func() { cancel(); r.Close(); <-rdone })
 	e.addr = r.Addr()
 
-	var err error
 	if e.st, err = store.Open(tmp(t, "ed"), true); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func (e *e2e) startUI() {
 	}
 	e.t.Cleanup(func() { nc.Close() })
 	e.ui = nc
-	if err := relay.Start(nc, e.addr, protocol.RoleDevice, e.id.Device.Signer(),
+	if err := relaynet.Start(nc, e.addr, protocol.RoleDevice, e.id.Device.Signer(),
 		protocol.ChainFrames(e.id.User.Pin(), 1, e.id.User.Envelopes())); err != nil {
 		e.t.Fatal(err)
 	}

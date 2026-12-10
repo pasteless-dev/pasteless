@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // world holds user chains, and answers lookups as a runner would.

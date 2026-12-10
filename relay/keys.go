@@ -5,8 +5,8 @@ import (
 	"errors"
 	"sort"
 
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // keyInfo is what the relay knows about a key that a verified keyring

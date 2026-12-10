@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // privateDir makes a directory with the mode 0700, as the store requires.

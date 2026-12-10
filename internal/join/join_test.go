@@ -12,10 +12,11 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/approval"
 	"github.com/pasteless-dev/pasteless/internal/invite"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
+	"github.com/pasteless-dev/pasteless/relay"
 )
 
 type syncBuf struct {
@@ -60,8 +61,8 @@ type lab struct {
 
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	r := relay.New(relay.Config{Addr: "127.0.0.1:0"})
-	if err := r.Listen(); err != nil {
+	r, err := relaynet.Listen("127.0.0.1:0", relay.Config{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -362,8 +363,8 @@ func TestJoinRefusals(t *testing.T) {
 
 func TestNoApprovalUI(t *testing.T) {
 	// A relay with no approval UI: the relay says offline, and the joiner stops at once.
-	r := relay.New(relay.Config{Addr: "127.0.0.1:0"})
-	if err := r.Listen(); err != nil {
+	r, err := relaynet.Listen("127.0.0.1:0", relay.Config{})
+	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

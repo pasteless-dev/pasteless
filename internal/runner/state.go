@@ -17,8 +17,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // The files of a runner (ADR 0012), in its directory:

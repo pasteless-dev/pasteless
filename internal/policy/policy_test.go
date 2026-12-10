@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pasteless-dev/pasteless/internal/keyring"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 func ed(seed string) *mldsa.PrivateKey {

@@ -50,6 +50,7 @@ programs.
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
 | The `env` of a runner `hello` must be the key ID of its `auth` key: say it in the protocol (the relay of ADR 0049 does it; pasteless.dev is not said to) | [ADR 0046](decisions/0046-challenge-and-login.md), [ADR 0049](decisions/0049-one-tcp-endpoint-for-the-relay.md) | v1 |
+| After a relay restart, `couldyou` gets `unknown-key` until a runner or an approval UI has sent the chains again: let a requester send its user chain | [design 2.4](design.md#24-the-relay) | later |
 | Fight the flood at the relay: limit the keyrings that it accepts, for example with a list of allowed pins, and limit connections | [ADR 0049](decisions/0049-one-tcp-endpoint-for-the-relay.md) | later |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
 

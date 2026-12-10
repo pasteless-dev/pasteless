@@ -8,8 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // DefaultJoinWait is the time that --join waits for the approval.

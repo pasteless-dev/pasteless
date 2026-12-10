@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
 	"github.com/pasteless-dev/pasteless/internal/secrets"
 	"github.com/pasteless-dev/pasteless/internal/verbs"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // DefaultReviewLife is how long a review lasts, by the clock of the runner

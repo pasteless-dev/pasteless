@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 
 	"github.com/pasteless-dev/pasteless/internal/join"
 )
@@ -31,7 +31,7 @@ func runJoin(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o := join.Options{DataDir: *dataDir, RelayAddr: relay.Address(), Name: *name, Out: os.Stdout}
+	o := join.Options{DataDir: *dataDir, RelayAddr: relaynet.Address(), Name: *name, Out: os.Stdout}
 	if err := join.Run(ctx, o, fs.Arg(0)); err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}

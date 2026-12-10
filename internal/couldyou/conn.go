@@ -13,8 +13,8 @@ import (
 	"net"
 	"time"
 
-	"github.com/pasteless-dev/pasteless/internal/protocol"
-	"github.com/pasteless-dev/pasteless/internal/relay"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
+	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 // Errors that the callers tell apart.
@@ -36,7 +36,7 @@ type conn struct {
 }
 
 func dial(addr string, signer crypto.Signer) (*conn, error) {
-	nc, err := relay.Connect(addr, protocol.RoleRequester, signer, nil)
+	nc, err := relaynet.Connect(addr, protocol.RoleRequester, signer, nil)
 	if err != nil {
 		return nil, err
 	}
