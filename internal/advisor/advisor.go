@@ -24,11 +24,10 @@ import (
 
 // Options are the settings of `pasteless advisor`.
 type Options struct {
-	DataDir    string // "": the default data directory
-	RelayAddr  string // the directory of the sockets of the relay
-	StartRelay bool   // start the relay when it does not run
-	Command    Command
-	Logf       func(format string, args ...any)
+	DataDir   string // "": the default data directory
+	RelayAddr string // the directory of the sockets of the relay
+	Command   Command
+	Logf      func(format string, args ...any)
 	// AskTimeout is how long the advisor waits for an answer of the relay to a `keyring`
 	// question. 0: 5 seconds.
 	AskTimeout time.Duration
@@ -119,11 +118,6 @@ type session struct {
 }
 
 func (a *advisor) run(ctx context.Context) error {
-	if a.o.StartRelay {
-		if err := relaynet.EnsureRunning(a.o.RelayAddr); err != nil {
-			return err
-		}
-	}
 	nc, err := relaynet.Connect(a.o.RelayAddr, protocol.RoleAdvisor, a.key.Signer(), a.keys.Upload())
 	if err != nil {
 		return err
