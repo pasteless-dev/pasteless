@@ -58,13 +58,14 @@ var (
 
 // Invite is the content of an invite string.
 type Invite struct {
-	Kind    string        `json:"kind"`
-	Pin     protocol.Hash `json:"pin"`
-	Env     *string       `json:"env"`
-	Org     *string       `json:"org"`
-	Roles   []string      `json:"roles"`
-	Secret  string        `json:"secret"` // 32 bytes, base64url, no padding
-	Expires time.Time     `json:"expires"`
+	Kind    string         `json:"kind"`
+	Pin     protocol.Hash  `json:"pin"`
+	Connect *protocol.Hash `json:"connect"` // requester, device: the organization to connect to (ADR 0052)
+	Env     *string        `json:"env"`
+	Org     *string        `json:"org"`
+	Roles   []string       `json:"roles"`
+	Secret  string         `json:"secret"` // 32 bytes, base64url, no padding
+	Expires time.Time      `json:"expires"`
 }
 
 func (*Invite) PayloadType() string { return "invite" } // not signed: it is not a message
@@ -108,15 +109,23 @@ func (iv *Invite) Validate() error {
 	if iv.Expires.IsZero() || iv.Expires.Location() != time.UTC || iv.Expires.Nanosecond() != 0 {
 		return errors.New("invite: expires must be a UTC time in whole seconds, written with Z")
 	}
-	wantEnv, wantOrg, wantRoles := false, false, false
+	wantEnv, wantOrg, wantRoles, wantConnect := false, false, false, false
 	switch iv.Kind {
 	case KindRequester:
-		wantEnv = true
-	case KindDevice, KindRunner, KindAdvisor:
+		wantEnv, wantConnect = true, true
+	case KindDevice:
+		wantConnect = true
+	case KindRunner, KindAdvisor:
 	case KindMember:
 		wantOrg, wantRoles = true, true
 	default:
 		return fmt.Errorf("invite: bad kind %q", iv.Kind)
+	}
+	if wantConnect == (iv.Connect == nil) {
+		return fmt.Errorf("invite: wrong fields for kind %s", iv.Kind)
+	}
+	if iv.Connect != nil && !iv.Connect.Valid() {
+		return errors.New("invite: bad connect pin")
 	}
 	if wantEnv == isNil(iv.Env) || wantOrg == isNil(iv.Org) || wantRoles != (iv.Roles != nil) {
 		return fmt.Errorf("invite: wrong fields for kind %s", iv.Kind)
@@ -225,9 +234,10 @@ func NewInviter(now func() time.Time) *Inviter {
 type Request struct {
 	Kind     string
 	Pin      protocol.Hash
-	Env      string   // requester: the ID of the environment that its requests go to
-	Org      string   // member
-	Roles    []string // member
+	Connect  protocol.Hash // requester, device: the pin of the organization to connect to (ADR 0052)
+	Env      string        // requester: the ID of the environment that its requests go to
+	Org      string        // member
+	Roles    []string      // member
 	Lifetime time.Duration
 }
 
@@ -249,6 +259,9 @@ func (i *Inviter) New(r Request) (*Invite, error) {
 	}
 	iv := &Invite{Kind: r.Kind, Pin: r.Pin, Secret: b64(secret),
 		Expires: i.now().UTC().Add(life).Truncate(time.Second)}
+	if r.Connect != "" {
+		iv.Connect = &r.Connect
+	}
 	if r.Env != "" {
 		iv.Env = &r.Env
 	}

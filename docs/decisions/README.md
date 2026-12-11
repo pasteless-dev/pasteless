@@ -20,7 +20,7 @@ wins.
 | [0008](0008-relay-behavior.md) | Relay behavior | accepted (0015 renames `couldyou.sock`; 0049 replaces the sockets and the rule that the relay verifies nothing) |
 | [0009](0009-policy-message.md) | The policy message | accepted |
 | [0010](0010-key-and-state-storage.md) | Where keys and state are stored | accepted |
-| [0011](0011-invite-and-join.md) | The invite string and the `join` message | accepted (0045 removes the 7-day rule) |
+| [0011](0011-invite-and-join.md) | The invite string and the `join` message | accepted (0045 removes the 7-day rule, 0052 adds `connect`) |
 | [0012](0012-couldyou-and-runner.md) | `couldyou`, the runner and the plain text approval UI | accepted (0045 removes the 7-day rule and `expired-key`) |
 | [0013](0013-exposures.md) | Exposures: what a command may see of the host | accepted |
 | [0014](0014-verb-rules.md) | Verb rules | accepted |
@@ -61,3 +61,4 @@ wins.
 | [0049](0049-one-tcp-endpoint-for-the-relay.md) | One TCP endpoint for the relay | accepted |
 | [0050](0050-public-relay.md) | The relay is a public package | accepted |
 | [0051](0051-flood-limits-at-the-relay.md) | Limits against a flood at the relay | accepted |
+| [0052](0052-invite-names-the-organization.md) | The invite names the organization to connect to | accepted |

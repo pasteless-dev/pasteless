@@ -298,7 +298,7 @@ func TestRunnersJoinWithTheirKeyID(t *testing.T) {
 	o4 := l.options(d4)
 	o4.Wait = time.Second
 	bad, _ := invite.Parse(u.invite(t, "invite runner"))
-	other, _ := invite.NewInviter(nil).New(invite.Request{Kind: invite.KindDevice, Pin: id.User.Pin()})
+	other, _ := invite.NewInviter(nil).New(invite.Request{Kind: invite.KindDevice, Pin: id.User.Pin(), Connect: id.Org.Pin()})
 	bad.Secret = other.Secret
 	if err := Run(context.Background(), o4, bad.String()); err == nil {
 		t.Fatal("a wrong secret joined")
@@ -322,7 +322,7 @@ func TestJoinRefusals(t *testing.T) {
 	in := invite.NewInviter(nil)
 	st1, _ := store.Open(l.data1, false)
 	id, _ := store.LoadIdentity(st1)
-	req, _ := in.New(invite.Request{Kind: invite.KindRequester, Pin: id.User.Pin(), Env: "x"})
+	req, _ := in.New(invite.Request{Kind: invite.KindRequester, Pin: id.User.Pin(), Connect: id.Org.Pin(), Env: "x"})
 	if err := Run(context.Background(), opt(), req.String()); err == nil || !strings.Contains(err.Error(), "couldyou --join") {
 		t.Errorf("a requester invite: %v", err)
 	}
@@ -371,7 +371,7 @@ func TestNoApprovalUI(t *testing.T) {
 	done := make(chan struct{})
 	go func() { r.Serve(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); r.Close(); <-done })
-	iv, err := invite.NewInviter(nil).New(invite.Request{Kind: invite.KindDevice, Pin: protocol.Hash("sha256:" + strings.Repeat("a", 64))})
+	iv, err := invite.NewInviter(nil).New(invite.Request{Kind: invite.KindDevice, Pin: protocol.Hash("sha256:" + strings.Repeat("a", 64)), Connect: protocol.Hash("sha256:" + strings.Repeat("b", 64))})
 	if err != nil {
 		t.Fatal(err)
 	}

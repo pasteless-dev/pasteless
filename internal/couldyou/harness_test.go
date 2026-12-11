@@ -162,7 +162,7 @@ func (w *world) startApprover() {
 
 // newInvite makes an invite string for a requester that uses env.
 func (w *world) newInvite(env string) string {
-	iv, err := w.inv.New(invite.Request{Kind: invite.KindRequester, Pin: w.id.User.Pin(), Env: env})
+	iv, err := w.inv.New(invite.Request{Kind: invite.KindRequester, Pin: w.id.User.Pin(), Connect: w.id.Org.Pin(), Env: env})
 	if err != nil {
 		w.t.Fatal(err)
 	}

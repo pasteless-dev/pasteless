@@ -26,9 +26,10 @@ func RequesterKeyPath(dir string) string { return filepath.Join(dir, "requester.
 // RequesterFile is the content of requester.json. The pin is the root of
 // trust of the requester.
 type RequesterFile struct {
-	Format string        `json:"format"`
-	Pin    protocol.Hash `json:"pin"`
-	Env    string        `json:"env"`
+	Format  string        `json:"format"`
+	Pin     protocol.Hash `json:"pin"`
+	Connect protocol.Hash `json:"connect"` // the organization to connect to (ADR 0052)
+	Env     string        `json:"env"`
 }
 
 func plainText(what, s string, maxRunes int) error {
@@ -51,12 +52,15 @@ func (r *RequesterFile) Validate() error {
 	if !r.Pin.Valid() {
 		return errors.New("requester.json: bad pin")
 	}
+	if !r.Connect.Valid() {
+		return errors.New("requester.json: bad connect pin")
+	}
 	return plainText("requester.json: env", r.Env, protocol.MaxEnv)
 }
 
 // NewRequesterFile makes a valid file content.
-func NewRequesterFile(pin protocol.Hash, env string) (*RequesterFile, error) {
-	r := &RequesterFile{Format: requesterFormat, Pin: pin, Env: env}
+func NewRequesterFile(pin, connect protocol.Hash, env string) (*RequesterFile, error) {
+	r := &RequesterFile{Format: requesterFormat, Pin: pin, Connect: connect, Env: env}
 	return r, r.Validate()
 }
 

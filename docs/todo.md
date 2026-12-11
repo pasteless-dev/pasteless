@@ -55,6 +55,7 @@ programs.
 | Flood limits: a relay for each user on a shared host (an address that depends on the user) | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 | Flood limits: a way to show the pin of a keyring, for `pasteless relay --allow-pin` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 | Decide if a keyring chain needs a signed checkpoint, because it only grows and a large organization can reach `maxChainBytes` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
+| Write the ADR for a client that opens one connection for each organization | [ADR 0052](decisions/0052-invite-names-the-organization.md) (Consequences) | v1 |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
 
 ## Decisions to make

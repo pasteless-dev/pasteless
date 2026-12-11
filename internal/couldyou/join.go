@@ -87,7 +87,7 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 		switch {
 		case err == nil:
 			if invite.InUserChain(ch, iv, k.SigKey()) {
-				rf, err := store.NewRequesterFile(iv.Pin, *iv.Env)
+				rf, err := store.NewRequesterFile(iv.Pin, *iv.Connect, *iv.Env)
 				if err != nil {
 					return fail("%v", err)
 				}
