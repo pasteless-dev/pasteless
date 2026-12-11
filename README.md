@@ -1,8 +1,144 @@
 # Pasteless
 
-Pasteless lets AI agents run commands in environments that they cannot
-access directly. A person approves each command, or a rule that the
-person set approves it. Every decision is recorded.
+Stop pasting commands between your agent and your terminal. Pasteless lets
+you approve agent commands in environments that they cannot access
+directly. Every decision is recorded.
+
+## Stop pasting
+
+An agent in a chat or in a sandbox cannot reach your cluster, your server
+or your laptop, so you become the link. The agent writes a command. You
+read it, paste it into a terminal, and run it. Then you filter the output
+for secrets, and paste it back into the chat. Repeat.
+
+Pasteless removes the pasting and the filtering, and keeps the reading.
+
+| | Without Pasteless | With Pasteless |
+|---|---|---|
+| The command | You paste it from the chat. | The agent runs `couldyou "COMMAND"`. |
+| The check | You read it, and run it if it is safe. | You read it in the approval UI, and press `a`. |
+| The output | You filter it for secrets, and paste it back into the chat. | Pasteless redacts the secrets that it finds, then the output goes back to the agent. |
+| The record | None. | Every decision goes into a history. |
+
+You stay in control: no command runs before you approve it, or before a
+rule that you set approves it. You do not carry text between two windows.
+
+## How it works
+
+An agent that runs `couldyou` asks for a command. You approve it in the
+Pasteless UI. A runner runs it.
+
+```
+ agent's sandbox                             your device
+┌──────────────┐     ┌───────┐     ┌──────────────────────────┐
+│ agent        │     │       │◀───▶│ approval UI (pasteless)  │
+│  │           │     │       │     │  shows the command,      │
+│  ▼           │     │       │     │  you decide              │
+│ couldyou ◀───┼────▶│ relay │     └──────────────────────────┘
+│              │     │       │      your deployment environment
+└──────────────┘     │       │     ┌──────────────────────────┐
+                     │       │◀───▶│ runner                   │
+                     └───────┘     │  checks the request,     │
+                                   │  runs it in a sandbox    │
+                                   └──────────────────────────┘
+
+ On one machine, a relay connects the programs.
+ Between machines, pasteless.dev takes its place.
+```
+
+- **`couldyou`** is the command of the agent. It works like `ssh`:
+  `couldyou "kubectl get pods"`. The output and the exit code of the
+  command come back to the agent.
+- **The runner** (`pasteless serve`) runs the approved command in its
+  environment, as its own unix user, in a sandbox. An environment is the
+  place where commands run: a directory on a host, with the access of one
+  unix user.
+- **The approval UI** (`pasteless`) is a terminal UI. It shows each
+  request with the command, the mode, the files that the command can read
+  and the reason that the agent gave. You approve or decline.
+- **The relay** (`pasteless relay`) passes the messages between these
+  programs on one machine. The approval UI starts it when none runs. When
+  the runner is on another machine, pasteless.dev takes the place of the
+  relay.
+
+Every request is signed by the agent, and every decision is signed by a
+device of yours. The runner runs a command only after it checks both
+signatures. Each decision goes into a history that you can read.
+
+## Install
+
+- **Debian and Ubuntu:** follow the instructions of
+  [github.com/pasteless-dev/apt](https://github.com/pasteless-dev/apt).
+- **Fedora:** follow the instructions of
+  [github.com/pasteless-dev/rpm](https://github.com/pasteless-dev/rpm).
+- **From source:** run `go build ./cmd/...`. You need Go 1.27. This makes
+  the programs `pasteless` and `couldyou`.
+
+## Quick start
+
+1. **Start the UI** in the directory where the agent works:
+
+   ```
+   pasteless
+   ```
+
+   The first time, it makes your keys. If no runner is online, it says so.
+   Press `s` to start a runner in this directory.
+
+2. **Give the agent access.** Press `i` in the UI, or run `pasteless invite`
+   in another terminal. It prints an invite string and waits. In the
+   sandbox of the agent, run:
+
+   ```
+   couldyou --join STRING
+   ```
+
+   The invite lasts 10 minutes and works one time. Pasteless asks you to
+   confirm the name of the agent.
+
+3. **Let the agent ask.** Tell the agent to run its commands with
+   `couldyou`. For example:
+
+   ```
+   couldyou --why "the login page returns 500" "kubectl get pods"
+   ```
+
+   The UI shows the request. Press `a` to approve it or `d` to decline it.
+   `couldyou` waits for your answer, 90 seconds by default (`-t SECONDS`
+   changes it). If it runs out of time, it prints `pending ID`. Run
+   `couldyou --resume ID`: do not send the request again.
+
+Press `?` in the UI to see all keys. `pasteless COMMAND --help` and
+`couldyou --help` list the flags.
+
+## How commands run
+
+The runner runs an approved command in a sandbox, as its own unix user.
+The agent declares a mode for each command, and Pasteless enforces it:
+
+| Mode | Flag | What Pasteless enforces |
+|---|---|---|
+| `read` (default) | `--read` | The file system is read-only. A write fails. |
+| `write` | `--write` | The file system is writable. |
+| `irreversible` | `--irreversible` | The file system is writable. You always decide. |
+
+- **A wrong declaration gets the request denied.** If a request declares
+  `read` and the command is `kubectl delete`, the runner rejects it with no
+  question to you. A command that Pasteless cannot classify always waits for
+  you.
+- **Remote writes need read-only credentials.** The sandbox cannot stop a
+  `kubectl delete` that the credentials allow. For `read`, use a read-only
+  kube context or database role.
+- **A command sees little of the host.** It has no network and sees only
+  its own processes. Credential files (`~/.ssh`, `~/.aws`, `~/.kube`, `.env`
+  and others) show a notice instead of their content. The agent asks for
+  more with `--expose` or `--unhide`, and you see it in the review.
+- **The output is scanned.** Pasteless replaces the secrets that it finds
+  with `[REDACTED]`.
+- **You decide, with help if you want it.** Each request waits for you. An
+  advisor (`pasteless advisor`) can add an opinion to the review. Keys `+`
+  and `-` let the UI follow a strong opinion: decline, or approve a `read` or
+  `write` request. The default is off.
 
 ## Run as a service
 
