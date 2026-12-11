@@ -140,6 +140,21 @@ The agent declares a mode for each command, and Pasteless enforces it:
   and `-` let the UI follow a strong opinion: decline, or approve a `read` or
   `write` request. The default is off.
 
+## Security
+
+- **Both sides sign.** The agent signs each request, and a device of yours
+  signs each decision. The runner runs a command only after it checks both
+  signatures against your keyrings.
+- **End-to-end encrypted.** Only your agent, your devices and your runners
+  can read a command or its output. The relay and pasteless.dev see only
+  metadata: who talks to whom, when, and how large the message is. They
+  cannot make a request or a decision. Your keyrings, which they hold, tell
+  the runner which keys to trust, so a wrong key from a server is refused.
+- **Pasteless does not protect you from a review that you do not read.** An
+  advisor can be wrong. A UI that follows advice approves what the advice
+  says. A person with a shell on the host of a runner has the access of the
+  runner.
+
 ## Run as a service
 
 Pasteless has a relay and runners. The relay connects the programs of one machine.
@@ -162,6 +177,20 @@ systemctl --user enable --now pasteless-runner@ID
   no login.
 - **To change the directory or the environment of a runner,** run
   `systemctl --user edit pasteless-runner@ID`.
+- **For a runner on another machine,** run `pasteless login` on your device.
+  Then run `pasteless invite --runner` there, and `pasteless join STRING` on
+  the server. pasteless.dev passes the messages between the two.
+
+## Status and license
+
+- **Pasteless is a pre-release.** The public Go packages (`protocol`,
+  `keyring`, `relay`) can change. The wire protocol is the stable part.
+- **The relay speaks plain TCP.** It listens on `127.0.0.1` by default. Do
+  not open it to a network that you do not trust.
+- **The license is not chosen yet.** You may install and run Pasteless to
+  evaluate it. You must not use it in production, and you must not copy,
+  change or redistribute it.
+- **To run the tests,** run `go test ./...`.
 
 ## Trademark
 
