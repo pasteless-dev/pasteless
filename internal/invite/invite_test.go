@@ -39,11 +39,15 @@ func hash(c string) protocol.Hash { return protocol.Hash("sha256:" + strings.Rep
 
 func ptr(s string) *string { return &s }
 
+func hashp(c string) *protocol.Hash { h := hash(c); return &h }
+
 func fixed(kind string) *Invite {
 	iv := &Invite{Kind: kind, Pin: hash("a"), Secret: b64(seed("secret " + kind)), Expires: now.Add(10 * time.Minute)}
 	switch kind {
 	case KindRequester:
-		iv.Env = ptr("chmd@laptop:code/b")
+		iv.Connect, iv.Env = hashp("b"), ptr("chmd@laptop:code/b")
+	case KindDevice:
+		iv.Connect = hashp("b")
 	case KindMember:
 		iv.Org = ptr("acme")
 		iv.Roles = []string{"sre"}
@@ -83,7 +87,11 @@ func TestParseRefusals(t *testing.T) {
 	enc := func(s string) string { return Prefix + base64.RawURLEncoding.EncodeToString([]byte(s)) }
 	secret := b64(seed("s"))
 	obj := func(kind, env, org, roles, sec, exp string) string {
-		return enc(`{"kind":"` + kind + `","pin":"` + string(hash("a")) + `","env":` + env + `,"org":` + org +
+		connect := "null"
+		if kind == "requester" || kind == "device" {
+			connect = `"` + string(hash("b")) + `"`
+		}
+		return enc(`{"kind":"` + kind + `","pin":"` + string(hash("a")) + `","connect":` + connect + `,"env":` + env + `,"org":` + org +
 			`,"roles":` + roles + `,"secret":"` + sec + `","expires":"` + exp + `"}`)
 	}
 	ok := obj("requester", `"e"`, "null", "null", secret, "2026-11-28T10:10:00Z")
@@ -98,8 +106,8 @@ func TestParseRefusals(t *testing.T) {
 		"not base64":         Prefix + "!!!",
 		"padded base64":      good + "=",
 		"not json":           enc("hello"),
-		"unknown field":      enc(strings.Replace(`{"kind":"device","pin":"`+string(hash("a"))+`","env":null,"org":null,"roles":null,"secret":"`+secret+`","expires":"2026-11-28T10:10:00Z"}`, `"kind"`, `"x":1,"kind"`, 1)),
-		"duplicate key":      enc(strings.Replace(`{"kind":"device","pin":"`+string(hash("a"))+`","env":null,"org":null,"roles":null,"secret":"`+secret+`","expires":"2026-11-28T10:10:00Z"}`, `"kind":"device"`, `"kind":"device","kind":"device"`, 1)),
+		"unknown field":      enc(strings.Replace(`{"kind":"device","pin":"`+string(hash("a"))+`","connect":"`+string(hash("b"))+`","env":null,"org":null,"roles":null,"secret":"`+secret+`","expires":"2026-11-28T10:10:00Z"}`, `"kind"`, `"x":1,"kind"`, 1)),
+		"duplicate key":      enc(strings.Replace(`{"kind":"device","pin":"`+string(hash("a"))+`","connect":"`+string(hash("b"))+`","env":null,"org":null,"roles":null,"secret":"`+secret+`","expires":"2026-11-28T10:10:00Z"}`, `"kind":"device"`, `"kind":"device","kind":"device"`, 1)),
 		"bad kind":           obj("robot", "null", "null", "null", secret, "2026-11-28T10:10:00Z"),
 		"requester no env":   obj("requester", "null", "null", "null", secret, "2026-11-28T10:10:00Z"),
 		"device with env":    obj("device", `"e"`, "null", "null", secret, "2026-11-28T10:10:00Z"),
@@ -114,7 +122,10 @@ func TestParseRefusals(t *testing.T) {
 		"fractional seconds": obj("requester", `"e"`, "null", "null", secret, "2026-11-28T10:10:00.5Z"),
 		"control in env":     obj("requester", `"a\nb"`, "null", "null", secret, "2026-11-28T10:10:00Z"),
 		"empty env":          obj("requester", `""`, "null", "null", secret, "2026-11-28T10:10:00Z"),
-		"bad pin":            enc(strings.Replace(`{"kind":"device","pin":"`+string(hash("a"))+`","env":null,"org":null,"roles":null,"secret":"`+secret+`","expires":"2026-11-28T10:10:00Z"}`, string(hash("a")), "sha256:zz", 1)),
+		"device no connect":  enc(`{"kind":"device","pin":"` + string(hash("a")) + `","connect":null,"env":null,"org":null,"roles":null,"secret":"` + secret + `","expires":"2026-11-28T10:10:00Z"}`),
+		"runner connect":     enc(`{"kind":"runner","pin":"` + string(hash("a")) + `","connect":"` + string(hash("b")) + `","env":null,"org":null,"roles":null,"secret":"` + secret + `","expires":"2026-11-28T10:10:00Z"}`),
+		"bad connect":        enc(`{"kind":"device","pin":"` + string(hash("a")) + `","connect":"sha256:zz","env":null,"org":null,"roles":null,"secret":"` + secret + `","expires":"2026-11-28T10:10:00Z"}`),
+		"bad pin":            enc(strings.Replace(`{"kind":"device","pin":"`+string(hash("a"))+`","connect":"`+string(hash("b"))+`","env":null,"org":null,"roles":null,"secret":"`+secret+`","expires":"2026-11-28T10:10:00Z"}`, string(hash("a")), "sha256:zz", 1)),
 	} {
 		if _, err := Parse(s); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -147,21 +158,21 @@ func TestCheckTimes(t *testing.T) {
 
 func TestNewMakesInvites(t *testing.T) {
 	i := newInviter()
-	a, err := i.New(Request{Kind: KindRequester, Pin: hash("a"), Env: "prod"})
+	a, err := i.New(Request{Kind: KindRequester, Pin: hash("a"), Connect: hash("b"), Env: "prod"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !a.Expires.Equal(now.Add(DefaultLifetime)) || a.Env == nil || *a.Env != "prod" {
 		t.Errorf("%+v", a)
 	}
-	b, _ := i.New(Request{Kind: KindDevice, Pin: hash("a")})
+	b, _ := i.New(Request{Kind: KindDevice, Pin: hash("a"), Connect: hash("b")})
 	if a.Secret == b.Secret || a.ID() == b.ID() {
 		t.Error("two invites share a secret")
 	}
-	if _, err := i.New(Request{Kind: KindDevice, Pin: hash("a"), Lifetime: 25 * time.Hour}); err == nil {
+	if _, err := i.New(Request{Kind: KindDevice, Pin: hash("a"), Connect: hash("b"), Lifetime: 25 * time.Hour}); err == nil {
 		t.Error("25 hours")
 	}
-	if _, err := i.New(Request{Kind: KindRequester, Pin: hash("a")}); err == nil {
+	if _, err := i.New(Request{Kind: KindRequester, Pin: hash("a"), Connect: hash("b")}); err == nil {
 		t.Error("a requester with no environment")
 	}
 	m, err := i.New(Request{Kind: KindMember, Pin: hash("a"), Org: "acme", Roles: []string{"sre"}})
@@ -171,11 +182,11 @@ func TestNewMakesInvites(t *testing.T) {
 	// At most 16 pending invites.
 	i2 := newInviter()
 	for n := 0; n < MaxPending; n++ {
-		if _, err := i2.New(Request{Kind: KindDevice, Pin: hash("a")}); err != nil {
+		if _, err := i2.New(Request{Kind: KindDevice, Pin: hash("a"), Connect: hash("b")}); err != nil {
 			t.Fatalf("%d: %v", n, err)
 		}
 	}
-	if _, err := i2.New(Request{Kind: KindDevice, Pin: hash("a")}); !errors.Is(err, ErrTooManyPending) {
+	if _, err := i2.New(Request{Kind: KindDevice, Pin: hash("a"), Connect: hash("b")}); !errors.Is(err, ErrTooManyPending) {
 		t.Fatalf("17th: %v", err)
 	}
 }
@@ -448,7 +459,7 @@ func TestJoinWithKeyrings(t *testing.T) {
 	inv := NewInviter(func() time.Time { return now })
 
 	// requester
-	req, _ := inv.New(Request{Kind: KindRequester, Pin: user.Pin(), Env: "prod"})
+	req, _ := inv.New(Request{Kind: KindRequester, Pin: user.Pin(), Connect: hash("b"), Env: "prod"})
 	f, _ := NewJoin(req, joiner("sandbox", req))
 	acc, err := handle(t, inv, f, func(k protocol.SigKey) bool { _, ok := user.Latest().Device(k.ID()); return ok })
 	must0(err)
@@ -462,7 +473,7 @@ func TestJoinWithKeyrings(t *testing.T) {
 	}
 
 	// device
-	dev, _ := inv.New(Request{Kind: KindDevice, Pin: user.Pin()})
+	dev, _ := inv.New(Request{Kind: KindDevice, Pin: user.Pin(), Connect: hash("b")})
 	f, _ = NewJoin(dev, joiner("phone", dev))
 	acc, err = handle(t, inv, f, nil)
 	must0(err)

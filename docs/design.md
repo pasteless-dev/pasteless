@@ -1228,6 +1228,8 @@ The procedure:
 
 1. The approval UI prints one string. The string contains:
    - the pin of the keyring to join;
+   - for a requester or a device, the pin of the organization that the joiner
+     connects to (ADR 0052);
    - the kind of key and, for a runner, the environment;
    - a one-time secret;
    - nothing about the transport. The joiner uses its own settings

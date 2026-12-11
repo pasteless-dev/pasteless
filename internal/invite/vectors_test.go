@@ -65,11 +65,15 @@ func makeVectors(t *testing.T) inviteVectors {
 		v.Invites = append(v.Invites, inviteVector{Name: "a " + k + " invite", String: iv.String(), Expect: "ok", ID: iv.ID()})
 	}
 	good := fixed(KindDevice).String()
+	noConnect, withConnect := fixed(KindDevice), fixed(KindRunner)
+	noConnect.Connect, withConnect.Connect = nil, hashp("b")
 	for name, s := range map[string]string{
-		"no prefix":          good[len(Prefix):],
-		"white space inside": good[:40] + " " + good[40:],
-		"not base64":         Prefix + "!!!",
-		"too long":           good + string(make([]byte, 0)) + padding(MaxString),
+		"a device invite with no connect": noConnect.String(),
+		"a runner invite with connect":    withConnect.String(),
+		"no prefix":                       good[len(Prefix):],
+		"white space inside":              good[:40] + " " + good[40:],
+		"not base64":                      Prefix + "!!!",
+		"too long":                        good + string(make([]byte, 0)) + padding(MaxString),
 	} {
 		v.Invites = append(v.Invites, inviteVector{Name: name, String: s, Expect: "refused"})
 	}

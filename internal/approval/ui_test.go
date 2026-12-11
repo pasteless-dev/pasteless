@@ -580,6 +580,11 @@ func TestRunInvite(t *testing.T) {
 	if err != nil || len(id2.User.Latest().Requesters) != 1 {
 		t.Fatalf("%v %+v", err, id2.User.Latest().Requesters)
 	}
+	// The invite named the personal organization, and the requester kept it (ADR 0052).
+	rf, err := store.ReadRequester(l.reqDir)
+	if err != nil || rf.Connect != id2.Org.Pin() {
+		t.Errorf("requester.json connect: %+v, %v", rf, err)
+	}
 }
 
 func TestRunInviteNeedsARunnerOrAName(t *testing.T) {

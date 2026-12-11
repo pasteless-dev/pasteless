@@ -94,11 +94,12 @@ func (u *UI) newInvite(o InviteOptions) (text, str string, err error) {
 		if err != nil {
 			return "", "", err
 		}
-		req.Kind, req.Pin, req.Env = invite.KindRequester, u.id.User.Pin(), env
+		// inviteEnv looks in the personal organization only, so the requester connects to it.
+		req.Kind, req.Pin, req.Connect, req.Env = invite.KindRequester, u.id.User.Pin(), u.id.Org.Pin(), env
 		what = fmt.Sprintf("a requester that sends its commands to %q", env)
 		run = "In the sandbox of the agent, run:\n\n    couldyou --join %s\n\n"
 	case "device":
-		req.Kind, req.Pin = invite.KindDevice, u.id.User.Pin()
+		req.Kind, req.Pin, req.Connect = invite.KindDevice, u.id.User.Pin(), u.id.Org.Pin()
 		what = "a new device of yours"
 		run = "On the new machine, run:\n\n    pasteless join %s\n\n"
 	case "runner":
