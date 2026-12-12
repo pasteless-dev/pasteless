@@ -178,7 +178,7 @@ func TestHelloRules(t *testing.T) {
 		c.expectError(protocol.ErrBadFrame)
 		c.expectClosed()
 	})
-	t.Run("a line over 64 KiB", func(t *testing.T) {
+	t.Run("a line over 256 KiB", func(t *testing.T) {
 		c := w.requester()
 		c.nc.Write([]byte(strings.Repeat("a", protocol.MaxLine+10) + "\n"))
 		c.expectError(protocol.ErrTooLarge)

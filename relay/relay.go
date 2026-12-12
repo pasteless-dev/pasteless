@@ -267,7 +267,7 @@ func (c *conn) readLoop() {
 		line, err := protocol.ReadLine(br)
 		if err != nil {
 			if errors.Is(err, protocol.ErrLineTooLong) {
-				c.sendErrorAndClose(nil, protocol.ErrTooLarge, "line over 64 KiB")
+				c.sendErrorAndClose(nil, protocol.ErrTooLarge, "line over 256 KiB")
 			}
 			return
 		}
