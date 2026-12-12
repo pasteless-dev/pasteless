@@ -57,7 +57,7 @@ programs.
 | Decide if a keyring chain needs a signed checkpoint, because it only grows and a large organization can reach `maxChainBytes` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 | Build ADR 0053: the approval UI opens one connection for each organization of a server | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
 | Confine a requester to one organization: a policy does not limit one requester of a user | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) (Consequences) | later |
-| One connection for each organization, open question: which address is a server | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) (Open questions) | v1 |
+| One connection for each organization: how the client knows which address is a server | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) (Consequences) | v1 |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
 
 ## Decisions to make

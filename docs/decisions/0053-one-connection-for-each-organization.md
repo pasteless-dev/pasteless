@@ -1,5 +1,5 @@
 # 0053. One connection for each organization
-Status: proposed
+Status: accepted
 Date: 2026-12-11
 
 ## Context
@@ -48,16 +48,14 @@ personal organization included (design 5.9).
 - The first request to an unknown environment can need up to 64 connections. The
   kept keyrings make later requests need one. A kept keyring can be old: if a
   runner left, the relay refuses the request, and `couldyou` stops with an error.
+- The client must know which address is a server, so that it names a pin. The
+  ADR for `pasteless login` and the transport decides this.
 - Rejected: one connection that serves many organizations. The relay would route
   between its groups, and a flood in one organization would reach the others.
 - Rejected: a requester that belongs to one organization. An agent outside a
   container needs servers of several organizations.
 - Rejected: `couldyou` connects to every organization for each request. The kept
   keyrings find the relay with one connection.
-
-## Open questions
-- **Which address is a server.** The client must know that an address needs a
-  pin. This belongs to the ADR for `pasteless login` and the transport.
 
 Docs updated: `docs/design.md` sections 4.9 and 4.11, the index of the ADRs and
 `docs/todo.md`.
