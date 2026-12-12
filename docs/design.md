@@ -918,6 +918,9 @@ exact lines.
   encrypted (section 4.5).
 - Runners open no port and no socket. They connect out to the relay
   and to pasteless.dev.
+- A connection to a server is for one organization. A client opens one
+  connection for each organization that it needs (ADR 0053). A local relay
+  serves all organizations, so a client opens one.
 - pasteless.dev keeps no request for a runner that is not connected. It
   answers `rejected (environment offline)`.
 - A connection credential is a signature with a key that a keyring
@@ -956,7 +959,9 @@ couldyou --help
 - Without `--on`, the request goes to the environment that the invite
   named when the requester joined. With `--on`, it goes through the
   relay if that environment is connected to it, else to pasteless.dev
-  (`PASTELESS_URL`).
+  (`PASTELESS_URL`). With a server, `couldyou` finds the organization of the
+  environment in the keyrings that it keeps, and connects to that organization
+  (ADR 0053).
 - `--on` takes the key ID of a runner, or its name. A key ID is unambiguous in all
   organizations. `couldyou` resolves a name to a key ID with the keyrings that it
   trusts, before it sends the request. A name never reaches the wire. If a name
