@@ -127,9 +127,6 @@ jobs:
   # The example of a sandbox (examples/sandbox) runs in a real container, with each runtime.
   sandbox:
     runs-on: ubuntu-latest
-    # Temporary: the couldyou of the release does not know the field connect of the invite (ADR 0052),
-    # and a release needs a successful CI run. Remove this line after the next release.
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
