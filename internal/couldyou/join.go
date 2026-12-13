@@ -15,6 +15,11 @@ import (
 // DefaultJoinWait is the time that --join waits for the approval.
 const DefaultJoinWait = 120
 
+// maxJoinEvery is the longest time between two questions of --join. The relay
+// closes a connection that has no proven key after 128 frames (ADR 0051). With
+// this value, the longest wait (MaxWait, 3600 seconds) uses about 70 frames.
+const maxJoinEvery = time.Minute
+
 // Paragraph is what `couldyou --join` prints for the instructions of the
 // agent (ADR 0012).
 const Paragraph = `You can run commands on other machines with ` + "`couldyou COMMAND`" + `. A user
@@ -48,7 +53,9 @@ func DefaultName() string {
 
 // Join enrolls this requester with an invite (design 5.8, ADR 0011, ADR
 // 0012). It waits until the user keyring has the key, or until the time is
-// over. every is the time between two questions.
+// over. every is the time before the second question. The time doubles after
+// each question, up to maxJoinEvery, so that a long wait stays under the limit
+// of the relay for a connection with no proven key.
 func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration) error {
 	c.init()
 	if iv.Kind != invite.KindRequester {
@@ -101,10 +108,12 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 		default:
 			return err
 		}
-		if time.Now().Add(every).After(deadline) {
+		left := time.Until(deadline)
+		if left <= 0 {
 			return fail("the join was not approved in time")
 		}
-		time.Sleep(every)
+		time.Sleep(min(every, left))
+		every = min(2*every, maxJoinEvery)
 	}
 }
 

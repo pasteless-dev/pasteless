@@ -2,6 +2,7 @@ package couldyou
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/hpke"
 	"net"
 	"strings"
@@ -406,6 +407,20 @@ func TestExposeIsInTheRequest(t *testing.T) {
 }
 
 // The agent can say why it needs the command (ADR 0026). It does not have to.
+// A slow approver makes --join wait. The relay closes a connection with no
+// proven key after 128 frames (ADR 0051), so couldyou must not ask at every
+// interval: here it would send more than 128 questions in the 300 ms.
+func TestJoinWaitsForASlowApprover(t *testing.T) {
+	w := newWorld(t)
+	w.delay = 300 * time.Millisecond
+	cfg := w.config()
+	cfg.Every = time.Millisecond
+	var out, errb bytes.Buffer
+	if code := Execute([]string{"--join", w.newInvite(devEnv), "--name", "test sandbox"}, &out, &errb, cfg); code != 0 {
+		t.Fatalf("join: exit %d: %s", code, errb.String())
+	}
+}
+
 func TestWhyIsOptional(t *testing.T) {
 	w := newWorld(t)
 	w.join()

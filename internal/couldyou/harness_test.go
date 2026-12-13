@@ -33,6 +33,7 @@ type world struct {
 	reqDir string
 	now    func() time.Time
 	inv    *invite.Inviter
+	delay  time.Duration // the time that the approver waits before it handles a join
 
 	devMu sync.Mutex
 	dev   net.Conn
@@ -143,6 +144,7 @@ func (w *world) startApprover() {
 				}
 				return dev
 			}
+			time.Sleep(w.delay)
 			acc, err := w.inv.Handle(f.Join, exists)
 			if err != nil {
 				continue
