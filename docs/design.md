@@ -64,7 +64,10 @@ synonyms for these terms.
 
 ### 2.1 The components
 
-- **pasteless**, open source. It contains three programs:
+The license is FSL-1.1-ALv2. Reconsider it if it blocks the success of the
+software, for example if it stops adoption or packaging.
+
+- **pasteless**, source available (FSL-1.1-ALv2, see `LICENSE`). It contains three programs:
   - the **runner** (`pasteless serve`). It reviews the request at the
     head of each queue, and runs the approved requests in its
     environment. It never has a terminal, and it listens on no socket:
@@ -73,7 +76,7 @@ synonyms for these terms.
     decisions. It holds the device key.
   - the **relay** (`pasteless relay`). It forwards messages on one
     machine (section 2.4).
-- **couldyou**, open source. The client of the agent. Agents use it as
+- **couldyou**, source available, with the license of pasteless. The client of the agent. Agents use it as
   they use `ssh`: `couldyou COMMAND`.
 - **pasteless.dev**, optional. It does these things:
   - It forwards messages between machines that cannot reach each
@@ -1631,7 +1634,7 @@ The message says what is wrong. It does not tell the agent to declare
 `irreversible`. A request declared `irreversible` always waits for a
 user, so an agent must not use it to avoid the advisor. If the agent
 meant a reversible change, its next request must make this clear, for
-example with a backup first. The verb rules are open source, so the
+example with a backup first. The verb rules are public, so the
 message tells an attacker nothing new.
 
 **Optional configuration** makes the enforcement stronger. Example: a

@@ -187,9 +187,11 @@ systemctl --user enable --now pasteless-runner@ID
   `keyring`, `relay`) can change. The wire protocol is the stable part.
 - **The relay speaks plain TCP.** It listens on `127.0.0.1` by default. Do
   not open it to a network that you do not trust.
-- **The license is not chosen yet.** You may install and run Pasteless to
-  evaluate it. You must not use it in production, and you must not copy,
-  change or redistribute it.
+- **The license is FSL-1.1-ALv2** (see `LICENSE`). The source is available,
+  but this is not an open source license. You may use, copy and change
+  Pasteless for any purpose except a competing use, which is a commercial
+  product or service that replaces Pasteless. Two years after a version is
+  published, that version is also under the Apache License 2.0.
 - **To run the tests,** run `go test ./...`.
 
 ## Trademark

@@ -5,7 +5,7 @@ Name:           pasteless
 Version:        %{version}
 Release:        1
 Summary:        Approval of the commands that an agent runs
-License:        LicenseRef-pasteless-evaluation
+License:        FSL-1.1-ALv2
 URL:            https://github.com/pasteless-dev/pasteless
 Requires:       bubblewrap
 

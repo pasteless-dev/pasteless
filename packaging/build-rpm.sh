@@ -27,10 +27,12 @@ for p in pasteless couldyou; do
 	CGO_ENABLED=0 GOOS=linux GOARCH=$goarch go build -trimpath -o "$src/$p" "./cmd/$p"
 done
 
-# As in build-deb.sh: our terms, then the license of each module that is in the
-# programs, and of Go.
+# As in build-deb.sh: our terms and our license, then the license of each module
+# that is in the programs, and of Go.
 {
 	cat packaging/copyright
+	printf '\n== Pasteless\n\n'
+	cat LICENSE
 	go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
 		./cmd/pasteless ./cmd/couldyou | sort -u |
 		while read -r path dir; do

@@ -1,6 +1,6 @@
 # pasteless
 
-Public, open source. Contains the `pasteless` CLI (runner and approval UI)
+Public, source available (FSL-1.1-ALv2). Contains the `pasteless` CLI (runner and approval UI)
 and the `couldyou` client. The protocol and its test vectors live here.
 
 ## Simplicity, clarity, frugality
@@ -57,7 +57,7 @@ safe is not allowed.
 ## Rules
 
 - **For everything that happens on a single host, this repository must be
-  complete and open source.** The runner, the approval UI and `couldyou`
+  complete and public.** The runner, the approval UI and `couldyou`
   build and run with no closed-source code. If pasteless.dev is down,
   everything on the same host must keep working.
 - **From host to host, a client must talk to a server through the

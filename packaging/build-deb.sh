@@ -29,9 +29,11 @@ for p in pasteless couldyou; do
 	chmod 755 "$pkg/usr/bin/$p"
 done
 
-# Our terms, then the license of each module that is in the programs, and of Go.
+# Our terms and our license, then the license of each module that is in the programs, and of Go.
 {
 	cat packaging/copyright
+	printf '\n== Pasteless\n\n'
+	cat LICENSE
 	go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
 		./cmd/pasteless ./cmd/couldyou | sort -u |
 		while read -r path dir; do
