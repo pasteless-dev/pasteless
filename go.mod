@@ -2,7 +2,7 @@ module github.com/pasteless-dev/pasteless
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/charmbracelet/bubbletea v1.3.11
