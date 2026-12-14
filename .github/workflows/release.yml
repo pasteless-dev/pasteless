@@ -2,6 +2,9 @@ name: Release
 
 # A tag like v0.1.0 makes a GitHub release with the .deb files (ADR 0033) and the .rpm files
 # (ADR 0040), and publishes couldyou on npm.
+#
+# The npm job is apart from the release job, and it is the only job with the right to
+# publish on npm (OIDC). The build steps of the release job cannot publish.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -15,7 +18,6 @@ jobs:
     permissions:
       contents: write # create the release
       actions: read # read the runs of CI
-      id-token: write # npm trusted publishing and provenance
     env:
       GH_TOKEN: ${{ github.token }}
       MAINTAINER: "Nifty Commands SAS <admin@pasteless.dev>"
@@ -57,6 +59,22 @@ jobs:
           done
       - name: build the npm package
         run: packaging/build-npm.sh "${GITHUB_REF_NAME#v}"
+      - name: the programs in the npm package are static
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/npm"
+          tar xzf couldyou-*.tgz -C "$RUNNER_TEMP/npm"
+          for p in "$RUNNER_TEMP"/npm/package/bin/linux-*/couldyou; do
+            file "$p" | grep -q "statically linked" || { echo "$p is not static"; exit 1; }
+          done
+          for p in "$RUNNER_TEMP"/npm/package/bin/darwin-*/couldyou; do
+            file "$p" | grep -q "Mach-O" || { echo "$p is not a Mach-O file"; exit 1; }
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: npm-package
+          path: couldyou-*.tgz
+          retention-days: 1
       - name: create the release
         run: |
           {
@@ -85,7 +103,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RPM_TRIGGER_TOKEN }}
         run: gh workflow run publish.yml -R pasteless-dev/rpm
-      - uses: actions/setup-node@v6
+
+  # The publish on npm. This job has the right to publish and does nothing else: it runs no
+  # build step and no script of the repository.
+  npm:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # npm trusted publishing and provenance
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-package
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
