@@ -34,6 +34,7 @@ type world struct {
 	now    func() time.Time
 	inv    *invite.Inviter
 	delay  time.Duration // the time that the approver waits before it handles a join
+	ignore bool          // the approver does not answer a join
 
 	devMu sync.Mutex
 	dev   net.Conn
@@ -123,15 +124,32 @@ func (w *world) startApprover() {
 	w.publish(w.id.User.Pin(), 1, w.id.User.Envelopes())
 	w.publish(w.id.Org.Pin(), 1, w.id.Org.Envelopes())
 
+	// The relay has stored the keyrings when it answers a question: it handles the frames of
+	// one connection in order. A join that comes before that finds no approval UI.
+	br := bufio.NewReader(nc)
+	ref := uint64(1)
+	line, _ = (&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}}).Line()
+	protocol.WriteLine(nc, line)
+	nc.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for {
+		line, err := protocol.ReadLine(br)
+		if err != nil {
+			w.t.Fatalf("the approver: no answer from the relay: %v", err)
+		}
+		if f, err := protocol.ParseFrame(line); err == nil && f.Online != nil && f.Ref != nil && *f.Ref == ref {
+			break
+		}
+	}
+	nc.SetReadDeadline(time.Time{})
+
 	go func() {
-		br := bufio.NewReader(nc)
 		for {
 			line, err := protocol.ReadLine(br)
 			if err != nil {
 				return
 			}
 			f, err := protocol.ParseFrame(line)
-			if err != nil || f.Join == nil {
+			if err != nil || f.Join == nil || w.ignore {
 				continue
 			}
 			exists := func(k protocol.SigKey) bool {

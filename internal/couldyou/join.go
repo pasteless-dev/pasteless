@@ -81,7 +81,8 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 	if err != nil {
 		return fail("%v", err)
 	}
-	if err := c.conn.send(&protocol.Frame{Join: jf}); err != nil {
+	c.conn.joinRef = c.conn.nextRef()
+	if err := c.conn.send(&protocol.Frame{Ref: &c.conn.joinRef, Join: jf}); err != nil {
 		return fail("the connection to pasteless closed")
 	}
 
@@ -106,6 +107,11 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 		case errors.As(err, &f):
 			// The relay may not have the keyring yet: ask again.
 		default:
+			// The relay found no approval UI for the keyring. Nobody will answer the join.
+			var we *wireError
+			if errors.As(err, &we) && we.Code == protocol.ErrOffline {
+				return fail("%s: start pasteless, then run this command again", we.Text)
+			}
 			return err
 		}
 		left := time.Until(deadline)
