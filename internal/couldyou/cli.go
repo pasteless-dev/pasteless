@@ -42,6 +42,10 @@ Usage:
   couldyou --join STRING [--name TEXT]
   couldyou --environments
 
+First use. You have not joined yet. Ask the user for an invite string, then run
+couldyou --join STRING. Couldyou prints a paragraph: keep it in your instructions.
+Then run your commands with couldyou.
+
 Like ssh, couldyou joins the words of COMMAND with spaces. Quote a pipe or a
 redirection, or it runs in your own shell: couldyou "kubectl get pods | grep web".
 

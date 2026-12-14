@@ -74,7 +74,7 @@ signatures. Each decision goes into a history that you can read.
 - **Fedora:** follow the instructions of
   [github.com/pasteless-dev/rpm](https://github.com/pasteless-dev/rpm).
 - **npm and pip** (only `couldyou`, for the sandbox of an agent):
-  `npm install couldyou`, or `pip install couldyou` (also `pipx` and
+  `npm install -g couldyou`, or `pip install couldyou` (also `pipx` and
   `uv tool install`).
 - **From source:** run `go build ./cmd/...`. You need Go 1.27. This makes
   the programs `pasteless` and `couldyou`.
@@ -90,19 +90,21 @@ signatures. Each decision goes into a history that you can read.
    The first time, it makes your keys. If no runner is online, it says so.
    Press `s` to start a runner in this directory.
 
-2. **Give the agent access.** Press `i` in the UI, or run `pasteless invite`
-   in another terminal. It prints an invite string and waits. In the
-   sandbox of the agent, run:
+2. **Give the agent access.** Give this text to the agent:
 
    ```
-   couldyou --join STRING
+   Install couldyou via pip or npm, then run `couldyou --help` and follow the
+   instructions that it prints.
    ```
 
+   The agent asks you for an invite. Press `i` in the UI, or run
+   `pasteless invite` in another terminal. It prints an invite string and
+   waits. Give the string to the agent. It runs `couldyou --join STRING`.
    The invite lasts 10 minutes and works one time. Pasteless asks you to
    confirm the name of the agent.
 
-3. **Let the agent ask.** Tell the agent to run its commands with
-   `couldyou`. For example:
+3. **Let the agent ask.** The agent runs its commands with `couldyou`. For
+   example:
 
    ```
    couldyou --why "the login page returns 500" "kubectl get pods"
