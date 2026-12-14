@@ -74,7 +74,7 @@ signatures. Each decision goes into a history that you can read.
 - **Fedora:** follow the instructions of
   [github.com/pasteless-dev/rpm](https://github.com/pasteless-dev/rpm).
 - **npm and pip** (only `couldyou`, for the sandbox of an agent):
-  `npm install couldyou`, or `pip install couldyou` (also `pipx` and
+  `npm install -g couldyou`, or `pip install couldyou` (also `pipx` and
   `uv tool install`).
 - **From source:** run `go build ./cmd/...`. You need Go 1.27. This makes
   the programs `pasteless` and `couldyou`.
@@ -91,18 +91,33 @@ signatures. Each decision goes into a history that you can read.
    Press `s` to start a runner in this directory.
 
 2. **Give the agent access.** Press `i` in the UI, or run `pasteless invite`
-   in another terminal. It prints an invite string and waits. In the
-   sandbox of the agent, run:
+   in another terminal. It prints an invite string and waits. The agent must
+   run `couldyou --join STRING` in its sandbox. The sandbox does not have
+   `couldyou` at first. Choose one way:
 
-   ```
-   couldyou --join STRING
-   ```
+   - **You can run commands in the sandbox.** Install `couldyou` (see
+     Install), then run:
 
-   The invite lasts 10 minutes and works one time. Pasteless asks you to
-   confirm the name of the agent.
+     ```
+     couldyou --join STRING
+     ```
 
-3. **Let the agent ask.** Tell the agent to run its commands with
-   `couldyou`. For example:
+   - **You cannot run commands in the sandbox**, for example when the agent
+     is in a chat. Paste this text to the agent, with the invite string:
+
+     ```
+     Install couldyou with `pip install couldyou` or `npm install -g couldyou`.
+     Then run `couldyou --join STRING` and follow the instructions that it prints.
+     Run your commands with couldyou.
+     ```
+
+     The agent installs the program, joins, and gets its instructions.
+
+   The invite lasts 10 minutes and works one time. If the agent is too slow,
+   make a new invite. Pasteless asks you to confirm the name of the agent.
+
+3. **Let the agent ask.** The agent runs its commands with `couldyou`. If you
+   joined it yourself, tell it to. For example:
 
    ```
    couldyou --why "the login page returns 500" "kubectl get pods"
