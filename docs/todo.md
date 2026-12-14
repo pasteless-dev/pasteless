@@ -54,6 +54,7 @@ programs.
 | Flood limits: a limit for the joiners that wait for an admin (64 connections with no key), if an organization needs more | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 | Flood limits: a relay for each user on a shared host (an address that depends on the user) | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 | Flood limits: a way to show the pin of a keyring, for `pasteless relay --allow-pin` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
+| `pasteless relay` must refuse a `--listen` address that is not on loopback when it has no `--allow-pin` or `--personal` | [design 2.4](design.md#24-the-relay) | v1 |
 | Decide if a keyring chain needs a signed checkpoint, because it only grows and a large organization can reach `maxChainBytes` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 | Build ADR 0053: the approval UI opens one connection for each organization of a server | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
 | Confine a requester to one organization: a policy does not limit one requester of a user | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) (Consequences) | later |

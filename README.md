@@ -187,8 +187,9 @@ systemctl --user enable --now pasteless-runner@ID
 
 - **Pasteless is a pre-release.** The public Go packages (`protocol`,
   `keyring`, `relay`) can change. The wire protocol is the stable part.
-- **The relay speaks plain TCP.** It listens on `127.0.0.1` by default. Do
-  not open it to a network that you do not trust.
+- **The relay speaks plain TCP.** It listens on `127.0.0.1` by default. If
+  you expose it to a network, put a TLS proxy in front of it, and limit the
+  keyrings that it relays with `--allow-pin PIN`.
 - **The license is FSL-1.1-ALv2** (see `LICENSE`). The source is available,
   but this is not an open source license. You may use, copy and change
   Pasteless for any purpose except a competing use, which is a commercial
