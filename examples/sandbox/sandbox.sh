@@ -104,28 +104,20 @@ home=pasteless-$name-$(printf %s "$project" | sha256sum | cut -c1-12)
 # The image. To use your own, replace this build: the image needs couldyou, and
 # the directory /home/agent with the mode 777.
 #
-# The build uses the cache, so a new version of the package pasteless does not
+# The build uses the cache, so a new version of the package couldyou does not
 # arrive by itself. To update couldyou, remove the image and run this file
 # again: `podman rmi pasteless-sandbox`. The volume of the home directory stays.
 # Update when the pasteless of the host changes its protocol: an old couldyou
 # cannot connect to a new relay.
 image=pasteless-sandbox
 "$rt" build -q -t "$image" - >/dev/null <<'EOT' || fail "the image build failed"
-FROM docker.io/library/debian:stable-slim
-# couldyou comes from the apt repository of Pasteless, in the package
-# pasteless. The key must have this fingerprint: the build stops if it has not.
+FROM docker.io/library/node:slim
+# couldyou comes from the npm package couldyou. An agent that is a Node program
+# needs node anyway.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends \
-    ca-certificates curl git gnupg less \
- && curl -fsSL https://apt.pasteless.dev/pasteless.asc \
-    -o /usr/share/keyrings/pasteless.asc \
- && gpg --show-keys --with-colons /usr/share/keyrings/pasteless.asc \
-    | grep -q '^fpr:::::::::4D3A81DC3AAB7B8604F723076F11CD2277786C71:' \
- && printf '%s %s\n' 'deb [signed-by=/usr/share/keyrings/pasteless.asc]' \
-    'https://apt.pasteless.dev/ ./' > /etc/apt/sources.list.d/pasteless.list \
- && apt-get update \
- && apt-get install -y --no-install-recommends pasteless \
+ && apt-get install -y --no-install-recommends ca-certificates git less \
  && rm -rf /var/lib/apt/lists/* \
+ && npm install -g couldyou \
  && mkdir -m 777 /home/agent
 # Add the packages and the agent here (steps 1 and 2 at the top of this file).
 EOT
