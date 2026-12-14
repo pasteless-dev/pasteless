@@ -5,12 +5,12 @@ you approve commands in environments where you do not want to give direct
 access to agents. Commands and their output are end-to-end encrypted.
 Detected secrets are redacted. Every decision is recorded.
 
-## Stop pasting
+## The pasting loop
 
-When an agent cannot reach your cluster, your server or your laptop, you
-become the link. The agent writes a command. After reading it, you have to
-paste it, run it, filter the output for secrets, and paste it back to the
-agent. Repeat.
+When an agent cannot reach an environment such as your cluster or your
+server, you become the link. The agent writes a command. After reading it,
+you have to paste it, run it, filter the output for secrets, and paste it
+back to the agent. Repeat.
 
 Pasteless removes the pasting and the filtering. The approval stays with you.
 
