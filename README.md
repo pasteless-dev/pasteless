@@ -1,18 +1,18 @@
 # Pasteless
 
 Stop pasting commands between your agent and your terminal. Pasteless lets
-you approve agent commands in environments that they cannot access
-directly. Every decision is recorded. Commands and their output are
-end-to-end encrypted: no server between your machines can read them.
+you approve commands in environments where you do not want to give direct
+access to agents. Commands and their output are end-to-end encrypted.
+Detected secrets are redacted. Every decision is recorded.
 
 ## Stop pasting
 
-An agent in a chat or in a sandbox cannot reach your cluster, your server
-or your laptop, so you become the link. The agent writes a command. You
-read it, paste it into a terminal, and run it. Then you filter the output
-for secrets, and paste it back into the chat. Repeat.
+When an agent cannot reach your cluster, your server or your laptop, you
+become the link. The agent writes a command. After reading it, you have to
+paste it, run it, filter the output for secrets, and paste it back to the
+agent. Repeat.
 
-Pasteless removes the pasting and the filtering, and keeps the reading.
+Pasteless removes the pasting and the filtering. The approval stays with you.
 
 | | Without Pasteless | With Pasteless |
 |---|---|---|
