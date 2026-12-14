@@ -100,6 +100,9 @@ later.
    fact is checked.
 5. Put the ADR in the repository where the decision takes effect. Never put
    private details in this repository.
+6. An ADR may only refer to accepted ADRs. Proposed ADRs are not a
+   reliable source because they still may change heavily.
+
 
 Only the user moves an ADR from `proposed` to `accepted`.
 
@@ -178,6 +181,5 @@ File name: `NNNN-short-title.md`, numbered from 0001.
 
 ## User documentation
 
-Some rules for the README and for future extra user documentation: Make it
-self-contained: do not refer to ADRs or DESIGN.txt, there are too many of
-them and the user does not have time to read them.
+The README and user documentation must not refer to ADR or DESIGN.txt, but
+instead be self-contained.
