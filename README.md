@@ -73,8 +73,9 @@ signatures. Each decision goes into a history that you can read.
   [github.com/pasteless-dev/apt](https://github.com/pasteless-dev/apt).
 - **Fedora:** follow the instructions of
   [github.com/pasteless-dev/rpm](https://github.com/pasteless-dev/rpm).
-- **npm** (only `couldyou`, for the sandbox of an agent):
-  `npm install couldyou`.
+- **npm and pip** (only `couldyou`, for the sandbox of an agent):
+  `npm install couldyou`, or `pip install couldyou` (also `pipx` and
+  `uv tool install`).
 - **From source:** run `go build ./cmd/...`. You need Go 1.27. This makes
   the programs `pasteless` and `couldyou`.
 
