@@ -1,7 +1,7 @@
 name: Release
 
 # A tag like v0.1.0 makes a GitHub release with the .deb files (ADR 0033) and the .rpm files
-# (ADR 0040).
+# (ADR 0040), and publishes couldyou on npm.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -15,6 +15,7 @@ jobs:
     permissions:
       contents: write # create the release
       actions: read # read the runs of CI
+      id-token: write # npm trusted publishing and provenance
     env:
       GH_TOKEN: ${{ github.token }}
       MAINTAINER: "Nifty Commands SAS <admin@pasteless.dev>"
@@ -54,6 +55,8 @@ jobs:
           for p in "$RUNNER_TEMP"/rpm/usr/bin/*; do
             ldd "$p" 2>&1 | grep -q "not a dynamic executable" || { echo "$p is not static"; exit 1; }
           done
+      - name: build the npm package
+        run: packaging/build-npm.sh "${GITHUB_REF_NAME#v}"
       - name: create the release
         run: |
           {
@@ -82,3 +85,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RPM_TRIGGER_TOKEN }}
         run: gh workflow run publish.yml -R pasteless-dev/rpm
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: publish couldyou on npm
+        run: npm publish --provenance --access public couldyou-*.tgz
