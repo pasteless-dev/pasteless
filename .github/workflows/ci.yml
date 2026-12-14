@@ -167,6 +167,18 @@ jobs:
           for arch in amd64 arm64; do packaging/build-deb.sh 0.0.0 "$arch"; done
           for arch in x86_64 aarch64; do packaging/build-rpm.sh 0.0.0 "$arch"; done
           ls -l pasteless*
+      # The npm package and the wheels of couldyou (the release publishes them): both build,
+      # install and run.
+      - name: build and install the npm package and the wheels
+        run: |
+          set -eu
+          packaging/build-npm.sh 0.0.0
+          npm install --prefix "$RUNNER_TEMP/npm" ./couldyou-0.0.0.tgz
+          "$RUNNER_TEMP/npm/node_modules/.bin/couldyou" --help | head -1
+          packaging/build-wheels.py 0.0.0
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install couldyou-0.0.0-py3-none-manylinux_2_17_x86_64*.whl
+          "$RUNNER_TEMP/venv/bin/couldyou" --help | head -1
       # The units are in both packages, and systemd accepts them.
       - name: check the units
         run: |

@@ -1,10 +1,11 @@
 name: Release
 
 # A tag like v0.1.0 makes a GitHub release with the .deb files (ADR 0033) and the .rpm files
-# (ADR 0040), and publishes couldyou on npm.
+# (ADR 0040), and publishes couldyou on npm and on PyPI.
 #
-# The npm job is apart from the release job, and it is the only job with the right to
-# publish on npm (OIDC). The build steps of the release job cannot publish.
+# The npm job and the pypi job are apart from the release job. Each is the only job with
+# the right to publish on its registry (OIDC). The build steps of the release job cannot
+# publish.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -75,6 +76,24 @@ jobs:
           name: npm-package
           path: couldyou-*.tgz
           retention-days: 1
+      - name: build the wheels
+        run: packaging/build-wheels.py "${GITHUB_REF_NAME#v}"
+      - name: the programs in the wheels are static
+        run: |
+          set -eu
+          for w in couldyou-*.whl; do
+            unzip -p "$w" '*.data/scripts/couldyou' > "$RUNNER_TEMP/couldyou"
+            case $w in
+            *-manylinux*) file "$RUNNER_TEMP/couldyou" | grep -q "statically linked" || { echo "$w is not static"; exit 1; } ;;
+            *-macosx*) file "$RUNNER_TEMP/couldyou" | grep -q "Mach-O" || { echo "$w is not a Mach-O file"; exit 1; } ;;
+            *) echo "$w: unknown platform"; exit 1 ;;
+            esac
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: python-wheels
+          path: couldyou-*.whl
+          retention-days: 1
       - name: create the release
         run: |
           {
@@ -121,3 +140,16 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: publish couldyou on npm
         run: npm publish --provenance --access public couldyou-*.tgz
+
+  # The publish on PyPI. As the npm job, it has the right to publish and runs no build step.
+  pypi:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # PyPI trusted publishing and attestations
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: python-wheels
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

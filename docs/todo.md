@@ -135,8 +135,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | `couldyou` shows the reason that the relay sends when it closes a connection (now: only "the connection closed") | [Design 2.4](design.md) | later |
 | Contributions: write and publish the contributor agreement, then accept pull requests | [CONTRIBUTING.md](../CONTRIBUTING.md) | later |
 | License: reconsider FSL-1.1-ALv2 if it blocks the success of the software | [Design 2.1](design.md) | later |
-| Distribution: the package for PyPI (the name is reserved with a placeholder), and its layout | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | later |
-| `couldyou` on npm: check that the programs run on macOS (ADR 0028) | [build-npm.sh](../packaging/build-npm.sh) | v0 |
+| `couldyou` on npm and PyPI: check that the programs run on macOS (ADR 0028), and that the wheels need only macOS 11 (`macosx_11_0`) `[unverified: not tested, checked 2026-12-14]` | [build-npm.sh](../packaging/build-npm.sh) | v0 |
 | More than 64 approvers for one environment (roles in the signed review, or several envelopes) | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | later |
 | Other approval UIs (the TUI is the only one now, and a screen reader works badly with it): which UIs, and in which form | [ADR 0025](decisions/0025-the-tui.md) (Note of 2026-12-03) | later |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
