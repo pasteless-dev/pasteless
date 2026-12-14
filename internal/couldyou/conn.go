@@ -33,6 +33,10 @@ type conn struct {
 	nc  net.Conn
 	br  *bufio.Reader
 	ref uint64
+	// joinRef is the ref of a join that the relay can refuse (0: none). The relay
+	// answers a join only when it fails, so recvRef returns that error while it
+	// waits for the answer to another question.
+	joinRef uint64
 }
 
 func dial(addr string, signer crypto.Signer) (*conn, error) {
@@ -85,12 +89,15 @@ func (c *conn) recv(deadline time.Time) (*protocol.Frame, error) {
 }
 
 // recvRef reads frames until one has this ref. An `error` frame becomes a
-// *wireError.
+// *wireError. An `error` frame for the join (joinRef) also ends the wait.
 func (c *conn) recvRef(ref uint64, deadline time.Time) (*protocol.Frame, error) {
 	for {
 		f, err := c.recv(deadline)
 		if err != nil {
 			return nil, err
+		}
+		if f.Error != nil && c.joinRef != 0 && f.Ref != nil && *f.Ref == c.joinRef {
+			return nil, &wireError{f.Error.Code, f.Error.Text}
 		}
 		if f.Ref == nil || *f.Ref != ref {
 			continue

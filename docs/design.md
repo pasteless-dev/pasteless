@@ -991,7 +991,9 @@ couldyou --help
 - `--join` enrolls the requester (section 5.8). `--name TEXT` suggests a
   name for the requester. Without it, the suggestion is the host name. The
   user decides the name when the invite is used. At the end, it prints a short paragraph for the
-  instructions of the agent (ADR 0012 has the text).
+  instructions of the agent (ADR 0012 has the text). If no approval UI of the keyring is
+  connected, the relay refuses the `join` with `offline`. Then `couldyou` stops at once and says to
+  start `pasteless`. It does not send the `join` again.
 - `--environments` lists the environments of the organizations that
   the user trusts, with their state.
 - `--help` is written for an agent to read.

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
@@ -205,14 +206,11 @@ func TestJoinWithBadInvite(t *testing.T) {
 
 func TestJoinTimesOut(t *testing.T) {
 	w := newWorld(t)
-	// An invite that the approver does not know: nobody answers the join.
-	other := newWorld(t)
-	_, errs, code := w.couldyou("--join", other.newInvite(devEnv), "-t", "1")
-	if errs != "couldyou: the keyring "+string(other.id.User.Pin())+" is unknown\n" && !strings.Contains(errs, "was not approved in time") {
+	// The approval UI is connected, and nobody answers the join.
+	w.ignore = true
+	_, errs, code := w.couldyou("--join", w.newInvite(devEnv), "-t", "1")
+	if !strings.Contains(errs, "was not approved in time") || code != NoResult {
 		t.Fatalf("stderr %q, exit %d", errs, code)
-	}
-	if code != NoResult {
-		t.Fatalf("exit %d", code)
 	}
 }
 
@@ -418,6 +416,26 @@ func TestJoinWaitsForASlowApprover(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := Execute([]string{"--join", w.newInvite(devEnv), "--name", "test sandbox"}, &out, &errb, cfg); code != 0 {
 		t.Fatalf("join: exit %d: %s", code, errb.String())
+	}
+}
+
+// With no approval UI for the keyring, the relay refuses the join. couldyou says so at once,
+// and does not wait for the whole time.
+func TestJoinWithNoApprovalUI(t *testing.T) {
+	w := newWorld(t)
+	iv, err := w.inv.New(invite.Request{Kind: invite.KindRequester, Pin: protocol.Hash("sha256:" + strings.Repeat("ab", 32)),
+		Connect: w.id.Org.Pin(), Env: devEnv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	var out, errb bytes.Buffer
+	code := Execute([]string{"--join", iv.String(), "-t", "30"}, &out, &errb, w.config())
+	if code != NoResult || !strings.Contains(errb.String(), "no approval UI is connected") {
+		t.Fatalf("exit %d, stderr %q", code, errb.String())
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("it waited %v", d)
 	}
 }
 
