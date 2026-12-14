@@ -2,7 +2,8 @@
 
 Stop pasting commands between your agent and your terminal. Pasteless lets
 you approve agent commands in environments that they cannot access
-directly. Every decision is recorded.
+directly. Every decision is recorded. Commands and their output are
+end-to-end encrypted: no server between your machines can read them.
 
 ## Stop pasting
 
@@ -59,7 +60,8 @@ Pasteless UI. A runner runs it.
 - **The relay** (`pasteless relay`) passes the messages between these
   programs on one machine. The approval UI starts it when none runs. When
   the runner is on another machine, pasteless.dev takes the place of the
-  relay.
+  relay. Neither can read the commands or their output: they are
+  end-to-end encrypted.
 
 Every request is signed by the agent, and every decision is signed by a
 device of yours. The runner runs a command only after it checks both
