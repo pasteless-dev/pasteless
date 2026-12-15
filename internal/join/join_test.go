@@ -464,3 +464,19 @@ func TestJoinAnAdvisor(t *testing.T) {
 		t.Error("two advisors with one name")
 	}
 }
+
+// A name that has a character that the shell reads is quoted, and a quote in it too.
+func TestShellWord(t *testing.T) {
+	for in, want := range map[string]string{
+		"laptop":     "laptop",
+		"a@b-1.c/d":  "a@b-1.c/d",
+		"my laptop":  "'my laptop'",
+		"it's":       `'it'\''s'`,
+		"$HOME":      "'$HOME'",
+		"a;rm -rf /": "'a;rm -rf /'",
+	} {
+		if got := shellWord(in); got != want {
+			t.Errorf("shellWord(%q) = %s, want %s", in, got, want)
+		}
+	}
+}

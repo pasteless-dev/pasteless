@@ -1,0 +1,10 @@
+# The functions that no test runs (test/untested.sh). One line for each function: the file, the
+# name and the reason. The name has no receiver: a file with two methods of the same name has one line.
+internal/approval/tui.go runTUI                  # it needs a terminal: the smoke test runs it
+internal/approval/ui.go Run                      # the same
+internal/couldyou/cli.go DefaultConfig           # it reads the environment: the smoke test runs it
+internal/couldyou/conn.go Error                  # it writes a field of the error
+internal/invite/invite.go PayloadType            # it returns a constant
+internal/runner/verify.go Error                  # it writes a field of the error
+internal/store/store.go Error                    # it writes a field of the error
+internal/verbs/normalize.go readBuiltin          # it has no statement, on purpose: `read` and the others need no check

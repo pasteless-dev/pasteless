@@ -211,3 +211,30 @@ func hasKnown(r *Result) bool {
 	}
 	return false
 }
+
+// `hash -p` sets the path of a program, and `mapfile -C` runs a callback. The rules cannot read
+// them. The other uses of the two builtins are not a problem.
+func TestHashAndMapfile(t *testing.T) {
+	for _, c := range []struct {
+		command string
+		why     string // "": the rules can read the command
+	}{
+		{"hash", ""},
+		{"hash -r", ""},
+		{"hash ls", ""},
+		{"hash -p /tmp/ls ls", "it can set the path of a program"},
+		{"hash $name", "it can set the path of a program"},
+		{"mapfile -t lines < file", ""},
+		{"mapfile -C callback -c 1 lines", "it runs a callback"},
+		{"readarray -tC callback lines", "it runs a callback"},
+	} {
+		r := Analyze(c.command, nil)
+		f, unknown := r.FirstUnknown()
+		if c.why == "" && (unknown || !r.Classified) {
+			t.Errorf("%q: %+v", c.command, f)
+		}
+		if c.why != "" && (!unknown || f.Why != c.why) {
+			t.Errorf("%q: %+v, want the reason %q", c.command, f, c.why)
+		}
+	}
+}

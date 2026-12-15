@@ -51,6 +51,9 @@ safe is not allowed.
   each item, with a link to the place that explains it.
 - `packaging/`: the scripts that build the `.deb` and `.rpm` files (ADR 0033, 0040).
 - `test/smoke.sh`: a test in a real terminal (tmux). CI runs it.
+- `test/untested.sh`: checks that every function runs in at least one test. A
+  function that no test runs is deleted or tested. `test/untested.txt` lists the
+  few exceptions, with the reason. CI runs it in the job where no test skips.
 - `examples/`: small programs that show how to use the protocol, for example
   an advice command.
 

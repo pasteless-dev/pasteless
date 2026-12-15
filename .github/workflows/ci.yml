@@ -104,9 +104,14 @@ jobs:
           SANDBOX_LAYER: ${{ matrix.layer }}
         run: |
           set -o pipefail
-          go test -count=1 -v ./... 2>&1 | tee "$RUNNER_TEMP/test.log"
+          go test -count=1 -v -coverpkg=./... -coverprofile="$RUNNER_TEMP/cover.out" ./... 2>&1 | tee "$RUNNER_TEMP/test.log"
       - name: no test skipped because bwrap does not work
         run: "! grep -E 'bwrap does not work' \"$RUNNER_TEMP/test.log\""
+      # The check needs a job where no test skips: this leg has the newest bwrap and its layer.
+      # Every function runs in a test, or test/untested.txt has it.
+      - name: every function runs in a test
+        if: matrix.layer == 'yes'
+        run: test/untested.sh "$RUNNER_TEMP/cover.out"
 
   # The programs in a real terminal (tmux): the key s starts a runner, a command gets
   # approved, and q stops everything. The Go tests drive the model of the UI, not
