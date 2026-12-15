@@ -3,6 +3,7 @@ package approval
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"net"
@@ -72,6 +73,8 @@ type lab struct {
 	relayDone chan struct{}
 
 	dev string // the ID of the runner of startWithRunner: the ID of its key (ADR 0048)
+
+	relays string // the list of relays of the UI and of the runner. "": the address of the relay
 }
 
 // tuiDriver runs a model of the TUI with no terminal. It runs the commands of
@@ -149,8 +152,10 @@ func (l *lab) restartRelay() {
 	l.mu.Unlock()
 }
 
+func (l *lab) list() []relaynet.Entry { return relaynet.MustParseList(cmp.Or(l.relays, l.addr)) }
+
 func (l *lab) options() Options {
-	return Options{DataDir: l.dataDir, Relays: relaynet.MustParseList(l.addr), In: strings.NewReader(""), Out: l.out,
+	return Options{DataDir: l.dataDir, Relays: l.list(), In: strings.NewReader(""), Out: l.out,
 		Wd: "/tmp", Settle: 15 * time.Second}
 }
 
@@ -181,9 +186,10 @@ func (l *lab) startWithRunner(o Options) {
 func (l *lab) serve(id string) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	list := l.list()
 	go func() {
 		defer close(done)
-		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, Relays: relaynet.MustParseList(l.addr),
+		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, Relays: list,
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: l.t.Logf,
 			AuditLog: "off"})
 		if err != nil {
@@ -210,9 +216,6 @@ func (l *lab) run(ctx context.Context, o Options) error {
 		return err
 	}
 	defer done()
-	if err := u.connect(true); err != nil {
-		return err
-	}
 	nb := &noticeBuffer{}
 	u.o.Out = nb // as runTUI does: what the UI prints goes to the status line
 	m := newTUIModel(u, nb, io.Discard)
@@ -336,8 +339,13 @@ func (l *lab) joinAs(suggestion string, answer func(), want string) string {
 }
 
 func (l *lab) couldyou(args ...string) (string, string, int) {
+	return l.couldyouOn(l.addr, args...)
+}
+
+// couldyouOn runs couldyou with this list of relays.
+func (l *lab) couldyouOn(relays string, args ...string) (string, string, int) {
 	var out, errb bytes.Buffer
-	code := couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: l.reqDir, Relays: relaynet.MustParseList(l.addr), Every: 20 * time.Millisecond})
+	code := couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: l.reqDir, Relays: relaynet.MustParseList(relays), Every: 20 * time.Millisecond})
 	return out.String(), errb.String(), code
 }
 
@@ -361,9 +369,13 @@ type result struct {
 }
 
 func (l *lab) asyncCouldyou(args ...string) chan result {
+	return l.asyncCouldyouOn(l.addr, args...)
+}
+
+func (l *lab) asyncCouldyouOn(relays string, args ...string) chan result {
 	ch := make(chan result, 1)
 	go func() {
-		o, e, c := l.couldyou(args...)
+		o, e, c := l.couldyouOn(relays, args...)
 		ch <- result{o, e, c}
 	}()
 	return ch
@@ -663,5 +675,62 @@ func TestTheEndOfTheUIStopsTheRunnersThatItStarted(t *testing.T) {
 	done()
 	if stopped != 2 {
 		t.Errorf("the UI stopped %d of its 2 runners", stopped)
+	}
+}
+
+// The UI connects to every relay of the list, and a relay that does not run does not stop it
+// (ADR 0054). A runner on two relays gets a request through the second one, and the review comes
+// through both relays: the UI shows it once, and the output goes back on the second relay.
+func TestTheUIConnectsToEveryRelay(t *testing.T) {
+	l := newLab(t)
+	r2, err := relaynet.Listen("127.0.0.1:0", relay.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r2.Serve(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); r2.Close(); <-done })
+	l.relays = "127.0.0.1:1," + l.addr + "," + r2.Addr() // the first one does not run
+	l.startWithRunner(l.options())
+	l.join()
+
+	res := l.asyncCouldyouOn(r2.Addr(), "echo", "hello")
+	waitReview(t, l, res, "a approve")
+	time.Sleep(200 * time.Millisecond) // the review of the other relay
+	l.key("a")
+	r := get(t, res)
+	if r.out != "hello\n" || r.errs != "" || r.code != 0 {
+		t.Fatalf("%+v", r)
+	}
+	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.screen(), "Approved "+l.dev+":1.") })
+	if strings.Contains(l.screen(), "new review") {
+		t.Errorf("the UI shows the review twice:\n%s", l.screen())
+	}
+}
+
+// A relay that does not run gets one line, and the UI works with the others. A list where no local
+// relay runs is an error, and the line is the answer of that relay.
+func TestALinkThatFailsSaysSo(t *testing.T) {
+	l := newLab(t)
+	o := l.options()
+	o.Relays = relaynet.MustParseList("127.0.0.1:1," + l.addr)
+	u, _, done, err := open(context.Background(), o, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	var lines []string
+	waitFor(t, "the line about the relay that does not run", func() bool {
+		lines = append(lines, u.linkNotes.take()...)
+		return len(lines) > 0
+	})
+	if len(lines) != 1 || !strings.Contains(lines[0], "127.0.0.1:1") {
+		t.Errorf("lines: %q", lines)
+	}
+
+	o.Relays = relaynet.MustParseList("127.0.0.1:1")
+	if _, _, _, err := open(context.Background(), o, true); err == nil || !strings.Contains(err.Error(), "cannot connect to the relay at 127.0.0.1:1") {
+		t.Errorf("the error of the UI with no relay: %v", err)
 	}
 }

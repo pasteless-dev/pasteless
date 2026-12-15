@@ -79,7 +79,7 @@ func TestAutoDeclinesAtStrongReject(t *testing.T) {
 func TestAutoOffWaitsForTheUser(t *testing.T) {
 	h := newTUIHarness(t)
 	h.frames()
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}))
 	h.frames()
 	h.mustContain("Auto-follow advice: off")
 	h.review(advice("reject", "strong", true, "strong"))
@@ -172,7 +172,7 @@ func TestMinusStopsAnApprovalAtOnce(t *testing.T) {
 func TestAutoWriteIsOneStep(t *testing.T) {
 	h := newTUIHarness(t)
 	h.level(h.w.dev, autoAcceptRead)
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}))
 	h.frames()
 	h.review(func(rv *protocol.Review) {
 		advice("accept", "strong", true, "strong")(rv)
@@ -279,7 +279,7 @@ func TestAutoLevelsAreForEachRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.level(h.w.dev, autoAcceptRead)
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev, pid}}}})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev, pid}}}))
 	h.frames()
 	// The screen shows dev, and the status line is about dev only.
 	h.mustContain("runner "+h.w.dev+", 1 of 2", "Auto-follow advice: strong reject, strong accept on readonly commands")
@@ -291,7 +291,7 @@ func TestAutoLevelsAreForEachRunner(t *testing.T) {
 		advice("accept", "strong", true, "strong")(rv)
 		allowed(rv)
 	})
-	h.update(frameMsg{&protocol.Frame{Sealed: s}})
+	h.update(h.frame(&protocol.Frame{Sealed: s}))
 	h.advance(10 * time.Second)
 	if ds := h.decisions(); len(ds) != 0 {
 		t.Fatalf(pid+" followed the level of "+h.w.dev+": %+v", ds)
@@ -338,7 +338,7 @@ func TestAutoKeysAreTextInAPrompt(t *testing.T) {
 
 func TestSettingsLineAtEachLevel(t *testing.T) {
 	h := newTUIHarness(t)
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}))
 	h.frames()
 	for lvl, want := range map[autoLevel]string{
 		autoOff:         "Auto-follow advice: off",

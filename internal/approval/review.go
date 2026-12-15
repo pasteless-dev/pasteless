@@ -23,6 +23,7 @@ type Review struct {
 	// Advisor is the name of the advisor that gave the advice, from the keyring. "": the advice has
 	// none, or the keyring of this device does not list the advisor.
 	Advisor string
+	from    *link // the link where the review came: the decision goes back on it. nil: none
 }
 
 // VerifyReview opens a sealed review with the device key and checks it

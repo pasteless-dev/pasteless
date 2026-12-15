@@ -56,9 +56,8 @@ programs.
 | Flood limits: a way to show the pin of a keyring, for `pasteless relay --allow-pin` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 | `pasteless relay` must refuse a `--listen` address that is not on loopback when it has no `--allow-pin` or `--personal` | [design 2.4](design.md#24-the-relay) | v1 |
 | Decide if a keyring chain needs a signed checkpoint, because it only grows and a large organization can reach `maxChainBytes` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
-| Build ADR 0053: the approval UI opens one connection for each organization of a server | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
+| Build ADR 0053 in the approval UI: one connection for each organization. The UI has one for the personal organization on each entry. A shared organization needs its chain, the check of its reviews and its keyring uploads | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
 | Confine a requester to one organization: a policy does not limit one requester of a user | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) (Consequences) | later |
-| Build ADR 0054, what is left: the approval UI connects to every entry (it uses the first `host:port` entry now, see `relaynet.Local`). The list, the WebSocket, `join`, `couldyou`, the runner, the advisor and the programs that the UI starts are built | [ADR 0054](decisions/0054-transport-to-a-server.md) | v1 |
 | Build ADR 0053 in `couldyou`: `--on` finds the organization of an environment in the kept keyrings, and a miss fetches all organizations. A connection to a server names the pin of the invite now | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
 | Transport to a server: how a server learns a new organization (the first upload) | [ADR 0054](decisions/0054-transport-to-a-server.md) (Consequences) | v1 |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |

@@ -1,7 +1,6 @@
 package relaynet
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -68,20 +67,6 @@ func Join(list []Entry) string {
 		raw = append(raw, e.raw)
 	}
 	return strings.Join(raw, ",")
-}
-
-// Local returns the first entry of the list that is not a server, as text. The approval UI
-// connects to this relay only.
-//
-// TODO: ADR 0053 says that the UI opens one connection for each organization, on each entry.
-// docs/todo.md has the row.
-func Local(list []Entry) (string, error) {
-	for _, e := range list {
-		if !e.IsServer() {
-			return e.raw, nil
-		}
-	}
-	return "", errors.New("PASTELESS_RELAY: no entry is a host:port or a tls://host:port")
 }
 
 func parseEntry(raw string) (Entry, error) {

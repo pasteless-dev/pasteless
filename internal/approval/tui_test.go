@@ -37,10 +37,14 @@ type tuiHarness struct {
 	m    *tuiModel
 	nb   *noticeBuffer
 	out  *bytes.Buffer // the terminal
+	link *link         // the only link of the UI
 	mu   sync.Mutex
 	sent []*protocol.Frame
 	now  time.Time
 }
+
+// frame makes the message of a frame that came on the link of the harness.
+func (h *tuiHarness) frame(f *protocol.Frame) tea.Msg { return frameMsg{f, h.link} }
 
 func newTUIHarness(t *testing.T) *tuiHarness {
 	t.Helper()
@@ -62,14 +66,15 @@ func newTUIHarness(t *testing.T) *tuiHarness {
 			}
 		}
 	}()
-	u := &UI{o: Options{Out: h.nb, Now: func() time.Time { return h.now }}, st: w.st, id: w.id, nc: client,
+	h.link = &link{nc: client}
+	u := &UI{o: Options{Out: h.nb, Now: func() time.Time { return h.now }}, st: w.st, id: w.id, links: []*link{h.link},
 		inv: invite.NewInviter(func() time.Time { return h.now })}
 	h.m = newTUIModel(u, h.nb, h.out)
 	h.m.width, h.m.height = 260, 30
 	// The tests of the keys decide by hand. The tests of tui_auto_test.go set the levels.
 	h.m.levels[h.w.dev] = autoOff
 	// The UI knows that the runner dev is online, as it does after its start.
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}))
 	h.frames()
 	return h
 }
@@ -137,7 +142,7 @@ func (h *tuiHarness) review(mutate func(*protocol.Review)) {
 			mutate(rv)
 		}
 	})
-	h.update(frameMsg{&protocol.Frame{Sealed: s}})
+	h.update(h.frame(&protocol.Frame{Sealed: s}))
 }
 
 func adviceOf(rec, strength string) func(*protocol.Review) {
@@ -323,14 +328,14 @@ func TestTUITabGoesToTheNextRunnerAndNToTheNextReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.m.levels[pid] = autoOff
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev, pid}}}})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev, pid}}}))
 	h.frames()
 	h.mustContain("runner "+h.w.dev+", 1 of 2 · tab: next", "Nothing is waiting on "+h.w.dev+".")
 	// A review of prod arrives while the screen shows dev: it does not take the screen.
 	s := h.w.review(prod, pid, []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
 		rv.Expires, rv.Why, rv.Command = h.now.Add(time.Hour), "x", "systemctl status web"
 	})
-	h.update(frameMsg{&protocol.Frame{Sealed: s}})
+	h.update(h.frame(&protocol.Frame{Sealed: s}))
 	h.mustContain("runner "+h.w.dev+", 1 of 2 · tab: next · n: "+pid+" has a review", "Nothing is waiting on "+h.w.dev+".")
 	h.mustNotContain("systemctl status web")
 	h.mustContain("n next review", "tab next runner")
@@ -377,7 +382,7 @@ func TestTUIAReviewThatIsNotValidIsIgnored(t *testing.T) {
 	h := newTUIHarness(t)
 	other := newReviewWorld(t) // another runner key and another device
 	s := other.review(other.runner, other.dev, []protocol.KeyID{other.id.Device.KeyID()}, nil)
-	h.update(frameMsg{&protocol.Frame{Sealed: s}})
+	h.update(h.frame(&protocol.Frame{Sealed: s}))
 	h.mustContain("Nothing is waiting on "+h.w.dev, "I ignored a review that is not valid")
 }
 
@@ -426,11 +431,11 @@ func TestTUITextOfAnAgentOrAHostIsMadeSafe(t *testing.T) {
 
 func TestTUIWhoShowsTheKeyrings(t *testing.T) {
 	h := newTUIHarness(t)
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{}}})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{}}))
 	h.key("w")
 	h.mustContain("Who is in your keyrings", "Runners", h.w.dev, "offline", "Devices", "laptop", "(this device)",
 		"Agents", "Members", "alice", "roles: admin", "Advisors", "none: the keyring has no list of advisors")
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}))
 	h.mustContain("online")
 	h.mustNotContain("offline")
 	h.key("esc")
@@ -441,7 +446,7 @@ func TestTUIWhoShowsTheKeyrings(t *testing.T) {
 func TestTUIWatchesEachRunnerOnce(t *testing.T) {
 	h := newTUIHarness(t)
 	h.frames()
-	online := frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev, "prod"}}}}
+	online := h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev, "prod"}}})
 	h.update(online)
 	h.update(online)
 	var watched []string
@@ -604,7 +609,7 @@ func TestTUISaysWhenTheAgentGaveNoReason(t *testing.T) {
 
 func TestKeySStartsARunner(t *testing.T) {
 	h := newTUIHarness(t)
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{}}}}) // dev is gone
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{}}})) // dev is gone
 	h.m.u.o.Wd = "/tmp"
 	h.m.u.o.Settle = 5 * time.Second
 	if text := strings.Join(h.m.bodyLines(), "\n"); !strings.Contains(text, "No runner is online.") || !strings.Contains(text, "Press s to start one in /tmp.") {
@@ -646,7 +651,7 @@ func TestKeySStartsARunner(t *testing.T) {
 		t.Errorf("stops: %d", len(h.m.u.stops))
 	}
 	// With a runner online, the key does nothing.
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{gotName}}}})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{gotName}}}))
 	if c := h.key("s"); c != nil || h.m.starting {
 		t.Error("a start while a runner is online")
 	}
@@ -654,7 +659,7 @@ func TestKeySStartsARunner(t *testing.T) {
 
 func TestTheHintWrapsALongDirectory(t *testing.T) {
 	h := newTUIHarness(t)
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{}}}})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{}}}))
 	h.m.width = 60
 	h.m.u.o.Wd = "/srv/" + strings.Repeat("project-", 12) + "end"
 	text := strings.ReplaceAll(strings.Join(h.m.bodyLines(), ""), " ", "")

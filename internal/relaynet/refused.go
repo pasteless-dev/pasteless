@@ -46,6 +46,10 @@ func (a *allRefused) Error() string {
 	return ErrNoRelay.Error() + ": " + strings.Join(answers, "; ")
 }
 
+// NoRelay is the error of a program that tried every entry of the list and has no connection:
+// errs[i] is the answer of list[i]. It is the same error as the one of Each.
+func NoRelay(list []Entry, errs []error) error { return &allRefused{list, errs} }
+
 // Each calls f for each entry in order, until f returns nil or an error that is not a
 // refusal. When every entry refuses, it returns an error that lists the answer of each entry.
 func Each(list []Entry, f func(Entry) error) error {
