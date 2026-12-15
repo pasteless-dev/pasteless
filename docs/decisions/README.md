@@ -63,4 +63,5 @@ wins.
 | [0051](0051-flood-limits-at-the-relay.md) | Limits against a flood at the relay | accepted |
 | [0052](0052-invite-names-the-organization.md) | The invite names the organization to connect to | accepted |
 | [0053](0053-one-connection-for-each-organization.md) | One connection for each organization | accepted (0054 changes the connections of a runner and an advisor) |
-| [0054](0054-transport-to-a-server.md) | The transport to a server | accepted |
+| [0054](0054-transport-to-a-server.md) | The transport to a server | accepted (0055 changes the connections of a runner and an advisor) |
+| [0055](0055-one-relay-for-runner-and-advisor.md) | A runner and an advisor use one relay | accepted |

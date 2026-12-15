@@ -74,7 +74,8 @@ type lab struct {
 
 	dev string // the ID of the runner of startWithRunner: the ID of its key (ADR 0048)
 
-	relays string // the list of relays of the UI and of the runner. "": the address of the relay
+	relays      string // the list of relays of the UI. "": the address of the relay
+	runnerRelay string // the relay of the runner: one (ADR 0055). "": the address of the relay
 }
 
 // tuiDriver runs a model of the TUI with no terminal. It runs the commands of
@@ -186,10 +187,10 @@ func (l *lab) startWithRunner(o Options) {
 func (l *lab) serve(id string) func() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	list := l.list()
+	relay := relaynet.MustParseList(cmp.Or(l.runnerRelay, l.addr))[0]
 	go func() {
 		defer close(done)
-		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, Relays: list,
+		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, Relay: relay,
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: l.t.Logf,
 			AuditLog: "off"})
 		if err != nil {
@@ -679,8 +680,8 @@ func TestTheEndOfTheUIStopsTheRunnersThatItStarted(t *testing.T) {
 }
 
 // The UI connects to every relay of the list, and a relay that does not run does not stop it
-// (ADR 0054). A runner on two relays gets a request through the second one, and the review comes
-// through both relays: the UI shows it once, and the output goes back on the second relay.
+// (ADR 0054). A runner is on one relay, the second one (ADR 0055). A request comes through it, the
+// review comes through its link, and the output goes back on it.
 func TestTheUIConnectsToEveryRelay(t *testing.T) {
 	l := newLab(t)
 	r2, err := relaynet.Listen("127.0.0.1:0", relay.Config{})
@@ -692,21 +693,18 @@ func TestTheUIConnectsToEveryRelay(t *testing.T) {
 	go func() { r2.Serve(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); r2.Close(); <-done })
 	l.relays = "127.0.0.1:1," + l.addr + "," + r2.Addr() // the first one does not run
+	l.runnerRelay = r2.Addr()
 	l.startWithRunner(l.options())
 	l.join()
 
 	res := l.asyncCouldyouOn(r2.Addr(), "echo", "hello")
 	waitReview(t, l, res, "a approve")
-	time.Sleep(200 * time.Millisecond) // the review of the other relay
 	l.key("a")
 	r := get(t, res)
 	if r.out != "hello\n" || r.errs != "" || r.code != 0 {
 		t.Fatalf("%+v", r)
 	}
 	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.screen(), "Approved "+l.dev+":1.") })
-	if strings.Contains(l.screen(), "new review") {
-		t.Errorf("the UI shows the review twice:\n%s", l.screen())
-	}
 }
 
 // A relay that does not run gets one line, and the UI works with the others. A list where no local

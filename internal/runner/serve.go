@@ -10,7 +10,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/audit"
@@ -23,11 +22,11 @@ import (
 
 // ServeOptions are the settings of `pasteless serve` (design 2.1, ADR 0012).
 type ServeOptions struct {
-	ID          string           // the key ID of the runner. "": the runner of this directory, or a new runner (ADR 0048)
-	DataDir     string           // "": the default (ADR 0010)
-	Relays      []relaynet.Entry // the relays, in the order of PASTELESS_RELAY (ADR 0054)
-	LocalPolicy string           // the path of a local policy file that narrows the policy
-	RunTimeout  time.Duration    // the time limit of a command
+	ID          string         // the key ID of the runner. "": the runner of this directory, or a new runner (ADR 0048)
+	DataDir     string         // "": the default (ADR 0010)
+	Relay       relaynet.Entry // the relay of the runner: one (ADR 0055)
+	LocalPolicy string         // the path of a local policy file that narrows the policy
+	RunTimeout  time.Duration  // the time limit of a command
 	// AdviceTimeout is how long the runner waits for advice. 0: DefaultAdviceTimeout.
 	AdviceTimeout time.Duration
 	AuditLog      string // where the audit log goes (ADR 0030): "" (syslog, or stderr), syslog, stderr, file:PATH or off
@@ -300,20 +299,12 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		o.logf("runner: %d requests did not finish before the last stop: they have the status ignored", len(ignored))
 	}
 
-	// The runner connects to every relay of the list, each one alone (ADR 0054).
-	hub := NewHub(core, keys, o.Logf)
-	go hub.Work(ctx)
-	o.logf("runner: %q serves %s", env, relaynet.Join(o.Relays))
-	var wg sync.WaitGroup
-	for i, e := range o.Relays {
-		loop := &Loop{Hub: hub, Rank: i, Dial: func() (net.Conn, error) {
-			// The chains make the key of the runner known to the relay (ADR 0049).
-			return relaynet.ConnectEntry(e, keys.Org().Pin(), protocol.RoleRunner, key.Signer(), keys.Upload())
-		}}
-		wg.Go(func() { relaynet.Keep(ctx, e, "runner", o.logf, loop.Run) })
-	}
-	wg.Wait()
-	return nil
+	loop := &Loop{Core: core, Keys: keys, Logf: o.Logf, Dial: func() (net.Conn, error) {
+		// The chains make the key of the runner known to the relay (ADR 0049).
+		return relaynet.ConnectEntry(o.Relay, keys.Org().Pin(), protocol.RoleRunner, key.Signer(), keys.Upload())
+	}}
+	o.logf("runner: %q serves %s", env, o.Relay)
+	return relaynet.Keep(ctx, o.Relay, "runner", o.logf, loop.Run)
 }
 
 // waitForKey waits until the organization keyring has the key of this runner

@@ -48,10 +48,26 @@ func ParseList(s string) ([]Entry, error) {
 }
 
 // List returns the relays of PASTELESS_RELAY, or of DefaultList when it is not set.
-func List() ([]Entry, error) {
+func List() ([]Entry, error) { return fromEnv(DefaultList) }
+
+// One returns the relay of PASTELESS_RELAY for a runner and an advisor, which use one relay
+// (ADR 0055). It is DefaultAddr when the variable is not set. A list of more than one entry is
+// an error that names the command, for example "serve".
+func One(command string) (Entry, error) {
+	list, err := fromEnv(DefaultAddr)
+	if err != nil {
+		return Entry{}, err
+	}
+	if len(list) != 1 {
+		return Entry{}, fmt.Errorf("%s accepts one relay, and PASTELESS_RELAY has %d entries", command, len(list))
+	}
+	return list[0], nil
+}
+
+func fromEnv(def string) ([]Entry, error) {
 	s := os.Getenv("PASTELESS_RELAY")
 	if s == "" {
-		s = DefaultList
+		s = def
 	}
 	list, err := ParseList(s)
 	if err != nil {

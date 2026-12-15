@@ -111,7 +111,7 @@ func TestTheUIConnectsToAServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.dev = rd.Name
-	l.relays = url // the runner is on the server only
+	l.runnerRelay = url // the runner is on the server only
 	l.serve(l.dev)
 	waitFor(t, "public.json", func() bool { _, err := os.Stat(filepath.Join(rd.Path, "public.json")); return err == nil })
 	l.relays = l.addr + "," + url // the UI is on both

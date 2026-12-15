@@ -88,10 +88,10 @@ func open(ctx context.Context, o Options, review bool) (*UI, context.Context, fu
 		o.Wd = wd
 	}
 	if o.Spawn == nil {
-		o.Spawn = SpawnProcess(o.DataDir, relaynet.Join(o.Relays))
+		o.Spawn = SpawnProcess(o.DataDir, childRelay(o.Relays))
 	}
 	if o.SpawnAdvisor == nil {
-		o.SpawnAdvisor = SpawnAdvisorProcess(o.DataDir, relaynet.Join(o.Relays), o.ModelURL)
+		o.SpawnAdvisor = SpawnAdvisorProcess(o.DataDir, childRelay(o.Relays), o.ModelURL)
 	}
 	if o.Models == nil {
 		o.Models = func(ctx context.Context) ([]string, error) {
@@ -417,12 +417,10 @@ func (u *UI) decide(r *Review, approve bool) error {
 		return err
 	}
 	f := &protocol.Frame{Decision: &protocol.DecisionFrame{Env: r.Msg.Env, Envelope: env}}
-	// The decision goes back on the relay of the review. When that link is down, it goes on the
-	// others: the runner can have a connection on each relay.
-	if r.from == nil || r.from.send(f) != nil {
-		if err := u.broadcast(f); err != nil {
-			return err
-		}
+	// The decision goes back on the relay of the review. A runner is on one relay (ADR 0055), so
+	// the other relays cannot take it: when that link is down, the decision fails.
+	if err := r.from.send(f); err != nil {
+		return err
 	}
 	u.printf("%s %s.\n", word, r.Msg.ID)
 	return nil

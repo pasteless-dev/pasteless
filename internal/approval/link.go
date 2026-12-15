@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
@@ -28,9 +27,6 @@ type link struct {
 	once     sync.Once
 	settled  chan struct{}
 	firstErr error
-
-	// unknown is true when the server said that it does not know the organization.
-	unknown atomic.Bool
 }
 
 func newLink(e relaynet.Entry) *link { return &link{e: e, settled: make(chan struct{})} }
@@ -94,24 +90,15 @@ func (u *UI) startLinks(ctx context.Context) error {
 	for _, l := range u.links {
 		wg.Go(func() {
 			defer l.settle(errors.New("the link stopped"))
-			run := func(ctx context.Context) error {
-				err := u.session(ctx, l)
-				if errors.Is(err, relaynet.ErrUnknownOrg) {
-					l.unknown.Store(true)
-				}
-				return err
-			}
+			run := func(ctx context.Context) error { return u.session(ctx, l) }
 			if !u.review {
 				_ = run(ctx)
 				return
 			}
-			logf := func(format string, a ...any) {
-				// A user who did not log in has no organization on the server: no line for it.
-				if !l.unknown.Load() {
-					fmt.Fprintf(&u.linkNotes, format+"\n", a...)
-				}
-			}
-			relaynet.Keep(ctx, l.e, "pasteless", logf, run)
+			logf := func(format string, a ...any) { fmt.Fprintf(&u.linkNotes, format+"\n", a...) }
+			// A server that does not know the organization stops the link with no line: a user
+			// who did not log in has no organization there.
+			_ = relaynet.Keep(ctx, l.e, "pasteless", logf, run)
 		})
 	}
 	go func() { wg.Wait(); close(u.frames) }()
@@ -133,6 +120,17 @@ func (u *UI) startLinks(ctx context.Context) error {
 		errs[i] = l.firstErr
 	}
 	return relaynet.NoRelay(u.o.Relays, errs)
+}
+
+// childRelay is the relay of the runner and the advisor that the UI starts (ADR 0055): the first
+// entry that is not a server. "": the list has none.
+func childRelay(list []relaynet.Entry) string {
+	for _, e := range list {
+		if !e.IsServer() {
+			return e.String()
+		}
+	}
+	return ""
 }
 
 // dial connects to the relay of the link, and starts it first when this program may. The chain of

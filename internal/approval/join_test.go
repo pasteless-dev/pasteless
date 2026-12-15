@@ -29,7 +29,7 @@ func (l *lab) serveOn(data, id string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() {
-		served <- runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: data, Relays: relaynet.MustParseList(l.addr),
+		served <- runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: data, Relay: relaynet.MustParseList(l.addr)[0],
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond,
 			AuditLog: "off"})
 	}()

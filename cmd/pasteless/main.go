@@ -144,6 +144,16 @@ func personalPins() []protocol.Hash {
 	return pins
 }
 
+// oneRelay returns the relay of a runner and an advisor, which use one relay (ADR 0055). It stops
+// the program when PASTELESS_RELAY is not one valid entry. command is "serve" or "advisor".
+func oneRelay(command string) relaynet.Entry {
+	e, err := relaynet.One(command)
+	if err != nil {
+		log.Fatalf("pasteless: %v", err)
+	}
+	return e
+}
+
 // relays returns the relays of PASTELESS_RELAY. It stops the program when the list is not valid.
 func relays() []relaynet.Entry {
 	list, err := relaynet.List()
