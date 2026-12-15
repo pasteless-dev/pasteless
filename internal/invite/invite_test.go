@@ -588,3 +588,15 @@ func FuzzParseInvite(f *testing.F) {
 		}
 	})
 }
+
+// RelayPin is the organization that a connection to a server names: `connect` when the invite
+// has one (a requester, a device), else `pin`, which is the keyring of an organization.
+func TestRelayPin(t *testing.T) {
+	user, org := hash("a"), hash("b")
+	if got := (&Invite{Kind: KindRequester, Pin: user, Connect: &org}).RelayPin(); got != org {
+		t.Errorf("requester: %s", got)
+	}
+	if got := (&Invite{Kind: KindRunner, Pin: org}).RelayPin(); got != org {
+		t.Errorf("runner: %s", got)
+	}
+}

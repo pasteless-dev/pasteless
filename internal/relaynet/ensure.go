@@ -28,9 +28,6 @@ func canDial(addr string) bool {
 // The relay is a child process of the caller, and it stops when the caller stops
 // (package parent). The function keeps the pipe open for the life of the process.
 func EnsureRunning(addr, dataDir string) error {
-	if addr == "" {
-		addr = Address()
-	}
 	if canDial(addr) {
 		return nil
 	}

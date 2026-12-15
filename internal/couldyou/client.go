@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
@@ -20,13 +21,15 @@ const maxQuestions = 16
 
 // Client is one run of couldyou.
 type Client struct {
-	Dir  string           // the requester directory
-	Addr string           // the address of the relay ("": relay.Address())
-	Now  func() time.Time // nil: the real clock
+	Dir    string           // the requester directory
+	Relays []relaynet.Entry // the relays, in the order of PASTELESS_RELAY (ADR 0054)
+	Now    func() time.Time // nil: the real clock
 
 	cache store.ChainCache
 	key   *store.KeyPair
 	conn  *conn
+	entry relaynet.Entry // the relay of this attempt
+	pin   protocol.Hash  // the organization that a connection to a server names (ADR 0053)
 
 	questions int
 	users     map[protocol.Hash]*keyring.UserChain
@@ -61,6 +64,7 @@ func (c *Client) now() time.Time {
 }
 
 func (c *Client) init() {
+	c.questions = 0
 	c.cache = store.ChainCache{Dir: c.Dir}
 	c.users = map[protocol.Hash]*keyring.UserChain{}
 	c.orgs = map[protocol.Hash]*keyring.OrgChain{}
@@ -90,7 +94,33 @@ func (c *Client) loadState() (*store.RequesterFile, error) {
 		return nil, fail("%v", err)
 	}
 	c.key = k
+	c.pin = rf.Connect
 	return rf, nil
+}
+
+// onRelays calls f for each relay in order, until a relay does not refuse (ADR 0054). A relay
+// refuses when it does not run, when it does not accept the connection, and when it says
+// that the environment is offline. When every relay refuses, the error lists the answers.
+// With reject, its text starts with `rejected`, as for a request that did not run.
+func (c *Client) onRelays(reject bool, f func() (*Result, error)) (*Result, error) {
+	var res *Result
+	err := relaynet.Each(c.Relays, func(e relaynet.Entry) error {
+		c.entry = e
+		defer c.Close()
+		r, err := f()
+		if err == nil && r != nil && r.Reason == protocol.ErrOffline {
+			return relaynet.Refused(errors.New(reasons[r.Reason]))
+		}
+		res = r
+		return err
+	})
+	if errors.Is(err, relaynet.ErrNoRelay) {
+		if reject {
+			return nil, fail("rejected (%v)", err)
+		}
+		return nil, fail("%v", err)
+	}
+	return res, err
 }
 
 // connect opens the connection and sends hello. With proof, the requester proves
@@ -102,9 +132,9 @@ func (c *Client) connect(proof bool) error {
 	if proof {
 		signer = c.key.Signer()
 	}
-	nc, err := dial(c.Addr, signer)
+	nc, err := dial(c.entry, c.pin, signer)
 	if err != nil {
-		return fail("%v", err)
+		return err // a refusal: onRelays goes on to the next relay
 	}
 	c.conn = nc
 	known := []protocol.KeyringRef{}
@@ -222,6 +252,13 @@ func (c *Client) refreshOrg(pin protocol.Hash) (*keyring.OrgChain, error) {
 	ch, err := c.cache.LoadOrgChain(pin, c.userLookup)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fail("%v", err)
+	}
+	if c.entry.IsServer() && pin != c.pin { // the server has the keyring of its organization only
+		if ch == nil {
+			return nil, errUnknownKeyring
+		}
+		c.orgs[pin] = ch
+		return ch, nil
 	}
 	after := 0
 	if ch != nil {

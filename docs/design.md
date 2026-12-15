@@ -248,7 +248,7 @@ machines: it forwards messages that it cannot read, make or change.
 
 ```
  sandbox A ── couldyou ──▶ ┐
- sandbox B ── couldyou ──▶ │   127.0.0.1:7785    ┌──────────────────┐
+ sandbox B ── couldyou ──▶ │   localhost:7785    ┌──────────────────┐
  runner chmd@laptop-3f9a1c ─▶ ├──── TCP ─────▶ │      relay       │
  runner chmd@laptop-8b2e07 ─▶ │                 └──────────────────┘
  approval UI ─────────────▶ │
@@ -273,14 +273,17 @@ machines: it forwards messages that it cannot read, make or change.
   A `couldyou` sends no chains. After a restart, the relay answers it
   `unknown-key` until a runner or an approval UI of its group has connected
   again and sent the chains.
-- **One TCP port.** The default address is `127.0.0.1:7785`. The port is PSTL on
+- **One TCP port.** The default address is `localhost:7785`. The port is PSTL on
   a phone keyboard. IANA lists it as unassigned [checked 2026-12-09]. The
   client and the relay hold the address in one place. `PASTELESS_RELAY` is a
   list of relays for a client, separated by commas, with the default
   `localhost:7785,https://pasteless.dev` (ADR 0054). `host:port` is plain TCP.
   `tls://host:port` is TLS, verified with the system roots. `https://host` is a
-  server. `pasteless relay --listen ADDR` makes a
-  relay listen on another address. The relay has no TLS and no certificate.
+  server. A list that is not valid stops the program with a line that names the
+  entry. `pasteless relay --listen ADDR` makes a relay listen on another
+  address. The relay has no TLS and no certificate. It accepts `auth` for the
+  address that it listens on, and for the name that was given to it, so a client
+  can dial `localhost:7785`.
 - **Each connection proves a key (ADR 0049, ADR 0046).** The relay sends a
   `challenge` frame first. A client with a key sends the chains of its keyrings
   that the relay may not have, and then `auth`: a signature over the challenge,
@@ -967,7 +970,9 @@ couldyou --help
   local environment does not wait for the server. A relay that is not running
   counts as a refusal. It may skip an entry that it knows cannot accept the
   request. It must not skip any other entry. When all refuse, the error lists the
-  answer of each relay. The sandbox must let `couldyou` reach them (section 3.5).
+  answer of each relay. With one relay, the error is its answer. The sandbox must
+  let `couldyou` reach them (section 3.5). `couldyou --environments` asks every
+  relay, and an environment is online when one relay says so.
 - Without `--on`, the request goes to the environment that the invite
   named when the requester joined. With `--on`, `couldyou` finds the
   organization of the environment in the keyrings that it keeps, and connects to
@@ -1250,8 +1255,9 @@ The procedure:
    - the kind of key and, for a runner, the environment;
    - a one-time secret;
    - nothing about the transport. The joiner uses its own settings
-     (the local relay, or pasteless.dev), and the `join` carries the pin
-     of the keyring. The relay forwards the `join` to the approval UIs
+     (the relays of `PASTELESS_RELAY`, in order, as for a request: it goes to
+     the next relay when one does not run or has no approval UI), and the `join`
+     carries the pin of the keyring. The relay forwards the `join` to the approval UIs
      that are connected to it, and pasteless.dev forwards it to the
      approval UIs of the account that has this keyring;
    - for a requester, the environment that its requests go to when

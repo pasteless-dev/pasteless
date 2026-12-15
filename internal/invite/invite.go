@@ -68,6 +68,16 @@ type Invite struct {
 	Expires time.Time      `json:"expires"`
 }
 
+// RelayPin returns the pin of the organization that a server connection for this invite names
+// (ADR 0053): `connect` for a requester and a device, and `pin` for the other kinds, as `pin`
+// is the keyring of an organization.
+func (iv *Invite) RelayPin() protocol.Hash {
+	if iv.Connect != nil {
+		return *iv.Connect
+	}
+	return iv.Pin
+}
+
 func (*Invite) PayloadType() string { return "invite" } // not signed: it is not a message
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

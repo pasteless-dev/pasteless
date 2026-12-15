@@ -3,6 +3,7 @@ package couldyou
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/hpke"
 	"net"
 	"strings"
@@ -12,8 +13,10 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/protocol"
+	"github.com/pasteless-dev/pasteless/relay"
 )
 
 func TestJoinAndRun(t *testing.T) {
@@ -140,6 +143,81 @@ func TestOffline(t *testing.T) {
 	_, errs, code := w.couldyou("ls")
 	if errs != "couldyou: rejected (environment offline)\n" || code != NoResult {
 		t.Fatalf("stderr %q, exit %d", errs, code)
+	}
+}
+
+// relay2 starts a second relay that has the keyrings of the world, and no runner. The requester
+// is in the user keyring only after the join, so call it after w.join().
+func (w *world) relay2() string {
+	w.t.Helper()
+	r, err := relaynet.Listen("127.0.0.1:0", relay.Config{Logf: w.t.Logf})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Serve(ctx); close(done) }()
+	w.t.Cleanup(func() { cancel(); r.Close(); <-done })
+	nc, err := net.Dial("tcp", r.Addr())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { nc.Close() })
+	up := protocol.ChainFrames(w.id.User.Pin(), 1, w.id.User.Envelopes())
+	up = append(up, protocol.ChainFrames(w.id.Org.Pin(), 1, w.id.Org.Envelopes())...)
+	if err := relaynet.Start(nc, r.Addr(), protocol.RoleDevice, w.id.Device.Signer(), up); err != nil {
+		w.t.Fatal(err)
+	}
+	return r.Addr()
+}
+
+// A relay that does not run, and a relay that says the environment is offline, are refusals:
+// couldyou goes on to the next relay of the list (ADR 0054).
+func TestRelayList(t *testing.T) {
+	w := newWorld(t)
+	w.runner.connect()
+	w.join()
+	empty := w.relay2()
+	cfg := w.config()
+
+	cfg.Relays = relaynet.MustParseList("127.0.0.1:1," + empty + "," + w.addr)
+	var out, errb bytes.Buffer
+	if code := Execute(withWhy([]string{"ls"}), &out, &errb, cfg); code != 0 {
+		t.Fatalf("the third relay has the runner: %q exit %d", errb.String(), code)
+	}
+
+	cfg.Relays = relaynet.MustParseList("127.0.0.1:1," + empty)
+	out.Reset()
+	errb.Reset()
+	code := Execute(withWhy([]string{"ls"}), &out, &errb, cfg)
+	want := "couldyou: rejected (no relay accepted it: 127.0.0.1:1: cannot connect"
+	if code != NoResult || !strings.HasPrefix(errb.String(), want) || !strings.Contains(errb.String(), "; "+empty+": environment offline)") {
+		t.Fatalf("every relay refuses: %q exit %d", errb.String(), code)
+	}
+
+	// One relay: its own answer, as before.
+	cfg.Relays = relaynet.MustParseList(empty)
+	errb.Reset()
+	if Execute(withWhy([]string{"ls"}), &out, &errb, cfg); errb.String() != "couldyou: rejected (environment offline)\n" {
+		t.Fatalf("one relay: %q", errb.String())
+	}
+}
+
+// --environments asks every relay: a runner is online when one of them says so.
+func TestEnvironmentsRelayList(t *testing.T) {
+	w := newWorld(t)
+	w.runner.connect()
+	w.join()
+	cfg := w.config()
+	cfg.Relays = relaynet.MustParseList("127.0.0.1:1," + w.relay2() + "," + w.addr)
+	var out, errb bytes.Buffer
+	if code := Execute([]string{"--environments"}, &out, &errb, cfg); code != 0 || !strings.Contains(out.String(), devEnv+" online") {
+		t.Fatalf("%q %q exit %d", out.String(), errb.String(), code)
+	}
+	cfg.Relays = relaynet.MustParseList("127.0.0.1:1")
+	out.Reset()
+	if code := Execute([]string{"--environments"}, &out, &errb, cfg); code == 0 || !strings.Contains(errb.String(), "cannot connect") {
+		t.Fatalf("no relay runs: %q exit %d", errb.String(), code)
 	}
 }
 
@@ -359,7 +437,7 @@ func TestConnectionLostBeforeTheID(t *testing.T) {
 	w.runner.connect()
 	w.join()
 	cfg := w.config()
-	cfg.Addr = w.proxy(t)
+	cfg.Relays = relaynet.MustParseList(w.proxy(t))
 	var out, errb strings.Builder
 	code := Execute([]string{"--why", "a test", "ls"}, &out, &errb, cfg)
 	if out.String() != "ok\n" || errb.String() != "" || code != 0 {

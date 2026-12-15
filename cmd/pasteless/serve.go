@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/parent"
-	"github.com/pasteless-dev/pasteless/internal/relaynet"
 
 	"github.com/pasteless-dev/pasteless/internal/runner"
 )
@@ -39,7 +38,7 @@ func runServe(args []string) {
 	if *adviceTimeout < time.Second {
 		log.Fatal("pasteless: --advice-timeout must be at least 1s")
 	}
-	opts := runner.ServeOptions{ID: fs.Arg(0), DataDir: *dataDir, RelayAddr: relaynet.Address(),
+	opts := runner.ServeOptions{ID: fs.Arg(0), DataDir: *dataDir, RelayAddr: relayAddr(),
 		LocalPolicy: *policyFile, RunTimeout: time.Duration(*timeout) * time.Second, AuditLog: *auditLog, AdviceTimeout: *adviceTimeout, Logf: log.Printf}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/policy"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/keyring"
@@ -20,13 +21,13 @@ import (
 
 // Options are the settings of `pasteless join`.
 type Options struct {
-	DataDir   string // "": the default data directory
-	RelayAddr string // the directory of the sockets of the relay
-	Name      string // a device: its name. "": the name of the host
-	Out       io.Writer
-	Wait      time.Duration // how long to wait for the approval. 0: 60 seconds
-	Every     time.Duration // the time between two questions. 0: 1 second
-	Now       func() time.Time
+	DataDir string           // "": the default data directory
+	Relays  []relaynet.Entry // the relays, in the order of PASTELESS_RELAY (ADR 0054)
+	Name    string           // a device: its name. "": the name of the host
+	Out     io.Writer
+	Wait    time.Duration // how long to wait for the approval. 0: 60 seconds
+	Every   time.Duration // the time between two questions. 0: 1 second
+	Now     func() time.Time
 }
 
 func (o *Options) now() time.Time {
@@ -172,72 +173,69 @@ func joinDevice(ctx context.Context, o *Options, iv *invite.Invite) error {
 	}
 	name = truncate(name, invite.MaxName)
 
-	c, err := dial(o.RelayAddr)
-	if err != nil {
-		return err
-	}
-	defer c.close()
-	_, x := key.PublicKeys()
-	if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: name}); err != nil {
-		return err
-	}
-
-	var chain *keyring.UserChain
-	err = o.poll(ctx, func() (bool, error) {
-		after := 0
-		if chain != nil {
-			after = chain.Version()
+	return o.withRelay(iv.RelayPin(), func(c *conn) error {
+		_, x := key.PublicKeys()
+		if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: name}); err != nil {
+			return err
 		}
-		envs, _, err := c.fetch(iv.Pin, after, 5*time.Second)
+
+		var chain *keyring.UserChain
+		err = o.poll(ctx, func() (bool, error) {
+			after := 0
+			if chain != nil {
+				after = chain.Version()
+			}
+			envs, _, err := c.fetch(iv.Pin, after, 5*time.Second)
+			if err != nil {
+				return false, err
+			}
+			if chain, err = appendUser(chain, envs); err != nil {
+				return false, fmt.Errorf("the relay sent a keyring that does not verify: %w", err)
+			}
+			if chain.Pin() != iv.Pin {
+				return false, errors.New("the relay sent a keyring with another pin")
+			}
+			return invite.InUserChain(chain, iv, key.SigKey()), nil
+		})
 		if err != nil {
-			return false, err
+			return err
 		}
-		if chain, err = appendUser(chain, envs); err != nil {
-			return false, fmt.Errorf("the relay sent a keyring that does not verify: %w", err)
-		}
-		if chain.Pin() != iv.Pin {
-			return false, errors.New("the relay sent a keyring with another pin")
-		}
-		return invite.InUserChain(chain, iv, key.SigKey()), nil
-	})
-	if err != nil {
-		return err
-	}
 
-	// The personal organization: the user keyring names it.
-	var orgPin protocol.Hash
-	for _, r := range chain.Latest().Orgs {
-		if r.Name == store.PersonalOrgName {
-			orgPin = r.Pin
-		}
-	}
-	if orgPin == "" {
-		return errors.New("the user keyring names no personal organization")
-	}
-	lookup := func(pin protocol.Hash, version int) (*keyring.UserState, error) {
-		if pin == chain.Pin() {
-			if s := chain.State(version); s != nil {
-				return s, nil
+		// The personal organization: the user keyring names it.
+		var orgPin protocol.Hash
+		for _, r := range chain.Latest().Orgs {
+			if r.Name == store.PersonalOrgName {
+				orgPin = r.Pin
 			}
 		}
-		return nil, keyring.ErrUnknownUser
-	}
-	org, pols, err := fetchOrg(c, orgPin, lookup)
-	if err != nil {
-		return err
-	}
-	if err := st.SaveUserChain(chain); err != nil {
-		return err
-	}
-	if err := st.SaveOrgChain(org); err != nil {
-		return err
-	}
-	savePolicies(st, org, lookup, pols)
-	if err := st.SaveSelf(store.Self{User: chain.Pin(), PersonalOrg: org.Pin()}); err != nil {
-		return err
-	}
-	o.printf("This machine is a device of %s. Run `pasteless`.\n", chain.Latest().Name)
-	return nil
+		if orgPin == "" {
+			return errors.New("the user keyring names no personal organization")
+		}
+		lookup := func(pin protocol.Hash, version int) (*keyring.UserState, error) {
+			if pin == chain.Pin() {
+				if s := chain.State(version); s != nil {
+					return s, nil
+				}
+			}
+			return nil, keyring.ErrUnknownUser
+		}
+		org, pols, err := fetchOrg(c, orgPin, lookup)
+		if err != nil {
+			return err
+		}
+		if err := st.SaveUserChain(chain); err != nil {
+			return err
+		}
+		if err := st.SaveOrgChain(org); err != nil {
+			return err
+		}
+		savePolicies(st, org, lookup, pols)
+		if err := st.SaveSelf(store.Self{User: chain.Pin(), PersonalOrg: org.Pin()}); err != nil {
+			return err
+		}
+		o.printf("This machine is a device of %s. Run `pasteless`.\n", chain.Latest().Name)
+		return nil
+	})
 }
 
 // fetchOrg gets an organization chain and its policies, and verifies the
@@ -342,35 +340,32 @@ func joinRunner(ctx context.Context, o *Options, iv *invite.Invite) (err error) 
 		name = runner.NewName(string(key.SigKey().ID()))
 	}
 
-	c, err := dial(o.RelayAddr)
-	if err != nil {
-		return err
-	}
-	defer c.close()
-	_, x := key.PublicKeys()
-	if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: truncate(name, invite.MaxName)}); err != nil {
-		return err
-	}
-
-	org, users, pols, lookup, err := waitOrg(ctx, o, c, iv, key)
-	if err != nil {
-		return err
-	}
-	for _, uc := range users {
-		if err := st.SaveUserChain(uc); err != nil {
+	return o.withRelay(iv.RelayPin(), func(c *conn) error {
+		_, x := key.PublicKeys()
+		if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: truncate(name, invite.MaxName)}); err != nil {
 			return err
 		}
-	}
-	if err := st.SaveOrgChain(org); err != nil {
-		return err
-	}
-	savePolicies(st, org, lookup, pols)
-	if err := runner.WriteOrgFile(rd.Path, org.Pin()); err != nil {
-		return err
-	}
-	joined = true
-	o.printf("The runner %s joined your keyring. Start it with: pasteless serve %s\n", rd.Name, shellWord(rd.Name))
-	return nil
+
+		org, users, pols, lookup, err := waitOrg(ctx, o, c, iv, key)
+		if err != nil {
+			return err
+		}
+		for _, uc := range users {
+			if err := st.SaveUserChain(uc); err != nil {
+				return err
+			}
+		}
+		if err := st.SaveOrgChain(org); err != nil {
+			return err
+		}
+		savePolicies(st, org, lookup, pols)
+		if err := runner.WriteOrgFile(rd.Path, org.Pin()); err != nil {
+			return err
+		}
+		joined = true
+		o.printf("The runner %s joined your keyring. Start it with: pasteless serve %s\n", rd.Name, shellWord(rd.Name))
+		return nil
+	})
 }
 
 // ---- an advisor ----
@@ -404,33 +399,30 @@ func joinAdvisor(ctx context.Context, o *Options, iv *invite.Invite) error {
 	if err != nil {
 		return err
 	}
-	c, err := dial(o.RelayAddr)
-	if err != nil {
-		return err
-	}
-	defer c.close()
-	_, x := key.PublicKeys()
-	if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: name}); err != nil {
-		return err
-	}
-	org, users, pols, lookup, err := waitOrg(ctx, o, c, iv, key)
-	if err != nil {
-		return err
-	}
-	for _, uc := range users {
-		if err := st.SaveUserChain(uc); err != nil {
+	return o.withRelay(iv.RelayPin(), func(c *conn) error {
+		_, x := key.PublicKeys()
+		if err := sendJoin(c, iv, invite.Joiner{Signer: key.Signer(), Enc: x, Name: name}); err != nil {
 			return err
 		}
-	}
-	if err := st.SaveOrgChain(org); err != nil {
-		return err
-	}
-	savePolicies(st, org, lookup, pols)
-	if err := runner.WriteOrgFile(ad, org.Pin()); err != nil {
-		return err
-	}
-	o.printf("This machine is the advisor %q of your keyring. Start it with: pasteless advisor --advice-command COMMAND\n", name)
-	return nil
+		org, users, pols, lookup, err := waitOrg(ctx, o, c, iv, key)
+		if err != nil {
+			return err
+		}
+		for _, uc := range users {
+			if err := st.SaveUserChain(uc); err != nil {
+				return err
+			}
+		}
+		if err := st.SaveOrgChain(org); err != nil {
+			return err
+		}
+		savePolicies(st, org, lookup, pols)
+		if err := runner.WriteOrgFile(ad, org.Pin()); err != nil {
+			return err
+		}
+		o.printf("This machine is the advisor %q of your keyring. Start it with: pasteless advisor --advice-command COMMAND\n", name)
+		return nil
+	})
 }
 
 // shellWord quotes a name for a command line, if it needs it.

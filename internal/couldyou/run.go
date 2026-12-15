@@ -44,8 +44,13 @@ type Result struct {
 	Reason  string
 }
 
-// Run sends a request and waits for its status (ADR 0012).
+// Run sends a request and waits for its status (ADR 0012). It tries the relays in order.
 func (c *Client) Run(o RunOptions) (*Result, error) {
+	return c.onRelays(true, func() (*Result, error) { return c.run(o) })
+}
+
+// run is Run on the relay of c.entry.
+func (c *Client) run(o RunOptions) (*Result, error) {
 	rf, t, err := c.prepare(o.Env)
 	if err != nil {
 		return nil, rejected(err)
@@ -124,8 +129,14 @@ func (c *Client) Run(o RunOptions) (*Result, error) {
 	}
 }
 
-// Resume asks again for the status of a request (couldyou --resume ID).
+// Resume asks again for the status of a request (couldyou --resume ID). It tries the relays
+// in order.
 func (c *Client) Resume(id string, wait time.Duration) (*Result, error) {
+	return c.onRelays(true, func() (*Result, error) { return c.resume(id, wait) })
+}
+
+// resume is Resume on the relay of c.entry.
+func (c *Client) resume(id string, wait time.Duration) (*Result, error) {
 	i := strings.LastIndexByte(id, ':')
 	if i < 1 || i == len(id)-1 {
 		return nil, rejected(fail("bad request id %q", id))

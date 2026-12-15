@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"syscall"
 
 	"github.com/pasteless-dev/pasteless/relay"
@@ -13,7 +14,7 @@ import (
 // DefaultAddr is where the relay listens and where a client connects, unless
 // the user says otherwise. 7785 is PSTL on a phone keyboard. IANA lists the
 // port as unassigned (checked 2026-12-09).
-const DefaultAddr = "127.0.0.1:7785"
+const DefaultAddr = "localhost:7785"
 
 // ErrAlreadyRunning is returned by Listen when a relay answers on the address.
 var ErrAlreadyRunning = errors.New("relay: already running")
@@ -39,7 +40,8 @@ func Listen(addr string, cfg relay.Config) (*Server, error) {
 		}
 		return nil, err
 	}
-	cfg.Hosts = append([]string{l.Addr().String()}, cfg.Hosts...)
+	// A client dials addr, for example localhost:7785, and `auth` names it as dialed (ADR 0046).
+	cfg.Hosts = append([]string{l.Addr().String(), strings.ToLower(addr)}, cfg.Hosts...)
 	r, err := relay.New(cfg)
 	if err != nil {
 		l.Close()
