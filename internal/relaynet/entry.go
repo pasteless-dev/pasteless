@@ -76,15 +76,6 @@ func fromEnv(def string) ([]Entry, error) {
 	return list, nil
 }
 
-// Join writes a list as the text of PASTELESS_RELAY.
-func Join(list []Entry) string {
-	var raw []string
-	for _, e := range list {
-		raw = append(raw, e.raw)
-	}
-	return strings.Join(raw, ",")
-}
-
 func parseEntry(raw string) (Entry, error) {
 	bad := func(why string) (Entry, error) {
 		return Entry{}, fmt.Errorf("bad entry %q: %s (use host:port, tls://host:port or https://host[:port])", raw, why)

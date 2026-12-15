@@ -94,7 +94,7 @@ type tuiModel struct {
 	}
 	online   []string           // the runners that are online: the union of onlineBy
 	onlineBy map[*link][]string // the runners that each relay says are online
-	watched  map[watchKey]bool  // the runners for which the UI sent `watch`, and on which link
+	watched  map[string]bool    // the runners for which the UI sent `watch`
 
 	// Follow strong advice (tui_auto.go, ADR 0027)
 	levels      map[string]autoLevel // by runner. A runner that is not here has the default level
@@ -293,7 +293,7 @@ func (m *tuiModel) answer(k tea.KeyMsg) {
 }
 
 func newTUIModel(u *UI, nb *noticeBuffer, out io.Writer) *tuiModel {
-	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[watchKey]bool{}, onlineBy: map[*link][]string{},
+	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{}, onlineBy: map[*link][]string{},
 		levels: map[string]autoLevel{}, pending: map[string]time.Time{}, manual: map[string]bool{},
 		last: map[string]lastDecision{}}
 	m.pullNotices()
@@ -376,22 +376,15 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 	}
 }
 
-// watchKey is a runner on a link: a runner that connects to another relay is watched again.
-type watchKey struct {
-	l   *link
-	env string
-}
-
 // watchNew asks each runner that came online for the reviews that wait at it: the UI can have
 // started after the request. It asks on the relay that says that the runner is online.
 func (m *tuiModel) watchNew() {
 	for _, l := range m.u.links {
 		for _, env := range m.onlineBy[l] {
-			k := watchKey{l, env}
-			if m.watched[k] {
+			if m.watched[env] {
 				continue
 			}
-			m.watched[k] = true
+			m.watched[env] = true
 			m.u.nextRef++
 			ref := m.u.nextRef
 			_ = l.send(&protocol.Frame{Ref: &ref, Watch: &protocol.WatchFrame{Env: env}})
