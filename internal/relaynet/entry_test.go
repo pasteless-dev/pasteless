@@ -13,7 +13,7 @@ func TestParseList(t *testing.T) {
 	}
 	var kinds []string
 	for _, e := range list {
-		kind := "tcp"
+		var kind string
 		switch {
 		case e.IsServer():
 			kind = "server " + e.server.Host

@@ -79,20 +79,27 @@ func dialServer(u *url.URL, pin protocol.Hash, tlsConfig *tls.Config) (net.Conn,
 	}
 	cfg, err := websocket.NewConfig("wss://"+u.Host+"/v1/orgs/"+string(pin)+"/relay", u.String())
 	if err != nil {
-		nc.Close()
+		_ = nc.Close()
 		return nil, "", err
 	}
-	nc.SetDeadline(time.Now().Add(5 * time.Second)) // the library has no time limit for the handshake
+	// The library has no time limit for the handshake.
+	if err := nc.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		_ = nc.Close()
+		return nil, "", err
+	}
 	sn := &statusReader{Conn: nc}
 	ws, err := websocket.NewClient(cfg, sn)
 	if err != nil {
-		nc.Close()
+		_ = nc.Close()
 		if sn.status() == "404" {
 			return nil, "", fmt.Errorf("%s: %w", u, ErrUnknownOrg)
 		}
 		return nil, "", fmt.Errorf("cannot open the WebSocket at %s: %w", u, err)
 	}
-	nc.SetDeadline(time.Time{})
+	if err := nc.SetDeadline(time.Time{}); err != nil {
+		_ = nc.Close()
+		return nil, "", err
+	}
 	return ws, strings.ToLower(u.Host), nil
 }
 
