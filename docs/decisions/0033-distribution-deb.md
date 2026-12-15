@@ -57,7 +57,9 @@ The testers of version 0 use Debian.
   packages on npm (shared packages for the platforms, or one set for each program).
 - A signed apt repository, when the number of testers grows.
 - Does unprivileged `bwrap` work on a plain Debian, with the default settings of the
-  kernel? `[unverified: kernel.unprivileged_userns_clone is 1 by default since Debian 11, checked 2026-12-02]`
+  kernel? `kernel.unprivileged_userns_clone` is 1 by default since Debian 11. Unprivileged `bwrap`
+  0.12.0 works on Debian 13 with kernel 6.12 and no change to the settings (checked
+  2026-12-15).
 
 Docs updated: none. `docs/design.md` has no section about installation yet.
 

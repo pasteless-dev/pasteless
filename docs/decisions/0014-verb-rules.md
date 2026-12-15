@@ -87,8 +87,9 @@ approval UI with auto-accept that follows the other rules, approves.
   license BSD-3-Clause; Go 1.26 or later; the `syntax` package imports only the
   Go standard library and `mvdan.cc/sh/v3/fileutil` of the same module. The
   module lists more requirements for its other packages, which we do not
-  compile. `[unverified: number of maintainers and the age of the project,
-  2026-11-29]`
+  compile. The project started on 2016-01-16. One person wrote most of it (4,682
+  commits, and 24 for the next contributor). It had a push on 2026-12-15 and a
+  release (v3.15.0) on 2026-12-01 (checked 2026-12-15).
 - The rules visit every simple command in the tree: in pipelines, in lists
   (`&&`, `||`, `;`, newline), in `( )` and `{ }`, in `$(...)` and backticks, in
   process substitutions `<(...)`, in the bodies and the conditions of `if`,

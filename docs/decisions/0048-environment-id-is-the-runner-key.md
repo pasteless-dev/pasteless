@@ -47,8 +47,9 @@ The behavior of `serve`, `couldyou --on` and `join` is in `docs/design.md` (sect
 
 ## Open questions
 - How does the user name an organization in `--on ORG/NAME`: the `name` in `orgs` of the
-  user keyring, or the first 8 hex digits of the pin? [unverified: who sets that `name`
-  today, design 5.4, checked 2026-12-08]
+  user keyring, or the first 8 hex digits of the pin? The program sets that `name`: `personal` at the first
+  start (`internal/store/identity.go`), and for a member, the text `org` of the invite
+  that the admin made (`internal/invite`) (checked 2026-12-15).
 - What command sets the name of a runner in a shared organization? No program edits a
   shared organization today. The command comes with the proposal flow for members and
   teams (design 2.1). The change is `set name` with a `key`, signed by an admin.

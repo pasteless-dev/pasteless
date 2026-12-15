@@ -199,7 +199,11 @@ one machine then exposes only the organizations that it served.
 The organization trusts the operator, not the machines. The operator must
 publish where the machines are, what it logs, how long it keeps a job and who
 can access the machines. The runner cannot verify these claims.
-`[unverified: practicality of attested GPU inference for these claims, checked 2026-11-29]`
+Attested GPU inference exists on NVIDIA H100 and later, with confidential virtual
+machines on supported CPUs. The attestation runs when the workload starts, not for each
+request. An independent test found confidential inference on an H100 workable. The check
+depends on a service and manifests of the vendor, and we found no independent audit of
+the chain (checked 2026-12-15).
 
 The same pattern is open to a self-hosted organization. An advisor program must
 read its key from a file or a key store, and not only make its own.
@@ -292,7 +296,10 @@ advice command (see "The advice command asks the runner").
   because it steers the advice. This waits for a later ADR.
 - **Subscriptions of the user (bring your own model).** Terms of service of
   some subscriptions may forbid automated or third-party use.
-  `[unverified: terms of the subscription providers, checked 2026-11-29]`
+  Anthropic forbids the use of the tokens of a Free, Pro or Max account in another
+  product or tool. Its rules changed several times in 2026, so read them again before
+  you rely on this (checked 2026-12-15). `[unverified: the terms of the other providers,
+  checked 2026-12-15]`
 - **Latency of a model.** A small model on an iGPU may need more than 30
   seconds. Does the advisor report its latency, and does the timeout depend on
   it?
