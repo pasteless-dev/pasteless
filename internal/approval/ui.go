@@ -7,12 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/user"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/term"
@@ -56,12 +54,12 @@ type UI struct {
 	o  Options
 	st *store.Store
 	id *store.Identity
-	nc net.Conn
 
-	wmu     sync.Mutex
-	nextRef uint64
-	frames  chan *protocol.Frame
-	early   []*protocol.Frame // frames that came while the UI waited for an answer
+	links     []*link // one for each entry of the list of relays
+	review    bool    // the program shows reviews: its links send keys and connect again (open)
+	nextRef   uint64
+	frames    chan frameMsg
+	linkNotes noticeBuffer // what the links say: the TUI shows it
 
 	stops       []func()
 	advisorStop func()          // stops the advisor that the key m started. nil: there is none
@@ -78,10 +76,10 @@ func (u *UI) now() time.Time {
 
 func (u *UI) printf(format string, a ...any) { fmt.Fprintf(u.o.Out, format, a...) }
 
-// open prepares the UI: the data directory, the keys, the relay and the
-// goroutines that read the relay and the terminal. The caller must call the
+// open prepares the UI: the data directory, the keys and the links to the relays. With review,
+// the links send the keys of the device, and connect again after a loss. The caller must call the
 // returned function when it is done.
-func open(ctx context.Context, o Options, reconnect bool) (*UI, context.Context, func(), error) {
+func open(ctx context.Context, o Options, review bool) (*UI, context.Context, func(), error) {
 	if o.Wd == "" {
 		wd, err := os.Getwd()
 		if err != nil {
@@ -115,20 +113,16 @@ func open(ctx context.Context, o Options, reconnect bool) (*UI, context.Context,
 	if err := u.identity(); err != nil {
 		return nil, nil, nil, err
 	}
-	nc, err := u.dial()
-	if err != nil {
+	if len(o.Relays) == 0 {
+		return nil, nil, nil, errors.New("no relay in the list")
+	}
+	u.review = review
+	u.frames = make(chan frameMsg, 64)
+	ctx, cancel := context.WithCancel(ctx)
+	if err := u.startLinks(ctx); err != nil {
+		cancel()
 		return nil, nil, nil, err
 	}
-	u.nc = nc
-	ctx, cancel := context.WithCancel(ctx)
-	go func() {
-		<-ctx.Done()
-		u.wmu.Lock()
-		u.nc.Close()
-		u.wmu.Unlock()
-	}()
-	u.frames = make(chan *protocol.Frame, 64)
-	go u.readFrames(ctx, reconnect)
 	return u, ctx, func() {
 		cancel()
 		for _, stop := range u.stops {
@@ -137,26 +131,7 @@ func open(ctx context.Context, o Options, reconnect bool) (*UI, context.Context,
 		if u.advisorStop != nil {
 			u.advisorStop()
 		}
-		u.wmu.Lock()
-		u.nc.Close()
-		u.wmu.Unlock()
 	}, nil
-}
-
-// dial connects to the relay, and starts it first when this program may. The chain of the
-// user makes the device key known to the relay (ADR 0049).
-func (u *UI) dial() (net.Conn, error) {
-	addr, err := relaynet.Local(u.o.Relays)
-	if err != nil {
-		return nil, err
-	}
-	if u.o.StartRelay {
-		if err := relaynet.EnsureRunning(addr, u.id.Store.Dir()); err != nil {
-			return nil, err
-		}
-	}
-	userChain := protocol.ChainFrames(u.id.User.Pin(), 1, u.id.User.Envelopes())
-	return relaynet.Connect(addr, protocol.RoleDevice, u.id.Device.Signer(), userChain)
 }
 
 // Run runs the approval UI until the context ends, the input ends, or the
@@ -170,9 +145,6 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	defer done()
-	if err := u.connect(true); err != nil {
-		return err
-	}
 	return u.runTUI(ctx)
 }
 
@@ -212,104 +184,6 @@ func (u *UI) reload() {
 	}
 }
 
-// ---- the connection ----
-
-func (u *UI) send(f *protocol.Frame) error {
-	line, err := f.Line()
-	if err != nil {
-		return err
-	}
-	u.wmu.Lock()
-	defer u.wmu.Unlock()
-	u.nc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	return protocol.WriteLine(u.nc, line)
-}
-
-// readFrames reads the relay until the context ends. When the connection drops and reconnect
-// is true, it connects again with a pause that grows to 10 seconds, and sends hello again.
-// It starts a relay when none runs. Otherwise it closes the channel of the frames.
-func (u *UI) readFrames(ctx context.Context, reconnect bool) {
-	defer close(u.frames)
-	pause := time.Second
-	for {
-		u.wmu.Lock()
-		nc := u.nc
-		u.wmu.Unlock()
-		br := bufio.NewReaderSize(nc, 32<<10)
-		for {
-			line, err := protocol.ReadLine(br)
-			if err != nil {
-				break
-			}
-			if f, err := protocol.ParseFrame(line); err == nil {
-				u.frames <- f
-			}
-		}
-		if !reconnect {
-			return
-		}
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(pause):
-			}
-			pause = min(pause*2, 10*time.Second)
-			nc, err := u.dial()
-			if err != nil {
-				continue
-			}
-			u.wmu.Lock()
-			u.nc = nc
-			u.wmu.Unlock()
-			if err := u.connect(true); err != nil {
-				nc.Close()
-				continue
-			}
-			pause = time.Second
-			break
-		}
-	}
-}
-
-// connect sends hello, and the organization chain and the policies that this device has.
-// With keys, the relay sends this connection the reviews for the device. A
-// program that only makes an invite connects without them.
-func (u *UI) connect(withKeys bool) error {
-	h := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
-		Keyrings: []protocol.KeyringRef{u.id.UserRef(), u.id.OrgRef()}}
-	if withKeys {
-		_, x := u.id.Device.PublicKeys()
-		h.Keys = []protocol.EncID{protocol.NewEncID(x)}
-	}
-	if err := u.send(&protocol.Frame{Hello: h}); err != nil {
-		return err
-	}
-	return u.publishOrg(0)
-}
-
-// publishOrg sends the versions of the organization keyring after `have`, and
-// the policy of each environment.
-func (u *UI) publishOrg(have int) error {
-	org := u.id.Org
-	for _, f := range protocol.ChainFrames(org.Pin(), have+1, org.Envelopes()[have:]) {
-		if err := u.send(f); err != nil {
-			return err
-		}
-	}
-	for _, r := range org.Latest().Runners {
-		id := string(r.Key.ID())
-		env, v, err := u.st.LoadPolicy(org.Pin(), id)
-		if err != nil {
-			continue
-		}
-		if err := u.send(&protocol.Frame{Policy: &protocol.PolicyFrame{Env: id, Org: org.Pin(), Version: v, Envelope: env}}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // ---- the runners ----
 
 type publicFile struct {
@@ -344,7 +218,7 @@ func (u *UI) addRunner(p *publicFile, name string) error {
 	if err := u.id.AddLocalRunner(name, pub, x); err != nil {
 		return fmt.Errorf("the runner %s was not added: %w", p.Signing.ID(), err)
 	}
-	return u.publishOrg(have)
+	return u.publishOrg(u.id, u.broadcast, have)
 }
 
 // offers gives the local runners that are in no keyring (design 2.1 and 5.9).
@@ -492,7 +366,7 @@ func (u *UI) startAdvisor(ctx context.Context, model string) (func(), error) {
 	if err := u.id.AddLocalAdvisor(name, pub, x); err != nil {
 		return nil, fmt.Errorf("the advisor was not added: %w", err)
 	}
-	if err := u.publishOrg(have); err != nil {
+	if err := u.publishOrg(u.id, u.broadcast, have); err != nil {
 		return nil, err
 	}
 	if err := runner.WriteOrgFile(ad, u.id.Org.Pin()); err != nil {
@@ -542,8 +416,13 @@ func (u *UI) decide(r *Review, approve bool) error {
 	if err != nil {
 		return err
 	}
-	if err := u.send(&protocol.Frame{Decision: &protocol.DecisionFrame{Env: r.Msg.Env, Envelope: env}}); err != nil {
-		return err
+	f := &protocol.Frame{Decision: &protocol.DecisionFrame{Env: r.Msg.Env, Envelope: env}}
+	// The decision goes back on the relay of the review. When that link is down, it goes on the
+	// others: the runner can have a connection on each relay.
+	if r.from == nil || r.from.send(f) != nil {
+		if err := u.broadcast(f); err != nil {
+			return err
+		}
 	}
 	u.printf("%s %s.\n", word, r.Msg.ID)
 	return nil

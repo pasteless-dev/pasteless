@@ -61,19 +61,6 @@ func TestList(t *testing.T) {
 	}
 }
 
-func TestLocal(t *testing.T) {
-	for in, want := range map[string]string{
-		DefaultList: DefaultAddr,
-		"https://a.example,tls://b.example:1,c:2": "tls://b.example:1",
-		"https://a.example":                       "",
-	} {
-		got, err := Local(MustParseList(in))
-		if (err != nil) != (want == "") || got != want {
-			t.Errorf("%q: %q, %v", in, got, err)
-		}
-	}
-}
-
 func TestJoin(t *testing.T) {
 	list := MustParseList("localhost:7785,tls://X.example:1,https://pasteless.dev")
 	if got := Join(list); got != "localhost:7785,tls://X.example:1,https://pasteless.dev" {

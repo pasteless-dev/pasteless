@@ -279,7 +279,7 @@ func (u *UI) joinUserKey(acc *invite.Accepted) bool {
 		return false
 	}
 	for _, f := range protocol.ChainFrames(u.id.User.Pin(), u.id.User.Version(), []protocol.Envelope{v}) {
-		_ = u.send(f)
+		_ = u.broadcast(f)
 	}
 	extra := ""
 	if acc.Invite.Kind == invite.KindRequester {
@@ -308,7 +308,7 @@ func (u *UI) joinRunner(acc *invite.Accepted) bool {
 		u.printf("\nI could not sign the new version of your keyring: %v\n", err)
 		return false
 	}
-	if err := u.publishOrg(have); err != nil {
+	if err := u.publishOrg(u.id, u.broadcast, have); err != nil {
 		u.printf("\nI signed the version, but I could not send it to the relay: %v\n", err)
 	}
 	u.printf("\nAdded the runner %s to your keyring (version %d).\n", titleWithID(string(protocol.NewSigKey(pub).ID()), acc.Join.Name), u.id.Org.Version())
@@ -338,7 +338,7 @@ func (u *UI) joinAdvisor(acc *invite.Accepted) bool {
 		u.printf("\nI could not sign the new version of your keyring: %v\n", err)
 		return false
 	}
-	if err := u.publishOrg(have); err != nil {
+	if err := u.publishOrg(u.id, u.broadcast, have); err != nil {
 		u.printf("\nI signed the version, but I could not send it to the relay: %v\n", err)
 	}
 	u.printf("\nAdded the advisor %q to your keyring (version %d).\n", safe(acc.Join.Name), u.id.Org.Version())
@@ -353,14 +353,11 @@ func RunName(ctx context.Context, o Options, env, name string) error {
 		return err
 	}
 	defer done()
-	if err := u.connect(false); err != nil {
-		return err
-	}
 	have := u.id.Org.Version()
 	if err := u.id.SetName(env, name); err != nil {
 		return err
 	}
-	return u.publishOrg(have)
+	return u.publishOrg(u.id, u.broadcast, have)
 }
 
 // RunInvite is `pasteless invite`: it makes an invite, prints it, and waits
@@ -372,22 +369,19 @@ func RunInvite(ctx context.Context, o Options, opt InviteOptions) error {
 		return err
 	}
 	defer done()
-	if err := u.connect(false); err != nil {
-		return err
-	}
 	if err := u.makeInvite(opt); err != nil {
 		return err
 	}
 	for {
 		select {
-		case f, ok := <-u.frames:
+		case m, ok := <-u.frames:
 			if !ok {
 				return errors.New("the connection to the relay closed")
 			}
-			if f.Join == nil {
+			if m.f.Join == nil {
 				continue
 			}
-			added, err := u.onJoin(f.Join)
+			added, err := u.onJoin(m.f.Join)
 			if err != nil {
 				return err
 			}

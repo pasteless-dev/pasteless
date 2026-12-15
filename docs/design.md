@@ -280,16 +280,25 @@ machines: it forwards messages that it cannot read, make or change.
   `localhost:7785,https://pasteless.dev` (ADR 0054). `host:port` is plain TCP.
   `tls://host:port` is TLS, verified with the system roots. `https://host` is a
   server. A list that is not valid stops the program with a line that names the
-  entry. A runner and an advisor connect to every entry, each one alone, and
-  connect again after a loss. A runner runs one command at a time for all its
-  relays. It sends each review through every relay, and the status of a request
-  on the relay of the request. An advisor does one job at a time for all its
-  relays. A relay that does not answer gets one line in the log for the same
-  answer. A server that answers 404 for the organization gets one line, and no
-  more tries until the program starts again. `pasteless relay --listen ADDR` makes a relay listen on another
-  address. The relay has no TLS and no certificate. It accepts `auth` for the
-  address that it listens on, and for the name that was given to it, so a client
-  can dial `localhost:7785`.
+  entry. A runner, an advisor and an approval UI connect to every entry, each
+  one alone, and connect again after a loss. A runner runs one command at a time
+  for all its relays. It sends each review through every relay, and the status
+  of a request on the relay of the request. An advisor does one job at a time
+  for all its relays. A relay that does not answer gets one line in the log for
+  the same answer. A server that answers 404 for the organization gets one line,
+  and no more tries until the program starts again.
+  The approval UI has one connection for each entry, for the personal
+  organization. It writes the lines in its status line, but not the line for a
+  404: a user who did not log in has no organization on the server. It shows a
+  review once, also when the review comes through two relays. A decision goes
+  back on the relay where the review came. When that connection is down, it goes
+  on the other connections. The UI starts a relay for the first `host:port`
+  entry only, and it gives the whole list to the runner and the advisor that it
+  starts.
+  `pasteless relay --listen ADDR` makes a relay listen on another address. The
+  relay has no TLS and no certificate. It accepts `auth` for the address that it
+  listens on, and for the name that was given to it, so a client can dial
+  `localhost:7785`.
 - **Each connection proves a key (ADR 0049, ADR 0046).** The relay sends a
   `challenge` frame first. A client with a key sends the chains of its keyrings
   that the relay may not have, and then `auth`: a signature over the challenge,

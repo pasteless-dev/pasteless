@@ -92,8 +92,9 @@ type tuiModel struct {
 		str   string // the string of the invite alone
 		err   string
 	}
-	online  []string
-	watched map[string]bool // runners for which the UI sent `watch`
+	online   []string           // the runners that are online: the union of onlineBy
+	onlineBy map[*link][]string // the runners that each relay says are online
+	watched  map[watchKey]bool  // the runners for which the UI sent `watch`, and on which link
 
 	// Follow strong advice (tui_auto.go, ADR 0027)
 	levels      map[string]autoLevel // by runner. A runner that is not here has the default level
@@ -126,7 +127,10 @@ type tuiModel struct {
 }
 
 type (
-	frameMsg  struct{ f *protocol.Frame }
+	frameMsg struct {
+		f    *protocol.Frame
+		from *link // the link that got it
+	}
 	closedMsg struct{}
 	tickMsg   time.Time
 	copiedMsg struct{ err error }
@@ -289,13 +293,9 @@ func (m *tuiModel) answer(k tea.KeyMsg) {
 }
 
 func newTUIModel(u *UI, nb *noticeBuffer, out io.Writer) *tuiModel {
-	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{},
+	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[watchKey]bool{}, onlineBy: map[*link][]string{},
 		levels: map[string]autoLevel{}, pending: map[string]time.Time{}, manual: map[string]bool{},
 		last: map[string]lastDecision{}}
-	for _, f := range u.early { // frames that came while the UI started
-		m.onFrame(f)
-	}
-	u.early = nil
 	m.pullNotices()
 	return m
 }
@@ -305,11 +305,11 @@ func (m *tuiModel) now() time.Time { return m.u.now() }
 func (m *tuiModel) waitFrame() tea.Cmd {
 	frames := m.u.frames
 	return func() tea.Msg {
-		f, ok := <-frames
+		m, ok := <-frames
 		if !ok {
 			return closedMsg{}
 		}
-		return frameMsg{f}
+		return m
 	}
 }
 
@@ -317,12 +317,12 @@ func tick() tea.Cmd {
 	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
-// askOnline asks the relay which runners are connected. The answer comes as a
-// frame, like every other frame.
+// askOnline asks each relay which runners are connected. The answers come as frames, like every
+// other frame.
 func (m *tuiModel) askOnline() {
 	m.u.nextRef++
 	ref := m.u.nextRef
-	_ = m.u.send(&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}})
+	_ = m.u.broadcast(&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}})
 }
 
 func (m *tuiModel) Init() tea.Cmd {
@@ -335,17 +335,18 @@ func (m *tuiModel) setNotice(s string) {
 }
 
 func (m *tuiModel) pullNotices() {
-	if m.nb == nil {
-		return
+	lines := m.u.linkNotes.take()
+	if m.nb != nil {
+		lines = append(lines, m.nb.take()...)
 	}
-	if l := m.nb.take(); len(l) > 0 {
-		m.setNotice(l[len(l)-1])
+	if len(lines) > 0 {
+		m.setNotice(lines[len(lines)-1])
 	}
 }
 
 // ---- frames ----
 
-func (m *tuiModel) onFrame(f *protocol.Frame) {
+func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 	switch {
 	case f.Join != nil:
 		acc := m.u.acceptJoin(f.Join)
@@ -359,37 +360,58 @@ func (m *tuiModel) onFrame(f *protocol.Frame) {
 	case f.Error != nil:
 		m.setNotice(fmt.Sprintf("The relay said %s: %s", f.Error.Code, f.Error.Text))
 	case f.Online != nil:
-		m.online = append([]string(nil), f.Online.Envs...)
+		m.onlineBy[from] = f.Online.Envs
+		m.online = nil
+		for _, l := range m.u.links {
+			for _, env := range m.onlineBy[l] {
+				if !slices.Contains(m.online, env) {
+					m.online = append(m.online, env)
+				}
+			}
+		}
 		sort.Strings(m.online)
 		m.watchNew()
 	case f.Sealed != nil && f.Sealed.Type == protocol.SealedReview:
-		m.addReview(f.Sealed)
+		m.addReview(f.Sealed, from)
 	}
 }
 
-// watchNew asks each runner that came online for the reviews that wait at it: the
-// UI can have started after the request.
+// watchKey is a runner on a link: a runner that has a connection on two relays is watched on both.
+type watchKey struct {
+	l   *link
+	env string
+}
+
+// watchNew asks each runner that came online for the reviews that wait at it: the UI can have
+// started after the request. It asks on the relay that says that the runner is online.
 func (m *tuiModel) watchNew() {
-	for _, env := range m.online {
-		if m.watched[env] {
-			continue
+	for _, l := range m.u.links {
+		for _, env := range m.onlineBy[l] {
+			k := watchKey{l, env}
+			if m.watched[k] {
+				continue
+			}
+			m.watched[k] = true
+			m.u.nextRef++
+			ref := m.u.nextRef
+			_ = l.send(&protocol.Frame{Ref: &ref, Watch: &protocol.WatchFrame{Env: env}})
 		}
-		m.watched[env] = true
-		m.u.nextRef++
-		ref := m.u.nextRef
-		_ = m.u.send(&protocol.Frame{Ref: &ref, Watch: &protocol.WatchFrame{Env: env}})
 	}
 }
 
-func (m *tuiModel) addReview(s *protocol.Sealed) {
+func (m *tuiModel) addReview(s *protocol.Sealed, from *link) {
 	r, err := m.u.acceptReview(s)
 	if err != nil {
 		m.setNotice(fmt.Sprintf("I ignored a review that is not valid: %v", err))
 		return
 	}
+	r.from = from
 	shown := m.current()
 	for i, x := range m.reviews {
 		if x.Msg.ID == r.Msg.ID {
+			if x.Hash == r.Hash {
+				return // the same review, through another relay
+			}
 			delete(m.pending, r.Msg.ID) // a new review: the old pause and the old takeover end
 			delete(m.manual, r.Msg.ID)
 			m.reviews[i] = r
@@ -595,7 +617,7 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.clampScroll()
 	case frameMsg:
-		m.onFrame(msg.f)
+		m.onFrame(msg.f, msg.from)
 		cmd = m.waitFrame()
 	case closedMsg:
 		m.err = errors.New("the connection to the relay closed")

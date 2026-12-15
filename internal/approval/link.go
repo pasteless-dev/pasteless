@@ -1,0 +1,236 @@
+package approval
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
+	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/protocol"
+)
+
+// A link is the connection of the UI to one entry of the list of relays (ADR 0054). The UI has
+// one link for each entry. Each link connects, and connects again after a loss, alone.
+type link struct {
+	e     relaynet.Entry
+	start bool // the UI starts the relay of this entry when none runs
+
+	wmu sync.Mutex
+	nc  net.Conn // nil: the link is down
+
+	// The result of the first try: the error, or nil when the link is up and said hello.
+	once     sync.Once
+	settled  chan struct{}
+	firstErr error
+
+	// unknown is true when the server said that it does not know the organization.
+	unknown atomic.Bool
+}
+
+func newLink(e relaynet.Entry) *link { return &link{e: e, settled: make(chan struct{})} }
+
+// settle records the result of the first try. Later calls do nothing.
+func (l *link) settle(err error) {
+	l.once.Do(func() { l.firstErr = err; close(l.settled) })
+}
+
+// write sends a frame. The caller holds wmu.
+func (l *link) write(f *protocol.Frame) error {
+	if l.nc == nil {
+		return fmt.Errorf("the connection to %s is down", l.e)
+	}
+	line, err := f.Line()
+	if err != nil {
+		return err
+	}
+	_ = l.nc.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	return protocol.WriteLine(l.nc, line)
+}
+
+func (l *link) send(f *protocol.Frame) error {
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	return l.write(f)
+}
+
+// broadcast sends a frame on every link that is up. It fails only when no link took it. A link
+// that is down gets the keyrings and the policies when it connects again (hello).
+func (u *UI) broadcast(f *protocol.Frame) error {
+	var first error
+	sent := false
+	for _, l := range u.links {
+		if err := l.send(f); err == nil {
+			sent = true
+		} else if first == nil {
+			first = err
+		}
+	}
+	if sent {
+		return nil
+	}
+	return first
+}
+
+// startLinks makes the links and starts them. A program that shows reviews connects again
+// after a loss. The other programs try once. It waits for the first try of the local entries: it
+// is quick, and the user must see the error at once. The servers connect in the background,
+// unless no local entry is up. It fails when no link is up.
+func (u *UI) startLinks(ctx context.Context) error {
+	start := u.o.StartRelay
+	for _, e := range u.o.Relays {
+		l := newLink(e)
+		if start && !e.IsServer() {
+			l.start, start = true, false // the UI starts the first local relay only
+		}
+		u.links = append(u.links, l)
+	}
+	var wg sync.WaitGroup
+	for _, l := range u.links {
+		wg.Go(func() {
+			defer l.settle(errors.New("the link stopped"))
+			run := func(ctx context.Context) error {
+				err := u.session(ctx, l)
+				if errors.Is(err, relaynet.ErrUnknownOrg) {
+					l.unknown.Store(true)
+				}
+				return err
+			}
+			if !u.review {
+				_ = run(ctx)
+				return
+			}
+			logf := func(format string, a ...any) {
+				// A user who did not log in has no organization on the server: no line for it.
+				if !l.unknown.Load() {
+					fmt.Fprintf(&u.linkNotes, format+"\n", a...)
+				}
+			}
+			relaynet.Keep(ctx, l.e, "pasteless", logf, run)
+		})
+	}
+	go func() { wg.Wait(); close(u.frames) }()
+	wait := func(server bool) bool {
+		up := false
+		for _, l := range u.links {
+			if l.e.IsServer() == server {
+				<-l.settled
+				up = up || l.firstErr == nil
+			}
+		}
+		return up
+	}
+	if wait(false) || wait(true) {
+		return nil
+	}
+	errs := make([]error, len(u.links))
+	for i, l := range u.links {
+		errs[i] = l.firstErr
+	}
+	return relaynet.NoRelay(u.o.Relays, errs)
+}
+
+// dial connects to the relay of the link, and starts it first when this program may. The chain of
+// the user makes the device key known to the relay (ADR 0049). A server gets the pin of the
+// personal organization (ADR 0053).
+func (u *UI) dial(l *link, id *store.Identity) (net.Conn, error) {
+	if l.start {
+		if err := relaynet.EnsureRunning(l.e.String(), u.st.Dir()); err != nil {
+			return nil, err
+		}
+	}
+	userChain := protocol.ChainFrames(id.User.Pin(), 1, id.User.Envelopes())
+	return relaynet.ConnectEntry(l.e, id.Org.Pin(), protocol.RoleDevice, id.Device.Signer(), userChain)
+}
+
+// session connects to the relay of the link, says hello, and reads the frames until the
+// connection ends or the context ends. It reads the keys from the data directory, and not from
+// the memory of the UI: the UI changes them in its own goroutine, and every change is saved.
+func (u *UI) session(ctx context.Context, l *link) error {
+	id, err := store.LoadIdentity(u.st)
+	if err != nil {
+		l.settle(err)
+		return err
+	}
+	nc, err := u.dial(l, id)
+	if err != nil {
+		l.settle(err)
+		return err
+	}
+	defer nc.Close()
+	stop := context.AfterFunc(ctx, func() { nc.Close() })
+	defer stop()
+	// No other frame goes before hello: wmu is held until the hello and the keyrings are sent.
+	l.wmu.Lock()
+	l.nc = nc
+	err = u.hello(id, l.write)
+	l.wmu.Unlock()
+	defer func() {
+		l.wmu.Lock()
+		l.nc = nil
+		l.wmu.Unlock()
+	}()
+	l.settle(err)
+	if err != nil {
+		return err
+	}
+	br := bufio.NewReaderSize(nc, 32<<10)
+	for {
+		line, err := protocol.ReadLine(br)
+		if err != nil {
+			return fmt.Errorf("the connection to the relay closed: %w", err)
+		}
+		f, err := protocol.ParseFrame(line)
+		if err != nil {
+			continue
+		}
+		select {
+		case u.frames <- frameMsg{f, l}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// hello sends hello, and the organization chain and the policies that this device has. With
+// keys, the relay sends this connection the reviews for the device. A program that only makes an
+// invite connects without them.
+func (u *UI) hello(id *store.Identity, send func(*protocol.Frame) error) error {
+	h := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
+		Keyrings: []protocol.KeyringRef{id.UserRef(), id.OrgRef()}}
+	if u.review {
+		_, x := id.Device.PublicKeys()
+		h.Keys = []protocol.EncID{protocol.NewEncID(x)}
+	}
+	if err := send(&protocol.Frame{Hello: h}); err != nil {
+		return err
+	}
+	return u.publishOrg(id, send, 0)
+}
+
+// publishOrg sends the versions of the organization keyring after `have`, and the policy of each
+// environment.
+func (u *UI) publishOrg(id *store.Identity, send func(*protocol.Frame) error, have int) error {
+	org := id.Org
+	for _, f := range protocol.ChainFrames(org.Pin(), have+1, org.Envelopes()[have:]) {
+		if err := send(f); err != nil {
+			return err
+		}
+	}
+	for _, r := range org.Latest().Runners {
+		id := string(r.Key.ID())
+		env, v, err := u.st.LoadPolicy(org.Pin(), id)
+		if err != nil {
+			continue
+		}
+		if err := send(&protocol.Frame{Policy: &protocol.PolicyFrame{Env: id, Org: org.Pin(), Version: v, Envelope: env}}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
