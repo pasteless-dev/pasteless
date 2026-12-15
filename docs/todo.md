@@ -108,6 +108,8 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Confirmation before the UI signs a join (only the name of a requester is confirmed, design 5.8); invites on disk; a shorter secret; the invite of a member | ADR 0011 | v1 |
 | Requester names: rename a requester later; names that look alike (case); a join with no user | [design 7.21](design.md#721-names-of-requesters-later) | later |
 | A mobile approval UI (Android, iOS): the vectors as its contract, the algorithms, the storage of the key | [design 7.22](design.md#722-a-mobile-approval-ui-later) | later |
+| ML-DSA-44 on iOS: CryptoKit (iOS 26) has ML-DSA-65 and ML-DSA-87 only. Decide: an own implementation of ML-DSA-44, or another parameter set | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | later |
+| HPKE in other languages: the Python package `cryptography` has no HPKE. Decide, for the Skill of web chats: a third-party package, or HPKE written from the primitives and checked with the vectors | [ADR 0002](decisions/0002-encryption-format.md) | later |
 | `hello` has no answer, so a client cannot learn the version | ADR 0012, ADR 0008 | v1 |
 | The approval UI gets the runner key from `public.json`, not through the relay | ADR 0012 | v1 |
 | Large outputs: several blobs, or a limit from the policy | ADR 0012 | later |
@@ -130,7 +132,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Advisors in the relay, open questions: more than one job for an advisor (a `capacity` in `hello`), the size of a job against the 64 KiB frame, an advisor lost in the middle of a job, fairness between runners | [ADR 0021](decisions/0021-advisors-in-the-relay.md) (Open questions) | later |
 | Advice in the record, open questions: reviews that were renewed, and the outcome of a command | [ADR 0020](decisions/0020-advice-and-the-record.md) (Open questions) | later |
 | Advice command, open question: a review that shows before the advice | [ADR 0016](decisions/0016-advice-command.md) (Open questions) | later |
-| Advisors, open questions: the numbers and the jitter for retries when the pool is busy, a deadline in the job, the size of a job, per-task trust, several advisors for one job, rotation of the key of an advisor, the brief and the index of the organization, subscriptions, latency of a model | [ADR 0017](decisions/0017-advisors.md) (Open questions) | later |
+| Advisors, open questions: the numbers and the jitter for retries when the pool is busy, a deadline in the job, the size of a job, per-task trust, several advisors for one job, rotation of the key of an advisor, the brief and the index of the organization, subscriptions (Anthropic forbids third-party use of its subscriptions, ADR 0017), latency of a model | [ADR 0017](decisions/0017-advisors.md) (Open questions) | later |
 | `couldyou` shows the reason that the relay sends when it closes a connection (now: only "the connection closed") | [Design 2.4](design.md) | later |
 | Contributions: write and publish the contributor agreement, then accept pull requests | [CONTRIBUTING.md](../CONTRIBUTING.md) | later |
 | License: reconsider FSL-1.1-ALv2 if it blocks the success of the software | [Design 2.1](design.md) | later |
@@ -156,7 +158,7 @@ when the fact is checked.
 | Item | Where | When |
 |---|---|---|
 | Support for HPKE with the KEM of ADR 0042 in other languages (the Python package `cryptography` has no HPKE, and three other packages have it, checked 2026-12-15) | [ADR 0002](decisions/0002-encryption-format.md), [ADR 0042](decisions/0042-post-quantum-algorithms.md) | check |
-| The hybrid KEM `MLKEM768X25519` in Python, and ML-KEM and ML-DSA on Android. CryptoKit on iOS 26 has no ML-DSA-44 | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | check |
+| The hybrid KEM `MLKEM768X25519` in Python, and ML-KEM and ML-DSA on Android | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | check |
 | The programs on macOS: do they run, and should the runner refuse to start with no sandbox? | [ADR 0028](decisions/0028-go-version-and-build.md) (Open questions) | check |
 | Unprivileged `bwrap` on Debian 11 and 12 with the default settings of the kernel (it works on Debian 13, checked 2026-12-15) | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | check |
 | The sockets of containerd and of rootless Docker in the default list of hidden files: test with a connection (the paths are the defaults, checked 2026-12-15) | [design 6.4](design.md#64-secrets) | check |
