@@ -17,19 +17,23 @@ import (
 // Config is what Execute needs from its surroundings. A test sets all
 // fields.
 type Config struct {
-	Dir   string           // the requester directory
-	Addr  string           // the address of the relay
-	Now   func() time.Time // nil: the real clock
-	Every time.Duration    // the time between questions while --join waits
+	Dir    string           // the requester directory
+	Relays []relaynet.Entry // the relays, in the order of PASTELESS_RELAY (ADR 0054)
+	Now    func() time.Time // nil: the real clock
+	Every  time.Duration    // the time between questions while --join waits
 }
 
-// DefaultConfig reads the directory and the socket from the environment.
+// DefaultConfig reads the directory and the relays from the environment.
 func DefaultConfig() (Config, error) {
 	dir, err := store.RequesterDir()
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{Dir: dir, Addr: relaynet.Address(), Every: time.Second}, nil
+	relays, err := relaynet.List()
+	if err != nil {
+		return Config{}, err
+	}
+	return Config{Dir: dir, Relays: relays, Every: time.Second}, nil
 }
 
 // Help is the text of `couldyou --help`. An agent reads it.
@@ -176,7 +180,7 @@ func execute(args []string, stdout, stderr io.Writer, cfg Config) (int, error) {
 		return 0, fail("-t must be between 1 and %d", MaxWait)
 	}
 
-	cl := &Client{Dir: cfg.Dir, Addr: cfg.Addr, Now: cfg.Now}
+	cl := &Client{Dir: cfg.Dir, Relays: cfg.Relays, Now: cfg.Now}
 	defer cl.Close()
 
 	switch {

@@ -143,3 +143,22 @@ func personalPins() []protocol.Hash {
 	}
 	return pins
 }
+
+// relayAddr returns the relay of a program that connects to one relay (see relaynet.Address).
+// It stops the program when PASTELESS_RELAY is not valid.
+func relayAddr() string {
+	addr, err := relaynet.Address()
+	if err != nil {
+		log.Fatalf("pasteless: %v", err)
+	}
+	return addr
+}
+
+// relays returns the relays of PASTELESS_RELAY. It stops the program when the list is not valid.
+func relays() []relaynet.Entry {
+	list, err := relaynet.List()
+	if err != nil {
+		log.Fatalf("pasteless: %v", err)
+	}
+	return list
+}

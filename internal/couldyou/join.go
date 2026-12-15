@@ -4,11 +4,14 @@ import (
 	"errors"
 	"os"
 	"sort"
+	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
@@ -72,10 +75,17 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 		return fail("%v", err)
 	}
 	c.key = k
+	c.pin = iv.RelayPin()
+	_, err = c.onRelays(false, func() (*Result, error) { return nil, c.joinOn(iv, name, wait, every) })
+	return err
+}
+
+// joinOn is Join on the relay of c.entry.
+func (c *Client) joinOn(iv *invite.Invite, name string, wait, every time.Duration) error {
+	k := c.key
 	if err := c.connect(false); err != nil {
 		return err
 	}
-	defer c.Close()
 	_, x := k.PublicKeys()
 	jf, err := invite.NewJoin(iv, invite.Joiner{Signer: k.Signer(), Enc: x, Name: name})
 	if err != nil {
@@ -110,7 +120,7 @@ func (c *Client) Join(iv *invite.Invite, name string, wait, every time.Duration)
 			// The relay found no approval UI for the keyring. Nobody will answer the join.
 			var we *wireError
 			if errors.As(err, &we) && we.Code == protocol.ErrOffline {
-				return fail("%s: start pasteless, then run this command again", we.Text)
+				return relaynet.Refused(fail("%s: start pasteless, then run this command again", we.Text))
 			}
 			return err
 		}
@@ -131,36 +141,34 @@ type EnvStatus struct {
 	Online bool
 }
 
-// Environments lists the runners of the organizations of the user keyring,
-// and tells which ones are connected.
+// Environments lists the runners of the organizations of the user keyring, and tells which
+// ones are connected to a relay. It asks every relay: a runner is online when one says so.
 func (c *Client) Environments() ([]EnvStatus, error) {
 	rf, err := c.loadState()
 	if err != nil {
 		return nil, err
 	}
-	if err := c.connect(true); err != nil {
-		return nil, err
-	}
-	_, orgs, err := c.syncChains(rf.Pin)
-	if err != nil {
-		return nil, err
-	}
-	ref := c.conn.nextRef()
-	if err := c.conn.send(&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}}); err != nil {
-		return nil, fail("the connection to pasteless closed")
-	}
 	online := map[string]bool{}
-	for {
-		f, err := c.conn.recvRef(ref, time.Now().Add(10*time.Second))
+	var orgs []*keyring.OrgChain
+	var answers []string
+	asked := false
+	for _, e := range c.Relays {
+		c.entry = e
+		o, err := c.askOnline(rf, online)
+		c.Close()
+		if relaynet.IsRefused(err) {
+			answers = append(answers, e.String()+": "+err.Error())
+			continue
+		}
 		if err != nil {
-			return nil, fail("no answer to the question about environments (%v)", err)
+			return nil, err
 		}
-		if f.Online != nil {
-			for _, e := range f.Online.Envs {
-				online[e] = true
-			}
-			break
+		if !asked {
+			asked, orgs = true, o // the organizations come from the keyrings that are kept
 		}
+	}
+	if !asked {
+		return nil, fail("%v: %s", relaynet.ErrNoRelay, strings.Join(answers, "; "))
 	}
 	var out []EnvStatus
 	for _, o := range orgs {
@@ -177,4 +185,32 @@ func (c *Client) Environments() ([]EnvStatus, error) {
 		return out[i].Org < out[j].Org
 	})
 	return out, nil
+}
+
+// askOnline asks the relay of c.entry which environments are connected, and adds them to
+// online. It returns the organizations of the user keyring.
+func (c *Client) askOnline(rf *store.RequesterFile, online map[string]bool) ([]*keyring.OrgChain, error) {
+	if err := c.connect(true); err != nil {
+		return nil, err
+	}
+	_, orgs, err := c.syncChains(rf.Pin)
+	if err != nil {
+		return nil, err
+	}
+	ref := c.conn.nextRef()
+	if err := c.conn.send(&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}}); err != nil {
+		return nil, fail("the connection to pasteless closed")
+	}
+	for {
+		f, err := c.conn.recvRef(ref, time.Now().Add(10*time.Second))
+		if err != nil {
+			return nil, fail("no answer to the question about environments (%v)", err)
+		}
+		if f.Online != nil {
+			for _, e := range f.Online.Envs {
+				online[e] = true
+			}
+			return orgs, nil
+		}
+	}
 }

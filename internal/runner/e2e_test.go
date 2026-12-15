@@ -252,7 +252,7 @@ func (e *e2e) joinRequester() {
 
 func (e *e2e) couldyou(args ...string) (stdout, stderr string, code int) {
 	var out, errb bytes.Buffer
-	code = couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: e.reqDir, Addr: e.addr, Every: 20 * time.Millisecond})
+	code = couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: e.reqDir, Relays: relaynet.MustParseList(e.addr), Every: 20 * time.Millisecond})
 	return out.String(), errb.String(), code
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/couldyou"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
@@ -73,7 +74,7 @@ func TestEscAddsNoRequester(t *testing.T) {
 	go func() {
 		var out, errb bytes.Buffer
 		done <- couldyou.Execute([]string{"--join", str, "--name", "x", "-t", "2"}, &out, &errb,
-			couldyou.Config{Dir: l.reqDir, Addr: l.addr, Every: 20 * time.Millisecond})
+			couldyou.Config{Dir: l.reqDir, Relays: relaynet.MustParseList(l.addr), Every: 20 * time.Millisecond})
 	}()
 	waitFor(t, "the question", func() bool { return strings.Contains(l.screen(), "Your invitation was used") })
 	l.key("esc")
@@ -122,7 +123,7 @@ func runInviteJoin(t *testing.T, l *lab, input, suggestion string) string {
 	str := strings.Fields(text[strings.Index(text, "couldyou --join ")+len("couldyou --join "):])[0]
 	var out, errb bytes.Buffer
 	couldyou.Execute([]string{"--join", str, "--name", suggestion, "-t", "3"}, &out, &errb,
-		couldyou.Config{Dir: privateDir(t), Addr: l.addr, Every: 20 * time.Millisecond})
+		couldyou.Config{Dir: privateDir(t), Relays: relaynet.MustParseList(l.addr), Every: 20 * time.Millisecond})
 	select {
 	case err := <-done:
 		if input == "" && (err == nil || !strings.Contains(err.Error(), "no answer")) {

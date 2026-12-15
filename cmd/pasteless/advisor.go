@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/parent"
-	"github.com/pasteless-dev/pasteless/internal/relaynet"
 
 	"github.com/pasteless-dev/pasteless/internal/advisor"
 )
@@ -44,7 +43,7 @@ func runAdvisor(args []string) {
 	if err := parent.Watch(stop); err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}
-	err = advisor.Serve(ctx, advisor.Options{DataDir: *dataDir, RelayAddr: relaynet.Address(),
+	err = advisor.Serve(ctx, advisor.Options{DataDir: *dataDir, RelayAddr: relayAddr(),
 		Command: advisor.Command{Argv: argv, Timeout: *timeout}, Logf: log.Printf})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)

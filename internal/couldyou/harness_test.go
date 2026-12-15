@@ -190,7 +190,7 @@ func (w *world) newInvite(env string) string {
 }
 
 func (w *world) config() Config {
-	return Config{Dir: w.reqDir, Addr: w.addr, Now: w.now, Every: 20 * time.Millisecond}
+	return Config{Dir: w.reqDir, Relays: relaynet.MustParseList(w.addr), Now: w.now, Every: 20 * time.Millisecond}
 }
 
 // join makes the requester join, with a real run of couldyou --join.

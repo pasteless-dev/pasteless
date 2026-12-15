@@ -314,7 +314,7 @@ func (l *lab) joinAs(suggestion string, answer func(), want string) string {
 	go func() {
 		var out, errb bytes.Buffer
 		code := couldyou.Execute([]string{"--join", str, "--name", suggestion}, &out, &errb,
-			couldyou.Config{Dir: l.reqDir, Addr: l.addr, Every: 20 * time.Millisecond})
+			couldyou.Config{Dir: l.reqDir, Relays: relaynet.MustParseList(l.addr), Every: 20 * time.Millisecond})
 		done <- result{code, out.String(), errb.String()}
 	}()
 	waitFor(l.t, "the question about the name", func() bool {
@@ -337,7 +337,7 @@ func (l *lab) joinAs(suggestion string, answer func(), want string) string {
 
 func (l *lab) couldyou(args ...string) (string, string, int) {
 	var out, errb bytes.Buffer
-	code := couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: l.reqDir, Addr: l.addr, Every: 20 * time.Millisecond})
+	code := couldyou.Execute(withWhy(args), &out, &errb, couldyou.Config{Dir: l.reqDir, Relays: relaynet.MustParseList(l.addr), Every: 20 * time.Millisecond})
 	return out.String(), errb.String(), code
 }
 
@@ -527,7 +527,7 @@ func TestAnInviteWorksOnce(t *testing.T) {
 	other := privateDir(t)
 	var out, errb bytes.Buffer
 	code := couldyou.Execute([]string{"--join", str, "-t", "1"}, &out, &errb,
-		couldyou.Config{Dir: other, Addr: l.addr, Every: 20 * time.Millisecond})
+		couldyou.Config{Dir: other, Relays: relaynet.MustParseList(l.addr), Every: 20 * time.Millisecond})
 	if code != couldyou.NoResult || !strings.Contains(errb.String(), "not approved in time") {
 		t.Fatalf("a second use of an invite: exit %d: %q", code, errb.String())
 	}
@@ -560,7 +560,7 @@ func TestRunInvite(t *testing.T) {
 	str := strings.Fields(text[strings.Index(text, "couldyou --join ")+len("couldyou --join "):])[0]
 	var out, errb bytes.Buffer
 	code := couldyou.Execute([]string{"--join", str}, &out, &errb,
-		couldyou.Config{Dir: l.reqDir, Addr: l.addr, Every: 20 * time.Millisecond})
+		couldyou.Config{Dir: l.reqDir, Relays: relaynet.MustParseList(l.addr), Every: 20 * time.Millisecond})
 	if code != 0 {
 		t.Fatalf("join: exit %d: %s", code, errb.String())
 	}

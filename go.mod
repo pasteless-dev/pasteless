@@ -10,6 +10,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.10.1
 	github.com/muesli/termenv v0.16.0
 	golang.org/x/crypto v0.61.0
+	golang.org/x/net v0.65.0
 	golang.org/x/term v0.49.0
 	mvdan.cc/sh/v3 v3.15.0
 )

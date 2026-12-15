@@ -145,7 +145,7 @@ func (u *ui) invite(t *testing.T, command string) string {
 }
 
 func (l *lab) options(data string) Options {
-	return Options{DataDir: data, RelayAddr: l.relayDir, Out: &syncBuf{}, Wait: 10 * time.Second, Every: 20 * time.Millisecond}
+	return Options{DataDir: data, Relays: relaynet.MustParseList(l.relayDir), Out: &syncBuf{}, Wait: 10 * time.Second, Every: 20 * time.Millisecond}
 }
 
 func TestJoinADevice(t *testing.T) {
@@ -355,7 +355,7 @@ func TestJoinRefusals(t *testing.T) {
 	}
 	// A socket that does not exist.
 	o = opt()
-	o.RelayAddr = "127.0.0.1:1"
+	o.Relays = relaynet.MustParseList("127.0.0.1:1")
 	if err := Run(context.Background(), o, good); err == nil || !strings.Contains(err.Error(), "cannot connect") {
 		t.Errorf("no socket: %v", err)
 	}
@@ -375,7 +375,7 @@ func TestNoApprovalUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := Options{DataDir: privateDir(t), RelayAddr: r.Addr(), Wait: 30 * time.Second, Every: 20 * time.Millisecond}
+	o := Options{DataDir: privateDir(t), Relays: relaynet.MustParseList(r.Addr()), Wait: 30 * time.Second, Every: 20 * time.Millisecond}
 	start := time.Now()
 	err = Run(context.Background(), o, iv.String())
 	if err == nil || !strings.Contains(err.Error(), "no approval UI is running") {
@@ -383,6 +383,43 @@ func TestNoApprovalUI(t *testing.T) {
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Errorf("it took %v: it must stop at once", time.Since(start))
+	}
+}
+
+// bareRelay starts a relay that no approval UI is connected to.
+func bareRelay(t *testing.T) string {
+	t.Helper()
+	r, err := relaynet.Listen("127.0.0.1:0", relay.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Serve(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); r.Close(); <-done })
+	return r.Addr()
+}
+
+// A relay that does not run, and a relay with no approval UI, refuse the join. The joiner goes
+// on to the next relay of the list (ADR 0054). When every relay refuses, the error lists the answers.
+func TestJoinRelayList(t *testing.T) {
+	l := newLab(t)
+	u := l.start(l.data1)
+	str := u.invite(t, "invite device")
+	bare := bareRelay(t)
+
+	o := l.options(privateDir(t))
+	o.Relays = relaynet.MustParseList("127.0.0.1:1," + bare + "," + l.relayDir)
+	if err := Run(context.Background(), o, str); err != nil {
+		t.Fatalf("the third relay has the UI: %v", err)
+	}
+
+	o = l.options(privateDir(t))
+	o.Relays = relaynet.MustParseList("127.0.0.1:1," + bare)
+	err := Run(context.Background(), o, u.invite(t, "invite device"))
+	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1: cannot connect") ||
+		!strings.Contains(err.Error(), bare+": no approval UI is running") {
+		t.Fatalf("every relay refuses: %v", err)
 	}
 }
 

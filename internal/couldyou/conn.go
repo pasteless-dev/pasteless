@@ -39,8 +39,8 @@ type conn struct {
 	joinRef uint64
 }
 
-func dial(addr string, signer crypto.Signer) (*conn, error) {
-	nc, err := relaynet.Connect(addr, protocol.RoleRequester, signer, nil)
+func dial(e relaynet.Entry, pin protocol.Hash, signer crypto.Signer) (*conn, error) {
+	nc, err := relaynet.ConnectEntry(e, pin, protocol.RoleRequester, signer, nil)
 	if err != nil {
 		return nil, err
 	}

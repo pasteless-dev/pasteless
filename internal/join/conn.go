@@ -30,9 +30,28 @@ type conn struct {
 	joinRef uint64 // the ref of the join frame: an `offline` error for it means no UI
 }
 
-func dial(addr string) (*conn, error) {
+// withRelay calls f with a connection to each relay of the list in order, until a relay
+// takes the join. A relay refuses when it does not run or does not accept the connection,
+// and when it says that no approval UI is connected (ADR 0054). pin names the organization
+// for a server (ADR 0053).
+func (o *Options) withRelay(pin protocol.Hash, f func(c *conn) error) error {
+	return relaynet.Each(o.Relays, func(e relaynet.Entry) error {
+		c, err := dial(e, pin)
+		if err != nil {
+			return err
+		}
+		defer c.close()
+		err = f(c)
+		if errors.Is(err, errNoUI) {
+			return relaynet.Refused(err)
+		}
+		return err
+	})
+}
+
+func dial(e relaynet.Entry, pin protocol.Hash) (*conn, error) {
 	// A key that joins is in no keyring yet, so it connects without proof (ADR 0049).
-	nc, err := relaynet.Connect(addr, protocol.RoleRequester, nil, nil)
+	nc, err := relaynet.ConnectEntry(e, pin, protocol.RoleRequester, nil, nil)
 	if err != nil {
 		return nil, err
 	}

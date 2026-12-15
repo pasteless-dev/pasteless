@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/join"
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
 )
@@ -20,7 +21,7 @@ func (l *lab) second(data string) *lab {
 }
 
 func (l *lab) joinOptions(data string) join.Options {
-	return join.Options{DataDir: data, RelayAddr: l.addr, Out: &syncBuf{},
+	return join.Options{DataDir: data, Relays: relaynet.MustParseList(l.addr), Out: &syncBuf{},
 		Wait: 10 * time.Second, Every: 20 * time.Millisecond}
 }
 
