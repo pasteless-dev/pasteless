@@ -137,7 +137,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | `couldyou` shows the reason that the relay sends when it closes a connection (now: only "the connection closed") | [Design 2.4](design.md) | later |
 | Contributions: write and publish the contributor agreement, then accept pull requests | [CONTRIBUTING.md](../CONTRIBUTING.md) | later |
 | License: reconsider FSL-1.1-ALv2 if it blocks the success of the software | [Design 2.1](design.md) | later |
-| `couldyou` on npm and PyPI: check that the programs run on macOS (ADR 0028) `[unverified: the programs run on macOS, not tested, checked 2026-12-15]`. The wheels are tagged `macosx_11_0`, but a build with Go 1.27.5 needs macOS 13 (measured in the Mach-O header, 2026-12-15): change the tag | [build-wheels.py](../packaging/build-wheels.py) | v0 |
+| `couldyou` on npm and PyPI: check that the programs run on macOS (ADR 0028) `[unverified: the programs run on macOS, not tested, checked 2026-12-15]`. | [ADR 0028](decisions/0028-go-version-and-build.md) | v0 |
 | More than 64 approvers for one environment (roles in the signed review, or several envelopes) | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | later |
 | Other approval UIs (the TUI is the only one now, and a screen reader works badly with it): which UIs, and in which form | [ADR 0025](decisions/0025-the-tui.md) (Note of 2026-12-03) | later |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
