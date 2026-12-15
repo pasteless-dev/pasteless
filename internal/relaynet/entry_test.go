@@ -61,6 +61,28 @@ func TestList(t *testing.T) {
 	}
 }
 
+// A runner and an advisor use one relay (ADR 0055): the default is the local relay, and a list is an
+// error.
+func TestOne(t *testing.T) {
+	t.Setenv("PASTELESS_RELAY", "")
+	e, err := One("serve")
+	if err != nil || e.String() != DefaultAddr {
+		t.Fatalf("default: %v, %v", e, err)
+	}
+	t.Setenv("PASTELESS_RELAY", "https://pasteless.dev")
+	if e, err = One("serve"); err != nil || !e.IsServer() {
+		t.Fatalf("a server: %v, %v", e, err)
+	}
+	t.Setenv("PASTELESS_RELAY", DefaultList)
+	if _, err = One("serve"); err == nil || err.Error() != "serve accepts one relay, and PASTELESS_RELAY has 2 entries" {
+		t.Fatalf("a list: %v", err)
+	}
+	t.Setenv("PASTELESS_RELAY", "nonsense")
+	if _, err = One("serve"); err == nil || !strings.Contains(err.Error(), "nonsense") {
+		t.Fatalf("a bad entry: %v", err)
+	}
+}
+
 func TestJoin(t *testing.T) {
 	list := MustParseList("localhost:7785,tls://X.example:1,https://pasteless.dev")
 	if got := Join(list); got != "localhost:7785,tls://X.example:1,https://pasteless.dev" {

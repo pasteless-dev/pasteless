@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -87,7 +86,7 @@ func (l *lab) startAdvisor(t *testing.T, script string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- Serve(ctx, Options{DataDir: l.data, Relays: relaynet.MustParseList(l.relayDir), Logf: t.Logf,
+		done <- Serve(ctx, Options{DataDir: l.data, Relay: relaynet.MustParseList(l.relayDir)[0], Logf: t.Logf,
 			Command: Command{Argv: []string{"sh", "-c", script}, Timeout: 5 * time.Second}})
 	}()
 	t.Cleanup(func() { cancel(); <-done })
@@ -101,17 +100,12 @@ type fakeRunner struct {
 
 func (l *lab) connectRunner(t *testing.T) *fakeRunner {
 	t.Helper()
-	return l.connectRunnerTo(t, l.relayDir)
-}
-
-func (l *lab) connectRunnerTo(t *testing.T, addr string) *fakeRunner {
-	t.Helper()
-	nc, err := net.Dial("tcp", addr)
+	nc, err := net.Dial("tcp", l.relayDir)
 	must(t, err)
 	t.Cleanup(func() { nc.Close() })
 	up := protocol.ChainFrames(l.id.User.Pin(), 1, l.id.User.Envelopes())
 	up = append(up, protocol.ChainFrames(l.id.Org.Pin(), 1, l.id.Org.Envelopes())...)
-	must(t, relaynet.Start(nc, addr, protocol.RoleRunner, l.runnerKey.Signer(), up))
+	must(t, relaynet.Start(nc, l.relayDir, protocol.RoleRunner, l.runnerKey.Signer(), up))
 	r := &fakeRunner{t: t, nc: nc, br: bufio.NewReader(nc)}
 	r.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner, Env: l.env(), Keyrings: []protocol.KeyringRef{}}})
 	return r
@@ -178,55 +172,6 @@ func TestAdviceThroughTheRelay(t *testing.T) {
 			t.Fatalf("%v %+v", signers, ans)
 		}
 		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// bareRelay starts another relay.
-func bareRelay(t *testing.T) string {
-	t.Helper()
-	r, err := relaynet.Listen("127.0.0.1:0", relay.Config{Logf: t.Logf})
-	must(t, err)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() { r.Serve(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); r.Close(); <-done })
-	return r.Addr()
-}
-
-// The advisor connects to every relay of the list. A relay that does not run does not stop the
-// others. Two relays can give a job each at the same time, and the advisor does one job at a time
-// (ADR 0054).
-func TestAdviceThroughTwoRelays(t *testing.T) {
-	l := newLab(t)
-	second := bareRelay(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- Serve(ctx, Options{DataDir: l.data, Logf: t.Logf,
-			Relays:  relaynet.MustParseList("127.0.0.1:1," + l.relayDir + "," + second),
-			Command: Command{Argv: []string{"sh", "-c", "cat >/dev/null; sleep 0.4; echo '" + goodAdvice + "'"}, Timeout: 5 * time.Second}})
-	}()
-	t.Cleanup(func() { cancel(); <-done })
-	r1, r2 := l.connectRunnerTo(t, l.relayDir), l.connectRunnerTo(t, second)
-	time.Sleep(500 * time.Millisecond) // the advisor connects
-
-	start := time.Now()
-	var wg sync.WaitGroup
-	for i, r := range []*fakeRunner{r1, r2} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			ref := uint64(1)
-			s, _ := l.job(t, l.runnerKey, nil)
-			r.send(&protocol.Frame{Ref: &ref, Sealed: s})
-			if f := r.recv(); f.Sealed == nil || f.Sealed.Type != protocol.SealedAdvice {
-				t.Errorf("relay %d: %+v", i+1, f)
-			}
-		}()
-	}
-	wg.Wait()
-	if took := time.Since(start); took < 750*time.Millisecond {
-		t.Errorf("two jobs took %v: the advisor must do one at a time (0.4 s each)", took)
 	}
 }
 

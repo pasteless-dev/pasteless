@@ -5,6 +5,7 @@ import (
 	"net"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -36,26 +37,24 @@ func (h *tuiHarness) secondLink() (*link, chan *protocol.Frame) {
 	return l, got
 }
 
-// A review that comes through two relays is one review. The decision goes back on the relay
-// where the review came first. When that link is down, it goes on the other one (ADR 0054).
-func TestTheSameReviewThroughTwoLinks(t *testing.T) {
+// A runner is on one relay (ADR 0055). The decision goes back on the link of its review, and on no
+// other link. When that link is down, the decision fails, and the review stays.
+func TestTheDecisionGoesBackOnTheLinkOfTheReview(t *testing.T) {
 	h := newTUIHarness(t)
 	l2, got2 := h.secondLink()
-	s := h.w.review(h.w.runner, h.w.dev, []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
-		rv.Expires = h.now.Add(time.Hour)
-		rv.Command = "first"
-	})
-	h.update(h.frame(&protocol.Frame{Sealed: s}))
-	h.update(frameMsg{&protocol.Frame{Sealed: s}, l2}) // the same bytes, through the other relay
-	if len(h.m.reviews) != 1 || h.m.reviews[0].from != h.link {
-		t.Fatalf("the reviews: %+v", h.m.reviews)
+	review := func(n int, command string) *protocol.Sealed {
+		return h.w.review(h.w.runner, h.w.dev, []protocol.KeyID{h.w.id.Device.KeyID()}, func(rv *protocol.Review) {
+			rv.ID = h.w.dev + ":" + strconv.Itoa(n)
+			rv.Expires = h.now.Add(time.Hour)
+			rv.Command = command
+		})
 	}
-	if strings.Contains(h.m.notice, "new review") {
-		t.Errorf("the UI says that the review is new: %q", h.m.notice)
-	}
+	h.update(h.frame(&protocol.Frame{Sealed: review(1, "first")}))
+	h.update(frameMsg{&protocol.Frame{Sealed: review(2, "second")}, l2})
+	h.update(h.frame(&protocol.Frame{Sealed: review(3, "third")}))
 	h.frames()
 
-	h.key("a")
+	h.key("a") // the first review came on the first link
 	if fs := h.frames(); len(fs) != 1 || h.decision(fs[0]).Approve == nil {
 		t.Fatalf("the decision did not go on the link of the review: %+v", fs)
 	}
@@ -65,20 +64,31 @@ func TestTheSameReviewThroughTwoLinks(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 
-	// The link of the review goes down: the decision of the next review goes on the other link.
-	h.review(func(rv *protocol.Review) { rv.ID, rv.Command = h.w.dev+":2", "second" })
-	h.frames()
-	h.link.wmu.Lock()
-	h.link.nc = nil
-	h.link.wmu.Unlock()
-	h.key("a")
+	h.key("a") // the second review came on the second link
 	select {
 	case f := <-got2:
 		if f.Decision == nil {
 			t.Fatalf("%+v", f)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("the decision did not go on the other link")
+		t.Fatal("the decision did not go on the link of the review")
+	}
+	if fs := h.frames(); len(fs) != 0 {
+		t.Fatalf("the decision went on the first link too: %+v", fs)
+	}
+
+	// The link of the third review goes down: the decision fails, and the other link gets nothing.
+	h.link.wmu.Lock()
+	h.link.nc = nil
+	h.link.wmu.Unlock()
+	h.key("a")
+	if !strings.Contains(h.m.notice, "I could not send the decision") || len(h.m.reviews) != 1 {
+		t.Errorf("notice %q, %d reviews", h.m.notice, len(h.m.reviews))
+	}
+	select {
+	case f := <-got2:
+		t.Fatalf("the decision went on the other link: %+v", f)
+	case <-time.After(100 * time.Millisecond):
 	}
 }
 

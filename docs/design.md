@@ -162,10 +162,11 @@ stops when the UI stops. A runner knows a new advisor after 30 seconds at most (
 bigger organization, an admin invites the advisor.
 
 `pasteless serve [ID]` starts a runner that does not depend on an
-approval UI. It connects to the relays of the list, and starts no relay: it tries
-again until one answers (section 2.4). On a server, the admin runs the relay as another
-unit, and for a system service sets `PASTELESS_RELAY` to its address. The package
-has user units for both (section 2.4).
+approval UI. It connects to the relay of `PASTELESS_RELAY`, which is one entry,
+and starts no relay: it tries again until the relay answers (section 2.4). On a
+server, the admin runs the relay as another unit, and for a system service sets
+`PASTELESS_RELAY` to its address. The package has user units for both (section
+2.4).
 
 - **The ID.** `ID` is the key ID of a runner of the data directory. It
   must name a runner that exists. Else `serve` stops with an error. It never makes a
@@ -276,25 +277,26 @@ machines: it forwards messages that it cannot read, make or change.
 - **One TCP port.** The default address is `localhost:7785`. The port is PSTL on
   a phone keyboard. IANA lists it as unassigned [checked 2026-12-09]. The
   client and the relay hold the address in one place. `PASTELESS_RELAY` is a
-  list of relays for a client, separated by commas, with the default
-  `localhost:7785,https://pasteless.dev` (ADR 0054). `host:port` is plain TCP.
-  `tls://host:port` is TLS, verified with the system roots. `https://host` is a
-  server. A list that is not valid stops the program with a line that names the
-  entry. A runner, an advisor and an approval UI connect to every entry, each
-  one alone, and connect again after a loss. A runner runs one command at a time
-  for all its relays. It sends each review through every relay, and the status
-  of a request on the relay of the request. An advisor does one job at a time
-  for all its relays. A relay that does not answer gets one line in the log for
-  the same answer. A server that answers 404 for the organization gets one line,
-  and no more tries until the program starts again.
-  The approval UI has one connection for each entry, for the personal
+  list of relays for the approval UI, `couldyou` and `pasteless join`, separated
+  by commas, with the default `localhost:7785,https://pasteless.dev` (ADR 0054).
+  `host:port` is plain TCP. `tls://host:port` is TLS, verified with the system
+  roots. `https://host` is a server. A list that is not valid stops the program
+  with a line that names the entry.
+  A runner and an advisor belong to one organization, so they use one relay
+  (ADR 0055). For them, `PASTELESS_RELAY` is one entry, and the default is
+  `localhost:7785`. A list of more entries stops them with a line that says so.
+  They connect again after a loss. A relay that does not answer gets one line in
+  the log for the same answer. A server that answers 404 for the organization
+  stops them with an error.
+  The approval UI connects to every entry, each one alone, and connects again
+  after a loss. It has one connection for each entry, for the personal
   organization. It writes the lines in its status line, but not the line for a
-  404: a user who did not log in has no organization on the server. It shows a
-  review once, also when the review comes through two relays. A decision goes
-  back on the relay where the review came. When that connection is down, it goes
-  on the other connections. The UI starts a relay for the first `host:port`
-  entry only, and it gives the whole list to the runner and the advisor that it
-  starts.
+  404: a user who did not log in has no organization on the server. A decision
+  goes back on the relay where the review came. A runner is on one relay, so
+  when that connection is down, the decision fails. The UI starts a relay for the
+  first `host:port` entry only. It starts the runner and the advisor on the first
+  entry that is not a server, and sets `PASTELESS_RELAY` to that entry for them.
+  When the list has no such entry, it starts none and says so.
   `pasteless relay --listen ADDR` makes a relay listen on another address. The
   relay has no TLS and no certificate. It accepts `auth` for the address that it
   listens on, and for the name that was given to it, so a client can dial

@@ -12,13 +12,13 @@ import (
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
-// Loop connects a Core to one relay of the list (design 2.4, ADR 0007, ADR 0012, ADR 0054). It
-// sends the hello and the keyrings, reads the frames, and sends the answers. The loops of the
-// relays of one runner share a Hub, which has the Core and the Keys.
+// Loop connects a Core to a relay (design 2.4, ADR 0007, ADR 0012). It sends
+// the hello and the keyrings, reads the frames, and sends the answers.
 type Loop struct {
-	*Hub
-	Rank int // the place of the relay in the list
+	Core *Core
+	Keys *ChainKeys
 	Dial func() (net.Conn, error)
+	Logf func(format string, args ...any)
 
 	// AskTimeout is how long the runner waits for an answer of the relay to a
 	// `keyring` question. 0: 5 seconds (ADR 0012).
@@ -51,7 +51,8 @@ type session struct {
 	pending map[uint64]chan *protocol.Frame
 	waiters map[string]map[*waiter]struct{}
 
-	sem chan struct{}
+	kick chan struct{}
+	sem  chan struct{}
 }
 
 // Run serves one connection until it closes or the context ends. It returns
@@ -63,10 +64,11 @@ func (l *Loop) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	s := &session{l: l, ctx: ctx, nc: nc, pending: map[uint64]chan *protocol.Frame{},
-		waiters: map[string]map[*waiter]struct{}{}, sem: make(chan struct{}, maxConcurrent)}
+		waiters: map[string]map[*waiter]struct{}{}, kick: make(chan struct{}, 1), sem: make(chan struct{}, maxConcurrent)}
 	defer func() {
 		cancel()
-		l.remove(s)
+		l.Keys.SetFetch(nil)
+		l.Core.SetAdvisors(nil)
 		s.stopWaiters()
 		nc.Close()
 	}()
@@ -81,8 +83,10 @@ func (l *Loop) Run(ctx context.Context) error {
 	if err := s.send(&protocol.Frame{Hello: hello}); err != nil {
 		return err
 	}
-	l.add(s)
-	l.Kick() // a request that waited for a restart
+	l.Keys.SetFetch(s.fetch)
+	l.Core.SetAdvisors(s)
+	go s.worker()
+	s.kickWorker() // a request that waited for a restart
 
 	br := bufio.NewReaderSize(nc, 32<<10)
 	for {
@@ -166,7 +170,7 @@ func (s *session) spawn(fn func()) {
 	}()
 }
 
-// ---- requests and decisions ----
+// ---- requests, decisions and the worker ----
 
 func (s *session) request(f *protocol.Frame) {
 	in, err := s.l.Core.Accept(f.Sealed)
@@ -194,8 +198,8 @@ func (s *session) request(f *protocol.Frame) {
 		s.l.logf("runner: %v", err)
 		return
 	}
-	s.l.deliver(&in.Effects)
-	s.l.Kick()
+	s.deliver(&in.Effects)
+	s.kickWorker()
 }
 
 func (s *session) decision(f *protocol.Frame) {
@@ -205,8 +209,51 @@ func (s *session) decision(f *protocol.Frame) {
 		return
 	}
 	s.l.logf("runner: decision: %s", res.Why)
-	s.l.deliver(&res.Effects)
-	s.l.Kick()
+	s.deliver(&res.Effects)
+	s.kickWorker()
+}
+
+func (s *session) kickWorker() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}
+
+// worker runs the approved commands, one at a time.
+func (s *session) worker() {
+	for {
+		select {
+		case <-s.kick:
+		case <-s.ctx.Done():
+			return
+		}
+		for {
+			eff, ran, err := s.l.Core.RunNext(s.ctx)
+			if err != nil {
+				s.l.logf("runner: %v", err)
+			}
+			if eff != nil {
+				s.deliver(eff)
+			}
+			if !ran || s.ctx.Err() != nil {
+				break
+			}
+		}
+	}
+}
+
+// deliver sends the reviews to the devices, and the final statuses to the
+// askers that wait for them.
+func (s *session) deliver(eff *Effects) {
+	for _, r := range eff.Reviews {
+		if err := s.send(&protocol.Frame{Sealed: r}); err != nil {
+			s.l.logf("runner: cannot send a review: %v", err)
+		}
+	}
+	for _, e := range eff.Finished {
+		s.finish(e)
+	}
 }
 
 func (s *session) finish(e *Entry) {

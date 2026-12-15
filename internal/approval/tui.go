@@ -376,7 +376,7 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 	}
 }
 
-// watchKey is a runner on a link: a runner that has a connection on two relays is watched on both.
+// watchKey is a runner on a link: a runner that connects to another relay is watched again.
 type watchKey struct {
 	l   *link
 	env string
@@ -409,9 +409,6 @@ func (m *tuiModel) addReview(s *protocol.Sealed, from *link) {
 	shown := m.current()
 	for i, x := range m.reviews {
 		if x.Msg.ID == r.Msg.ID {
-			if x.Hash == r.Hash {
-				return // the same review, through another relay
-			}
 			delete(m.pending, r.Msg.ID) // a new review: the old pause and the old takeover end
 			delete(m.manual, r.Msg.ID)
 			m.reviews[i] = r

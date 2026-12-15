@@ -34,7 +34,7 @@ func TestKeep(t *testing.T) {
 		Refused(errors.New("a 503")), Refused(errors.New("a 503"))}
 	done := make(chan struct{})
 	go func() {
-		Keep(ctx, e, "runner", logf, func(context.Context) error {
+		_ = Keep(ctx, e, "runner", logf, func(context.Context) error {
 			calls++
 			if calls > len(answers) {
 				cancel()
@@ -56,7 +56,7 @@ func TestKeep(t *testing.T) {
 	answers = []error{Refused(errors.New("no one there")), errors.New("closed"), errors.New("closed"), Refused(errors.New("no one there"))}
 	done = make(chan struct{})
 	go func() {
-		Keep(ctx, e, "advisor", logf, func(context.Context) error {
+		_ = Keep(ctx, e, "advisor", logf, func(context.Context) error {
 			calls++
 			if calls > len(answers) {
 				cancel()
@@ -72,14 +72,14 @@ func TestKeep(t *testing.T) {
 		t.Fatalf("lines: %q", got)
 	}
 
-	// An unknown organization: one line, and no more tries.
+	// An unknown organization: no line, no more tries, and the error comes back.
 	lines = nil
 	calls = 0
-	Keep(context.Background(), e, "runner", logf, func(context.Context) error {
+	err := Keep(context.Background(), e, "runner", logf, func(context.Context) error {
 		calls++
 		return Refused(fmt.Errorf("https://x: %w", ErrUnknownOrg))
 	})
-	if calls != 1 || !strings.Contains(log(), "no more tries until the program starts again") {
-		t.Fatalf("%d calls, lines %q", calls, log())
+	if calls != 1 || !errors.Is(err, ErrUnknownOrg) || log() != "" {
+		t.Fatalf("%d calls, error %v, lines %q", calls, err, log())
 	}
 }
