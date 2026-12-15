@@ -61,18 +61,26 @@ func TestList(t *testing.T) {
 	}
 }
 
-func TestAddress(t *testing.T) {
-	t.Setenv("PASTELESS_RELAY", "")
-	if a, err := Address(); err != nil || a != DefaultAddr {
-		t.Fatalf("default: %q, %v", a, err)
+func TestLocal(t *testing.T) {
+	for in, want := range map[string]string{
+		DefaultList: DefaultAddr,
+		"https://a.example,tls://b.example:1,c:2": "tls://b.example:1",
+		"https://a.example":                       "",
+	} {
+		got, err := Local(MustParseList(in))
+		if (err != nil) != (want == "") || got != want {
+			t.Errorf("%q: %q, %v", in, got, err)
+		}
 	}
-	t.Setenv("PASTELESS_RELAY", "https://a.example,tls://b.example:1,localhost:2")
-	if a, err := Address(); err != nil || a != "tls://b.example:1" {
-		t.Fatalf("first entry that is not a server: %q, %v", a, err)
+}
+
+func TestJoin(t *testing.T) {
+	list := MustParseList("localhost:7785,tls://X.example:1,https://pasteless.dev")
+	if got := Join(list); got != "localhost:7785,tls://X.example:1,https://pasteless.dev" {
+		t.Fatal(got)
 	}
-	t.Setenv("PASTELESS_RELAY", "https://a.example")
-	if _, err := Address(); err == nil {
-		t.Fatal("a list of servers only has no address")
+	if again, err := ParseList(Join(list)); err != nil || len(again) != 3 {
+		t.Fatal(again, err)
 	}
 }
 

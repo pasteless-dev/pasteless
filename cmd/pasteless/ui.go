@@ -33,7 +33,7 @@ func runUI(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := approval.Run(ctx, approval.Options{DataDir: *dataDir, RelayAddr: relayAddr(), StartRelay: true,
+	err := approval.Run(ctx, approval.Options{DataDir: *dataDir, Relays: relays(), StartRelay: true,
 		ModelURL: *modelURL, In: os.Stdin, Out: os.Stdout})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)
@@ -69,7 +69,7 @@ func runInvite(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o := approval.Options{DataDir: *dataDir, RelayAddr: relayAddr(), StartRelay: true, In: os.Stdin, Out: os.Stdout}
+	o := approval.Options{DataDir: *dataDir, Relays: relays(), StartRelay: true, In: os.Stdin, Out: os.Stdout}
 	err := approval.RunInvite(ctx, o, approval.InviteOptions{Kind: kind, Env: *env, Life: *life})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)
@@ -92,7 +92,7 @@ func runName(args []string) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	o := approval.Options{DataDir: *dataDir, RelayAddr: relayAddr(), StartRelay: true, In: strings.NewReader(""), Out: os.Stdout}
+	o := approval.Options{DataDir: *dataDir, Relays: relays(), StartRelay: true, In: strings.NewReader(""), Out: os.Stdout}
 	if err := approval.RunName(ctx, o, fs.Arg(0), name); err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}

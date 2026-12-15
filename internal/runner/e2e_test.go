@@ -44,9 +44,12 @@ type e2e struct {
 	reqDir string
 	name   string
 
-	ui     net.Conn
-	uiMu   sync.Mutex
-	decide func(rv *protocol.Review) string // "approve", "decline" or "ignore"
+	stopRelay1 func()   // stops the first relay
+	addr2      string   // a second relay: the runner connects to both (ADR 0054). "": none
+	ui2        net.Conn // a device on the second relay that only gives the keyrings
+	ui         net.Conn
+	uiMu       sync.Mutex
+	decide     func(rv *protocol.Review) string // "approve", "decline" or "ignore"
 
 	cancel context.CancelFunc
 	done   chan error
@@ -66,7 +69,8 @@ func newE2E(t *testing.T) *e2e {
 	ctx, cancel := context.WithCancel(context.Background())
 	rdone := make(chan struct{})
 	go func() { r.Serve(ctx); close(rdone) }()
-	t.Cleanup(func() { cancel(); r.Close(); <-rdone })
+	e.stopRelay1 = sync.OnceFunc(func() { cancel(); r.Close(); <-rdone })
+	t.Cleanup(e.stopRelay1)
 	e.addr = r.Addr()
 
 	if e.st, err = store.Open(tmp(t, "ed"), true); err != nil {
@@ -99,8 +103,53 @@ func (e *e2e) send(f *protocol.Frame) {
 }
 
 func (e *e2e) publish(pin protocol.Hash, from int, envs []protocol.Envelope) {
-	e.send(&protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: from, Versions: envs,
-		Policies: []protocol.PolicyFrame{}}})
+	f := &protocol.Frame{Keyrings: &protocol.KeyringsFrame{Pin: pin, From: from, Versions: envs,
+		Policies: []protocol.PolicyFrame{}}}
+	e.send(f)
+	if e.ui2 != nil {
+		line, err := f.Line()
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		e.uiMu.Lock()
+		defer e.uiMu.Unlock()
+		if err := protocol.WriteLine(e.ui2, line); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
+// secondRelay starts another relay, and a device on it that gives it the keyrings and answers no
+// review. The UI of the test is on the first relay only. Call it before ready.
+func (e *e2e) secondRelay() {
+	e.t.Helper()
+	r, err := relaynet.Listen("127.0.0.1:0", relay.Config{})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	rdone := make(chan struct{})
+	go func() { r.Serve(ctx); close(rdone) }()
+	e.t.Cleanup(func() { cancel(); r.Close(); <-rdone })
+	e.addr2 = r.Addr()
+	nc, err := net.Dial("tcp", e.addr2)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.t.Cleanup(func() { nc.Close() })
+	if err := relaynet.Start(nc, e.addr2, protocol.RoleDevice, e.id.Device.Signer(),
+		protocol.ChainFrames(e.id.User.Pin(), 1, e.id.User.Envelopes())); err != nil {
+		e.t.Fatal(err)
+	}
+	_, x := e.id.Device.PublicKeys()
+	line, _ := (&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
+		Keys: []protocol.EncID{protocol.NewEncID(x)}, Keyrings: []protocol.KeyringRef{}}}).Line()
+	if err := protocol.WriteLine(nc, line); err != nil {
+		e.t.Fatal(err)
+	}
+	e.ui2 = nc
+	e.publish(e.id.User.Pin(), 1, e.id.User.Envelopes())
+	e.publish(e.id.Org.Pin(), 1, e.id.Org.Envelopes())
 }
 
 // startUI connects an approval UI that follows e.decide.
@@ -173,7 +222,11 @@ func (e *e2e) startRunner() {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.cancel = cancel
 	e.done = make(chan error, 1)
-	opts := runner.ServeOptions{ID: e.name, DataDir: e.st.Dir(), RelayAddr: e.addr,
+	relays := e.addr
+	if e.addr2 != "" {
+		relays += "," + e.addr2
+	}
+	opts := runner.ServeOptions{ID: e.name, DataDir: e.st.Dir(), Relays: relaynet.MustParseList(relays),
 		RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: e.t.Logf,
 		// Not the default: the program of a test is not `pasteless`.
 		AuditLog: "off"}
@@ -516,5 +569,34 @@ func TestEndToEndReadModeLayer(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "c.txt")); string(b) != "kept\n" {
 		t.Errorf("c.txt on the host: %q", b)
+	}
+}
+
+// The runner connects to both relays. A request arrives on the second one, and the UI is on the
+// first one: the runner sends the review through both, the decision comes back on the first, and
+// the status goes to the asker on the second (ADR 0054).
+func TestEndToEndTwoRelays(t *testing.T) {
+	e := newE2E(t)
+	e.secondRelay()
+	e.ready()
+
+	cfg := couldyou.Config{Dir: e.reqDir, Relays: relaynet.MustParseList(e.addr2), Every: 20 * time.Millisecond}
+	var out, errb bytes.Buffer
+	if code := couldyou.Execute(withWhy([]string{"echo", "two", "relays"}), &out, &errb, cfg); out.String() != "two relays\n" || errb.String() != "" || code != 0 {
+		t.Fatalf("stdout %q, stderr %q, exit %d", out.String(), errb.String(), code)
+	}
+
+	// The same through the first relay, where the UI is: the review went through both relays, and
+	// the UI answers once.
+	if out, errs, code := e.couldyou("echo", "one"); out != "one\n" || errs != "" || code != 0 {
+		t.Fatalf("first relay: stdout %q, stderr %q, exit %d", out, errs, code)
+	}
+
+	// The first relay stops. The runner goes on with the second one.
+	e.stopRelay1()
+	out.Reset()
+	errb.Reset()
+	if code := couldyou.Execute(withWhy([]string{"--environments"}), &out, &errb, cfg); !strings.Contains(out.String(), e.name+" online") || code != 0 {
+		t.Fatalf("environments: %q %q exit %d", out.String(), errb.String(), code)
 	}
 }

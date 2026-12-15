@@ -43,7 +43,7 @@ func runAdvisor(args []string) {
 	if err := parent.Watch(stop); err != nil {
 		log.Fatalf("pasteless: %v", err)
 	}
-	err = advisor.Serve(ctx, advisor.Options{DataDir: *dataDir, RelayAddr: relayAddr(),
+	err = advisor.Serve(ctx, advisor.Options{DataDir: *dataDir, Relays: relays(),
 		Command: advisor.Command{Argv: argv, Timeout: *timeout}, Logf: log.Printf})
 	if err != nil {
 		log.Fatalf("pasteless: %v", err)

@@ -29,7 +29,7 @@ func (l *lab) serveOn(data, id string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() {
-		served <- runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: data, RelayAddr: l.addr,
+		served <- runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: data, Relays: relaynet.MustParseList(l.addr),
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond,
 			AuditLog: "off"})
 	}()
@@ -175,7 +175,7 @@ func TestTheUISeesWhatAnotherProgramSigned(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- RunInvite(ctx, Options{DataDir: l.dataDir, RelayAddr: l.addr, Out: out, In: strings.NewReader("\n")},
+		done <- RunInvite(ctx, Options{DataDir: l.dataDir, Relays: relaynet.MustParseList(l.addr), Out: out, In: strings.NewReader("\n")},
 			InviteOptions{Kind: "runner"})
 	}()
 	waitFor(t, "the invite", func() bool { return strings.Contains(out.String(), "pasteless-invite-v1.") })
