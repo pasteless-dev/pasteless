@@ -150,7 +150,8 @@ device key in one of them for stronger setups).
 - **The OS keyring and hardware keys** (the interfaces exist, the stores do
   not).
 - **Other systems.** The paths are for Linux. macOS may need
-  `~/Library/Application Support`. `[unverified: not checked, 2026-11-28]`
+  `~/Library/Application Support`. The Go function `os.UserConfigDir` gives
+  `$HOME/Library/Application Support` on macOS (checked 2026-12-15).
 - **File locks on network file systems.** `flock` may not work on NFS. A
   runner that uses one has no protection against a second runner.
 - **Recovery.** Section 5.12 of the design describes a local reset of the

@@ -83,8 +83,11 @@ Limits that change, from the code and the ADRs. A hex text doubles each size.
   connections would hold 16 GB. The limit in bytes makes the worst case 1 MiB for each
   connection. The input is bounded by `MaxLine` for each connection already (`ReadLine`).
   An idle connection of the local relay costs 44 KiB at most (320 connections, relay and
-  test clients together, 14 MB; measured 2026-12-04). A server that has TLS costs more
-  `[unverified: not measured, 2026-12-04]`.
+  test clients together, 14 MB; measured 2026-12-04). A connection with TLS costs more: 23.5 KiB
+  against 13.8 KiB for plain TCP, relay and test client together, in one process
+  with `crypto/tls` on both sides. These numbers count the heap and the stacks only,
+  so they are smaller than the 44 KiB above (measured 2026-12-15). The relay itself has no
+  TLS (ADR 0049).
 - **Key text.** Before, the key id was the key: `ed25519:<64 hex>`. A key of ML-DSA-44 as
   text is about 2.6 KB. The id of a key appears in `keyid` of each signature, in `to`,
   `requester` and `decided_by` of the messages, and in the audit log (ADR 0030). The short
@@ -115,8 +118,11 @@ Other costs:
   `go.mod`. A source build with Go 1.26 stops working. A Go 1.21 or newer downloads the
   toolchain.
 - Other implementations (the Skill for web chats, a mobile app) need ML-KEM, X25519 and
-  ML-DSA. This is less common than X25519 and Ed25519 `[unverified: library support in
-  Python and on phones not checked, 2026-12-04]`.
+  ML-DSA. This is less common than X25519 and Ed25519. Python: `cryptography` has
+  ML-KEM and ML-DSA since version 48.0.0 (2026-05-04). iOS: CryptoKit has ML-KEM-768
+  and ML-KEM-1024, and ML-DSA-65 and ML-DSA-87, since iOS 26. It does not list
+  ML-DSA-44 (checked 2026-12-15). `[unverified: the hybrid KEM in Python, and
+  Android, checked 2026-12-15]`.
 
 Rejected:
 

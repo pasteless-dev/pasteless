@@ -127,7 +127,6 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Auto-accept covers only commands that the rules know, so scripts, `python`, `ssh` and `make` always need a person: revisit how to grow the coverage without weakening it | [ADR 0014](decisions/0014-verb-rules.md), [design 6.11](design.md#611-follow-strong-advice) | later |
 | Verb rules: scratch commands. A command that only touches files in `/tmp` or `/var/tmp` (`rm`, `touch`, `mkdir`, `cp`, `mv`) is a write at most, or no effect in mode `read`, as a redirection to `/tmp` is. In mode `write`, `/tmp` is the real `/tmp`: decide with the history | [ADR 0014](decisions/0014-verb-rules.md) | later |
 | Verb rules: stricter rules that the owner of a host adds, and a way to grow the table from the unclassified commands of the history | ADR 0014 | later |
-| Facts to check: the maintenance of `mvdan.cc/sh/v3` (maintainers, age) | ADR 0014 | check |
 | Advisors in the relay, open questions: more than one job for an advisor (a `capacity` in `hello`), the size of a job against the 64 KiB frame, an advisor lost in the middle of a job, fairness between runners | [ADR 0021](decisions/0021-advisors-in-the-relay.md) (Open questions) | later |
 | Advice in the record, open questions: reviews that were renewed, and the outcome of a command | [ADR 0020](decisions/0020-advice-and-the-record.md) (Open questions) | later |
 | Advice command, open question: a review that shows before the advice | [ADR 0016](decisions/0016-advice-command.md) (Open questions) | later |
@@ -135,7 +134,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | `couldyou` shows the reason that the relay sends when it closes a connection (now: only "the connection closed") | [Design 2.4](design.md) | later |
 | Contributions: write and publish the contributor agreement, then accept pull requests | [CONTRIBUTING.md](../CONTRIBUTING.md) | later |
 | License: reconsider FSL-1.1-ALv2 if it blocks the success of the software | [Design 2.1](design.md) | later |
-| `couldyou` on npm and PyPI: check that the programs run on macOS (ADR 0028), and that the wheels need only macOS 11 (`macosx_11_0`) `[unverified: not tested, checked 2026-12-14]` | [build-npm.sh](../packaging/build-npm.sh) | v0 |
+| `couldyou` on npm and PyPI: check that the programs run on macOS (ADR 0028) `[unverified: the programs run on macOS, not tested, checked 2026-12-15]`. The wheels are tagged `macosx_11_0`, but a build with Go 1.27.5 needs macOS 13 (measured in the Mach-O header, 2026-12-15): change the tag | [build-wheels.py](../packaging/build-wheels.py) | v0 |
 | More than 64 approvers for one environment (roles in the signed review, or several envelopes) | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | later |
 | Other approval UIs (the TUI is the only one now, and a screen reader works badly with it): which UIs, and in which form | [ADR 0025](decisions/0025-the-tui.md) (Note of 2026-12-03) | later |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
@@ -156,14 +155,10 @@ when the fact is checked.
 
 | Item | Where | When |
 |---|---|---|
-| Support for HPKE with ChaCha20-Poly1305 in other languages (Python `cryptography`) | [ADR 0002](decisions/0002-encryption-format.md) | check |
-| Support for ML-KEM, X25519 and ML-DSA in other languages and on phones | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | check |
-| Memory of an idle connection on a server with TLS (a local relay: 44 KiB, measured) | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | check |
-| Size and API of maintained Go libraries for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | check |
-| Paths on macOS (`~/Library/Application Support`) | [ADR 0010](decisions/0010-key-and-state-storage.md) | check |
+| Support for HPKE with the KEM of ADR 0042 in other languages (the Python package `cryptography` has no HPKE, and three other packages have it, checked 2026-12-15) | [ADR 0002](decisions/0002-encryption-format.md), [ADR 0042](decisions/0042-post-quantum-algorithms.md) | check |
+| The hybrid KEM `MLKEM768X25519` in Python, and ML-KEM and ML-DSA on Android. CryptoKit on iOS 26 has no ML-DSA-44 | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | check |
 | The programs on macOS: do they run, and should the runner refuse to start with no sandbox? | [ADR 0028](decisions/0028-go-version-and-build.md) (Open questions) | check |
-| Unprivileged `bwrap` on a plain Debian with the default settings of the kernel (`kernel.unprivileged_userns_clone`) | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | check |
-| The paths of the sockets of containerd and of rootless Docker in the default list of hidden files (podman and Docker are tested) | [design 6.4](design.md#64-secrets) | check |
-| Practicality of attested GPU inference for the claims of an advisor operator | [ADR 0017](decisions/0017-advisors.md) | check |
-| Terms of the subscription providers for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |
+| Unprivileged `bwrap` on Debian 11 and 12 with the default settings of the kernel (it works on Debian 13, checked 2026-12-15) | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | check |
+| The sockets of containerd and of rootless Docker in the default list of hidden files: test with a connection (the paths are the defaults, checked 2026-12-15) | [design 6.4](design.md#64-secrets) | check |
+| Terms of the subscription providers other than Anthropic for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |
 | How the user names an organization in `--on ORG/NAME`: the `name` in the user keyring, or the pin prefix | [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md) (Open questions) | v1 |

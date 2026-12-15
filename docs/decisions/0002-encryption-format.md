@@ -77,8 +77,9 @@ not the Go code. An implementation needs:
 - HPKE base mode with the suite above, `info` = the context, empty `aad`;
   with a library that has HPKE, for example OpenSSL 3.2 and later, or else
   RFC 9180 written from the primitives and checked against the RFC 9180
-  test vectors `[unverified: library support in other languages not
-  checked, 2026-11-27; design 7.1 asks to verify Python `cryptography`]`;
+  test vectors (the Python package `cryptography` has no HPKE, and the packages
+  `pyhpke`, `rfc9180` and PyCryptodome have it, checked 2026-12-15;
+  `[unverified: these packages with the KEM of ADR 0042, checked 2026-12-15]`);
 - the context encoding and the layout above;
 - to open every valid vector and to refuse every invalid vector.
 

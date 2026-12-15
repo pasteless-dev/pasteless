@@ -1677,8 +1677,9 @@ runner):
   `docker`): a command in the sandbox without this rule reached the API. With the rule, the
   connection is refused. The runner does not hide a socket that its unix user cannot write to
   (for example the socket of Docker when the user is not in the group `docker`): a command cannot
-  connect to it, and `bwrap` cannot bind a file over it. [unverified: the paths `/run/containerd/containerd.sock` and
-  `$XDG_RUNTIME_DIR/docker.sock` (rootless Docker), not tested with a connection, checked 2026-12-05] A request can show one with `--unhide`
+  connect to it, and `bwrap` cannot bind a file over it. The paths `/run/containerd/containerd.sock` and
+  `$XDG_RUNTIME_DIR/docker.sock` (rootless Docker) are the defaults of containerd and of
+  rootless Docker (checked 2026-12-15). [unverified: not tested with a connection, checked 2026-12-15] A request can show one with `--unhide`
   (below).
 - **In the working directory and the directories below it:** `.env`,
   `.env.*`, `.envrc`, `*.tfvars`, `*.tfvars.json` and `terraform.tfstate*`.

@@ -11,8 +11,10 @@ later (question 7.12).
 Use DSSE. Implement the encoding in this repository (about 50 lines: the
 pre-authentication encoding, sign, verify), and test it with the vectors of
 the DSSE specification and our own vectors. Reason: the surface is tiny, and
-a dependency on a large supply-chain library for it is not worth it
-`[unverified: size and API of maintained Go DSSE libraries, checked 2026-11-27]`.
+a dependency on a large supply-chain library for it is not worth it.
+The library `go-securesystemslib` (v0.11.1) has a `dsse` package of 359 lines. It
+imports `golang.org/x/crypto/ssh`, and its interfaces `Signer` and `Verifier` are its own,
+so ML-DSA needs an adapter (checked 2026-12-15).
 
 ## Consequences
 - We own the code, and must keep it exactly compatible with the spec.
