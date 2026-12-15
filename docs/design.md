@@ -275,9 +275,11 @@ machines: it forwards messages that it cannot read, make or change.
   again and sent the chains.
 - **One TCP port.** The default address is `127.0.0.1:7785`. The port is PSTL on
   a phone keyboard. IANA lists it as unassigned [checked 2026-12-09]. The
-  client and the relay hold the address in one place. `PASTELESS_RELAY` names
-  another address for a client. `host:port` is plain TCP. `tls://host:port` is
-  TLS, verified with the system roots. `pasteless relay --listen ADDR` makes a
+  client and the relay hold the address in one place. `PASTELESS_RELAY` is a
+  list of relays for a client, separated by commas, with the default
+  `localhost:7785,https://pasteless.dev` (ADR 0054). `host:port` is plain TCP.
+  `tls://host:port` is TLS, verified with the system roots. `https://host` is a
+  server. `pasteless relay --listen ADDR` makes a
   relay listen on another address. The relay has no TLS and no certificate.
 - **Each connection proves a key (ADR 0049, ADR 0046).** The relay sends a
   `challenge` frame first. A client with a key sends the chains of its keyrings
@@ -913,7 +915,7 @@ exact lines.
 | Runner to the relay | TCP, or TLS | A signature of the runner key over a challenge | All |
 | Approval UI to the relay | TCP, or TLS | A signature of the device key over a challenge | All |
 | Advisor to the relay | TCP, or TLS | A signature of the advisor key over a challenge | `ready`, advice, the question `keyring` |
-| `couldyou` to pasteless.dev | HTTPS | A signature of the requester key over a challenge | All |
+| `couldyou` to pasteless.dev | WebSocket over HTTPS | A signature of the requester key over a challenge | All |
 | Runner to pasteless.dev | WebSocket over HTTPS, opened by the runner | A signature of the runner key over a challenge | All |
 | Approval UI to pasteless.dev | WebSocket over HTTPS | A signature of the device key over a challenge | All |
 | Web chat to pasteless.dev (later) | MCP over HTTPS | OAuth, as the chat provider requires | Sealed envelopes that the Skill makes |
@@ -959,15 +961,17 @@ couldyou --environments
 couldyou --help
 ```
 
-- **The relay address.** `couldyou` connects to `127.0.0.1:7785`.
-  `PASTELESS_RELAY` names another address (section 2.4). The sandbox must let
-  `couldyou` reach it (section 3.5).
+- **The relays.** `PASTELESS_RELAY` is the list of relays (section 2.4).
+  `couldyou` sends a request to one relay at a time, in the order of the list
+  (ADR 0054). It dials the next entry only when the one before refuses, so a
+  local environment does not wait for the server. A relay that is not running
+  counts as a refusal. It may skip an entry that it knows cannot accept the
+  request. It must not skip any other entry. When all refuse, the error lists the
+  answer of each relay. The sandbox must let `couldyou` reach them (section 3.5).
 - Without `--on`, the request goes to the environment that the invite
-  named when the requester joined. With `--on`, it goes through the
-  relay if that environment is connected to it, else to pasteless.dev
-  (`PASTELESS_URL`). With a server, `couldyou` finds the organization of the
-  environment in the keyrings that it keeps, and connects to that organization
-  (ADR 0053).
+  named when the requester joined. With `--on`, `couldyou` finds the
+  organization of the environment in the keyrings that it keeps, and connects to
+  that organization on a server (ADR 0053).
 - `--on` takes the key ID of a runner, or its name. A key ID is unambiguous in all
   organizations. `couldyou` resolves a name to a key ID with the keyrings that it
   trusts, before it sends the request. A name never reaches the wire. If a name

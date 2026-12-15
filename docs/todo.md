@@ -58,7 +58,8 @@ programs.
 | Decide if a keyring chain needs a signed checkpoint, because it only grows and a large organization can reach `maxChainBytes` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 | Build ADR 0053: the approval UI opens one connection for each organization of a server | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
 | Confine a requester to one organization: a policy does not limit one requester of a user | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) (Consequences) | later |
-| One connection for each organization: how the client knows which address is a server | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) (Consequences) | v1 |
+| Build ADR 0054: the WebSocket transport to a server, with the pin of the organization in the URL | [ADR 0054](decisions/0054-transport-to-a-server.md) | v1 |
+| Transport to a server: how a server learns a new organization (the first upload) | [ADR 0054](decisions/0054-transport-to-a-server.md) (Consequences) | v1 |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
 
 ## Decisions to make
@@ -142,7 +143,6 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
 | More exposures; `/proc/PID/cmdline` in the review | ADR 0013 | later |
 | Network exposure: a line from the runner for a network error; a host that cannot make a network namespace | [ADR 0043](decisions/0043-network-exposure.md) | later |
-| Challenge and login: how `couldyou` uses `auth` for each HTTPS request (the ADR of the transport) | ADR 0046 (Open questions) | v1 |
 | Build ADR 0047: `pasteless join` replaces the keyring of a machine, after a confirmation | [ADR 0047](decisions/0047-join-replaces-the-keyring.md) | v1 |
 | Join replaces the keyring: the merge with a chain of successors (design 5.10), so that the requesters and runners of the machine follow | ADR 0047 (Consequences) | later |
 | Join replaces the keyring: a message from the server to the first device, and a QR code of the invite with the mobile app | design 5.10 | later |
