@@ -62,4 +62,5 @@ wins.
 | [0050](0050-public-relay.md) | The relay is a public package | accepted |
 | [0051](0051-flood-limits-at-the-relay.md) | Limits against a flood at the relay | accepted |
 | [0052](0052-invite-names-the-organization.md) | The invite names the organization to connect to | accepted |
-| [0053](0053-one-connection-for-each-organization.md) | One connection for each organization | accepted |
+| [0053](0053-one-connection-for-each-organization.md) | One connection for each organization | accepted (0054 changes the connections of a runner and an advisor) |
+| [0054](0054-transport-to-a-server.md) | The transport to a server | accepted |

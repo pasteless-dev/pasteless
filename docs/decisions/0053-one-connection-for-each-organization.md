@@ -59,3 +59,7 @@ personal organization included (design 5.9).
 
 Docs updated: `docs/design.md` sections 4.9 and 4.11, the index of the ADRs and
 `docs/todo.md`.
+
+Note (2026-12-15): ADR 0054 (accepted) changes the bullet about a runner and an
+advisor. They open one connection for each entry of `PASTELESS_RELAY`. The ADR
+also says which address is a server: an entry that starts with `https://`.

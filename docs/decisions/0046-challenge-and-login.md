@@ -182,3 +182,7 @@ Note (2026-12-07): The first note is not exact. The full public key in `sign` ha
 Note (2026-12-07): ADR 0047 (accepted) answers the open question about a second device of a user whose account has a user keyring: `pasteless join` can replace the keyring of a machine, with an invite.
 
 Note (2026-12-07): The open question about a squatted account is closed. The reset of an account is a procedure of the server, and it does not change what a client verifies or trusts. It belongs to a proprietary repository, so it is not recorded here.
+
+Note (2026-12-15): ADR 0054 (accepted) answers the open question about
+`couldyou`. It uses one WebSocket and the `auth` frame of ADR 0049, so there is
+no `auth` for each HTTPS request.
