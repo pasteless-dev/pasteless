@@ -15,18 +15,20 @@ import base64
 import glob
 import hashlib
 import os
+import struct
 import subprocess
 import sys
 import tempfile
 import zipfile
 
 # Go target and the tags of the wheel. The Linux binary is static, so one wheel
-# serves glibc and musl.
+# serves glibc and musl. The tag of macOS has the version that the binary needs,
+# and the script reads it from the binary (macos_version): %d is the major version.
 TARGETS = [
     ("linux", "amd64", "manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64"),
     ("linux", "arm64", "manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64"),
-    ("darwin", "amd64", "macosx_11_0_x86_64"),
-    ("darwin", "arm64", "macosx_11_0_arm64"),
+    ("darwin", "amd64", "macosx_%d_0_x86_64"),
+    ("darwin", "arm64", "macosx_%d_0_arm64"),
 ]
 
 DESCRIPTION = """\
@@ -50,6 +52,29 @@ def go(*args, **env):
 def read(path):
     with open(path) as f:
         return f.read()
+
+
+def macos_version(binary):
+    """Return the major version of macOS that a Go binary needs. It is in the load
+    command LC_BUILD_VERSION of the Mach-O header: the platform, the minimum version
+    (major << 16 | minor << 8 | patch) and the version of the SDK. A wheel with a lower
+    version would install a program that macOS does not start. Pip knows a macOS 11 or
+    later by its major version only, so a minimum with a minor version is an error."""
+    if struct.unpack_from("<I", binary, 0)[0] != 0xFEEDFACF:  # 64 bits, little endian
+        sys.exit("the binary for macOS is not a 64-bit Mach-O file")
+    offset = 32  # after the header
+    for _ in range(struct.unpack_from("<I", binary, 16)[0]):  # ncmds
+        cmd, size = struct.unpack_from("<II", binary, offset)
+        if cmd == 0x32:  # LC_BUILD_VERSION
+            platform, minos = struct.unpack_from("<II", binary, offset + 8)
+            if platform != 1:  # macOS
+                sys.exit("the binary for macOS is for the platform %d" % platform)
+            if minos & 0xFFFF:
+                sys.exit("the binary needs macOS %d.%d.%d: the tag has no minor version" %
+                         (minos >> 16, (minos >> 8) & 0xFF, minos & 0xFF))
+            return minos >> 16
+        offset += size
+    sys.exit("the binary for macOS has no LC_BUILD_VERSION")
 
 
 def third_party_licenses():
@@ -118,6 +143,8 @@ def main():
                CGO_ENABLED="0", GOOS=goos, GOARCH=goarch)
             with open(exe, "rb") as f:
                 binary = f.read()
+            if goos == "darwin":
+                tag = tag % macos_version(binary)
             write_wheel("couldyou-%s-py3-none-%s.whl" % (version, tag), version, tag, binary, files)
 
 
