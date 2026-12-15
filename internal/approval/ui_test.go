@@ -150,7 +150,7 @@ func (l *lab) restartRelay() {
 }
 
 func (l *lab) options() Options {
-	return Options{DataDir: l.dataDir, RelayAddr: l.addr, In: strings.NewReader(""), Out: l.out,
+	return Options{DataDir: l.dataDir, Relays: relaynet.MustParseList(l.addr), In: strings.NewReader(""), Out: l.out,
 		Wd: "/tmp", Settle: 15 * time.Second}
 }
 
@@ -183,7 +183,7 @@ func (l *lab) serve(id string) func() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, RelayAddr: l.addr,
+		err := runner.Serve(ctx, runner.ServeOptions{ID: id, DataDir: l.dataDir, Relays: relaynet.MustParseList(l.addr),
 			RunTimeout: 20 * time.Second, KeyPoll: 20 * time.Millisecond, Logf: l.t.Logf,
 			AuditLog: "off"})
 		if err != nil {

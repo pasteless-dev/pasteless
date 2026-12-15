@@ -61,15 +61,21 @@ func List() ([]Entry, error) {
 	return list, nil
 }
 
-// Address returns the first entry of List that is not a server, as text. The
-// runner, the advisor and the approval UI connect to this relay only.
-//
-// TODO: ADR 0054 says that they connect to every entry. docs/todo.md has the row.
-func Address() (string, error) {
-	list, err := List()
-	if err != nil {
-		return "", err
+// Join writes a list as the text of PASTELESS_RELAY.
+func Join(list []Entry) string {
+	var raw []string
+	for _, e := range list {
+		raw = append(raw, e.raw)
 	}
+	return strings.Join(raw, ",")
+}
+
+// Local returns the first entry of the list that is not a server, as text. The approval UI
+// connects to this relay only.
+//
+// TODO: ADR 0053 says that the UI opens one connection for each organization, on each entry.
+// docs/todo.md has the row.
+func Local(list []Entry) (string, error) {
 	for _, e := range list {
 		if !e.IsServer() {
 			return e.raw, nil

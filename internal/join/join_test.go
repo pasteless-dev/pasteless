@@ -127,7 +127,7 @@ func (u *ui) run(t *testing.T, command string) chan error {
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
 	go func() {
-		done <- approval.RunInvite(ctx, approval.Options{DataDir: u.data, RelayAddr: u.l.relayDir, Out: u.out,
+		done <- approval.RunInvite(ctx, approval.Options{DataDir: u.data, Relays: relaynet.MustParseList(u.l.relayDir), Out: u.out,
 			In: strings.NewReader(answer(command)), Wd: "/tmp", Settle: 15 * time.Second}, inviteOptions(command))
 	}()
 	return done

@@ -10,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/audit"
@@ -22,11 +23,11 @@ import (
 
 // ServeOptions are the settings of `pasteless serve` (design 2.1, ADR 0012).
 type ServeOptions struct {
-	ID          string        // the key ID of the runner. "": the runner of this directory, or a new runner (ADR 0048)
-	DataDir     string        // "": the default (ADR 0010)
-	RelayAddr   string        // the directory of the sockets of the relay
-	LocalPolicy string        // the path of a local policy file that narrows the policy
-	RunTimeout  time.Duration // the time limit of a command
+	ID          string           // the key ID of the runner. "": the runner of this directory, or a new runner (ADR 0048)
+	DataDir     string           // "": the default (ADR 0010)
+	Relays      []relaynet.Entry // the relays, in the order of PASTELESS_RELAY (ADR 0054)
+	LocalPolicy string           // the path of a local policy file that narrows the policy
+	RunTimeout  time.Duration    // the time limit of a command
 	// AdviceTimeout is how long the runner waits for advice. 0: DefaultAdviceTimeout.
 	AdviceTimeout time.Duration
 	AuditLog      string // where the audit log goes (ADR 0030): "" (syslog, or stderr), syslog, stderr, file:PATH or off
@@ -299,34 +300,19 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		o.logf("runner: %d requests did not finish before the last stop: they have the status ignored", len(ignored))
 	}
 
-	loop := &Loop{Core: core, Keys: keys, Logf: o.Logf, Dial: func() (net.Conn, error) {
-		// The chains make the key of the runner known to the relay (ADR 0049).
-		return relaynet.Connect(o.RelayAddr, protocol.RoleRunner, key.Signer(), keys.Upload())
-	}}
-	o.logf("runner: %q serves %s", env, o.RelayAddr)
-	return serveLoop(ctx, &o, loop)
-}
-
-// serveLoop connects again after a loss, with a pause that grows to 10 seconds.
-func serveLoop(ctx context.Context, o *ServeOptions, loop *Loop) error {
-	pause := time.Second
-	for ctx.Err() == nil {
-		start := time.Now()
-		err := loop.Run(ctx)
-		if ctx.Err() != nil {
-			return nil
-		}
-		o.logf("runner: %v", err)
-		if time.Since(start) > time.Minute {
-			pause = time.Second
-		}
-		select {
-		case <-time.After(pause):
-		case <-ctx.Done():
-			return nil
-		}
-		pause = min(pause*2, 10*time.Second)
+	// The runner connects to every relay of the list, each one alone (ADR 0054).
+	hub := NewHub(core, keys, o.Logf)
+	go hub.Work(ctx)
+	o.logf("runner: %q serves %s", env, relaynet.Join(o.Relays))
+	var wg sync.WaitGroup
+	for i, e := range o.Relays {
+		loop := &Loop{Hub: hub, Rank: i, Dial: func() (net.Conn, error) {
+			// The chains make the key of the runner known to the relay (ADR 0049).
+			return relaynet.ConnectEntry(e, keys.Org().Pin(), protocol.RoleRunner, key.Signer(), keys.Upload())
+		}}
+		wg.Go(func() { relaynet.Keep(ctx, e, "runner", o.logf, loop.Run) })
 	}
+	wg.Wait()
 	return nil
 }
 

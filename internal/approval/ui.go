@@ -28,8 +28,8 @@ import (
 // Options are the settings of the approval UI.
 type Options struct {
 	DataDir    string
-	RelayAddr  string
-	StartRelay bool // start a relay when none runs
+	Relays     []relaynet.Entry // the relays, in the order of PASTELESS_RELAY (ADR 0054)
+	StartRelay bool             // start a relay when none runs
 	In         io.Reader
 	Out        io.Writer
 	Wd         string // the working directory. "": the current directory
@@ -90,10 +90,10 @@ func open(ctx context.Context, o Options, reconnect bool) (*UI, context.Context,
 		o.Wd = wd
 	}
 	if o.Spawn == nil {
-		o.Spawn = SpawnProcess(o.DataDir, o.RelayAddr)
+		o.Spawn = SpawnProcess(o.DataDir, relaynet.Join(o.Relays))
 	}
 	if o.SpawnAdvisor == nil {
-		o.SpawnAdvisor = SpawnAdvisorProcess(o.DataDir, o.RelayAddr, o.ModelURL)
+		o.SpawnAdvisor = SpawnAdvisorProcess(o.DataDir, relaynet.Join(o.Relays), o.ModelURL)
 	}
 	if o.Models == nil {
 		o.Models = func(ctx context.Context) ([]string, error) {
@@ -146,13 +146,17 @@ func open(ctx context.Context, o Options, reconnect bool) (*UI, context.Context,
 // dial connects to the relay, and starts it first when this program may. The chain of the
 // user makes the device key known to the relay (ADR 0049).
 func (u *UI) dial() (net.Conn, error) {
+	addr, err := relaynet.Local(u.o.Relays)
+	if err != nil {
+		return nil, err
+	}
 	if u.o.StartRelay {
-		if err := relaynet.EnsureRunning(u.o.RelayAddr, u.id.Store.Dir()); err != nil {
+		if err := relaynet.EnsureRunning(addr, u.id.Store.Dir()); err != nil {
 			return nil, err
 		}
 	}
 	userChain := protocol.ChainFrames(u.id.User.Pin(), 1, u.id.User.Envelopes())
-	return relaynet.Connect(u.o.RelayAddr, protocol.RoleDevice, u.id.Device.Signer(), userChain)
+	return relaynet.Connect(addr, protocol.RoleDevice, u.id.Device.Signer(), userChain)
 }
 
 // Run runs the approval UI until the context ends, the input ends, or the

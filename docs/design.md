@@ -162,8 +162,8 @@ stops when the UI stops. A runner knows a new advisor after 30 seconds at most (
 bigger organization, an admin invites the advisor.
 
 `pasteless serve [ID]` starts a runner that does not depend on an
-approval UI. It connects to the relay, and starts no relay: it tries again
-until one answers (section 2.4). On a server, the admin runs the relay as another
+approval UI. It connects to the relays of the list, and starts no relay: it tries
+again until one answers (section 2.4). On a server, the admin runs the relay as another
 unit, and for a system service sets `PASTELESS_RELAY` to its address. The package
 has user units for both (section 2.4).
 
@@ -280,7 +280,13 @@ machines: it forwards messages that it cannot read, make or change.
   `localhost:7785,https://pasteless.dev` (ADR 0054). `host:port` is plain TCP.
   `tls://host:port` is TLS, verified with the system roots. `https://host` is a
   server. A list that is not valid stops the program with a line that names the
-  entry. `pasteless relay --listen ADDR` makes a relay listen on another
+  entry. A runner and an advisor connect to every entry, each one alone, and
+  connect again after a loss. A runner runs one command at a time for all its
+  relays. It sends each review through every relay, and the status of a request
+  on the relay of the request. An advisor does one job at a time for all its
+  relays. A relay that does not answer gets one line in the log for the same
+  answer. A server that answers 404 for the organization gets one line, and no
+  more tries until the program starts again. `pasteless relay --listen ADDR` makes a relay listen on another
   address. The relay has no TLS and no certificate. It accepts `auth` for the
   address that it listens on, and for the name that was given to it, so a client
   can dial `localhost:7785`.
