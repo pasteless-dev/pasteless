@@ -235,4 +235,32 @@ func TestCommandFailures(t *testing.T) {
 	}
 }
 
+// The advisor keeps the first 16 KiB of the output of the command and kills the command. The error
+// says so: it is not the error of text that is not advice.
+func TestTooMuchOutput(t *testing.T) {
+	in := &Input{Version: 1, Command: "ls", Mode: "read", Expose: []string{}, Unhide: []string{}, Facts: []protocol.Fact{}}
+	c := Command{Argv: []string{"sh", "-c", "cat >/dev/null; head -c 100000 /dev/zero | tr '\\0' a; sleep 5"}, Timeout: 3 * time.Second}
+	start := time.Now()
+	_, err := c.Run(context.Background(), in, nil)
+	if err == nil || !strings.Contains(err.Error(), "more than 16 KiB") {
+		t.Fatalf("the error: %v", err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("the advisor waited %v: it must kill the command when the output is too long", time.Since(start))
+	}
+}
+
+func TestLimitBuffer(t *testing.T) {
+	full := 0
+	b := &limitBuffer{max: 5, onFull: func() { full++ }}
+	for _, p := range []string{"ab", "cdefgh", "ij"} {
+		if n, err := b.Write([]byte(p)); n != len(p) || err != nil {
+			t.Fatalf("Write(%q) = %d, %v: it must take all and not block the command", p, n, err)
+		}
+	}
+	if b.buf.String() != "abcde" || !b.full || full != 1 {
+		t.Errorf("kept %q, full %v, onFull called %d times", b.buf.String(), b.full, full)
+	}
+}
+
 func first(s *protocol.Sealed, _ protocol.Hash) *protocol.Sealed { return s }

@@ -84,8 +84,8 @@ func (c *Command) Run(ctx context.Context, in *Input, logf func(string, ...any))
 	cmd.WaitDelay = time.Second // a child that holds a pipe must not hold the advisor
 	stdout.onFull = cancel
 	err = cmd.Run()
-	if logf != nil && stderr.Len() > 0 {
-		logf("advisor: advice command stderr: %q", stderr.String())
+	if logf != nil && stderr.buf.Len() > 0 {
+		logf("advisor: advice command stderr: %q", stderr.buf.String())
 	}
 	switch {
 	case stdout.full:
@@ -95,7 +95,7 @@ func (c *Command) Run(ctx context.Context, in *Input, logf func(string, ...any))
 	case err != nil:
 		return nil, fmt.Errorf("the advice command failed: %w", err)
 	}
-	dec := json.NewDecoder(bytes.NewReader(stdout.Bytes()))
+	dec := json.NewDecoder(bytes.NewReader(stdout.buf.Bytes()))
 	dec.DisallowUnknownFields()
 	var out protocol.Advice
 	if err := dec.Decode(&out); err != nil {
@@ -111,24 +111,25 @@ func (c *Command) Run(ctx context.Context, in *Input, logf func(string, ...any))
 }
 
 // limitBuffer keeps the first max bytes. When more arrive, it sets full and calls onFull, so that
-// the advisor can kill the command.
+// the advisor can kill the command. It must not embed bytes.Buffer: io.Copy would use the ReadFrom
+// of the buffer, and Write would never run.
 type limitBuffer struct {
-	bytes.Buffer
+	buf    bytes.Buffer
 	max    int
 	full   bool
 	onFull func()
 }
 
 func (b *limitBuffer) Write(p []byte) (int, error) {
-	if room := b.max - b.Len(); len(p) > room {
-		b.Buffer.Write(p[:room])
+	if room := b.max - b.buf.Len(); len(p) > room {
+		b.buf.Write(p[:room])
 		if !b.full && b.onFull != nil {
 			b.full = true
 			b.onFull()
 		}
 		return len(p), nil // swallow the rest, so the command does not block on a full pipe
 	}
-	return b.Buffer.Write(p)
+	return b.buf.Write(p)
 }
 
 // SplitCommand splits the value of `--advice-command` into a program and its
