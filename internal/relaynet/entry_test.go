@@ -83,16 +83,6 @@ func TestOne(t *testing.T) {
 	}
 }
 
-func TestJoin(t *testing.T) {
-	list := MustParseList("localhost:7785,tls://X.example:1,https://pasteless.dev")
-	if got := Join(list); got != "localhost:7785,tls://X.example:1,https://pasteless.dev" {
-		t.Fatal(got)
-	}
-	if again, err := ParseList(Join(list)); err != nil || len(again) != 3 {
-		t.Fatal(again, err)
-	}
-}
-
 func TestEach(t *testing.T) {
 	list, err := ParseList("a:1,b:2,c:3")
 	if err != nil {

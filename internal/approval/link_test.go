@@ -92,31 +92,32 @@ func TestTheDecisionGoesBackOnTheLinkOfTheReview(t *testing.T) {
 	}
 }
 
-// A runner that is online on two relays is watched on each of them, and it is one runner.
+// A runner is on one relay (ADR 0055). The UI shows the runners of every link, and asks each one
+// for its reviews on the link where it is online.
 func TestOnlineThroughTwoLinks(t *testing.T) {
 	h := newTUIHarness(t)
 	l2, got2 := h.secondLink()
-	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev, "prod"}}}, l2})
+	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}))
+	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"prod"}}}, l2})
 	want := []string{h.w.dev, "prod"}
 	sort.Strings(want)
 	if !slices.Equal(h.m.online, want) {
 		t.Fatalf("online %q, want %q", h.m.online, want)
 	}
-	time.Sleep(50 * time.Millisecond)
-	n := 0
-	for len(got2) > 0 {
-		if f := <-got2; f.Watch != nil {
-			n++
+	for _, f := range h.frames() {
+		if f.Watch == nil || f.Watch.Env != h.w.dev {
+			t.Errorf("the first link got %+v: it must get only the watch of %s", f, h.w.dev)
 		}
 	}
-	if n != 2 {
-		t.Errorf("the UI sent %d watch frames on the link that says that two runners are online", n)
+	select {
+	case f := <-got2:
+		if f.Watch == nil || f.Watch.Env != "prod" {
+			t.Fatalf("the second link got %+v: it must get only the watch of prod", f)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the UI did not watch the runner of the second link")
 	}
-	// The first link says that only dev is online: the list is the union of the two.
-	h.update(h.frame(&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{h.w.dev}}}))
-	if len(h.m.online) != 2 {
-		t.Errorf("online %v", h.m.online)
-	}
+	// The second link says that nobody is online: the runners of the first link stay.
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{}}, l2})
 	if len(h.m.online) != 1 || h.m.online[0] != h.w.dev {
 		t.Errorf("online %v", h.m.online)

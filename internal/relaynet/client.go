@@ -16,10 +16,10 @@ import (
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
-// Dial connects to the relay at addr. "host:port" is plain TCP. "tls://host:port" is TLS
+// dialTCP connects to the relay at addr. "host:port" is plain TCP. "tls://host:port" is TLS
 // with the system roots. It returns the connection and the host that `auth` must name:
 // the address as dialed, in lower case (ADR 0046).
-func Dial(addr string) (net.Conn, string, error) {
+func dialTCP(addr string) (net.Conn, string, error) {
 	host, useTLS := strings.CutPrefix(addr, "tls://")
 	host = strings.ToLower(host)
 	d := &net.Dialer{Timeout: 5 * time.Second}
@@ -46,7 +46,7 @@ func ConnectEntry(e Entry, pin protocol.Hash, role protocol.Role, signer crypto.
 	if e.IsServer() {
 		nc, host, err = dialServer(e.server, pin, nil)
 	} else {
-		nc, host, err = Dial(e.raw)
+		nc, host, err = dialTCP(e.raw)
 	}
 	if err == nil {
 		if err = Start(nc, host, role, signer, upload); err != nil {
@@ -124,19 +124,6 @@ func (r *statusReader) status() string {
 		return f[1]
 	}
 	return ""
-}
-
-// Connect dials the relay at addr and does Start.
-func Connect(addr string, role protocol.Role, signer crypto.Signer, upload []*protocol.Frame) (net.Conn, error) {
-	nc, host, err := Dial(addr)
-	if err != nil {
-		return nil, err
-	}
-	if err := Start(nc, host, role, signer, upload); err != nil {
-		nc.Close()
-		return nil, err
-	}
-	return nc, nil
 }
 
 // Start does the start of a connection for a client (ADR 0049). It reads the
