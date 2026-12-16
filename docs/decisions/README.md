@@ -66,3 +66,4 @@ wins.
 | [0054](0054-transport-to-a-server.md) | The transport to a server | accepted (0055 changes the connections of a runner and an advisor) |
 | [0055](0055-one-relay-for-runner-and-advisor.md) | A runner and an advisor use one relay | accepted |
 | [0056](0056-redact-exposed-values.md) | The output check replaces the values of exposed files | accepted |
+| [0057](0057-approvers-read-the-output.md) | The approvers read the output that the agent got | accepted |
