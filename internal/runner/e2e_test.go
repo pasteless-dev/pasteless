@@ -457,7 +457,7 @@ func TestEndToEndExposure(t *testing.T) {
 }
 
 // A secret file of the project is hidden, the request can name it, and the output that has its
-// values does not leave the runner (design 6.4, ADR 0029). This runs the real sandbox.
+// values does not leave the runner (design 6.4, ADR 0056). This runs the real sandbox.
 func TestEndToEndSecrets(t *testing.T) {
 	dir := tmp(t, "es")
 	t.Chdir(dir)
@@ -475,10 +475,10 @@ func TestEndToEndSecrets(t *testing.T) {
 	if out != "1\n" || code != 0 {
 		t.Fatalf("named: stdout %q, stderr %q, exit %d", out, errs, code)
 	}
-	// Named, and the output has a value: the output is withheld.
+	// Named, and the output has a value: the runner replaces it, and the command still works.
 	for _, cmd := range []string{"cat .env", "sh -c 'cat .env | base64 -w0'", "sh -c 'echo $(sed -n 2p .env) >&2'"} {
 		out, errs, code = e.couldyou(append([]string{"--unhide", ".env"}, strings.Fields(cmd)...)...)
-		if code != couldyou.NoResult || !strings.Contains(errs, "withheld") || strings.Contains(out+errs, "hunter2") {
+		if code != 0 || !strings.Contains(out+errs, "[REDACTED]") || !strings.Contains(errs, "redacted") || strings.Contains(out+errs, "hunter2") {
 			t.Errorf("%q: stdout %q, stderr %q, exit %d", cmd, out, errs, code)
 		}
 	}

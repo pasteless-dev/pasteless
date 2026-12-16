@@ -99,14 +99,14 @@ func TestAuditLogHasADecisionThatWasIgnoredAndARequestThatWasRefused(t *testing.
 	}
 }
 
-func TestAuditLogHasAWithheldStatus(t *testing.T) {
+func TestAuditLogHasARedactedStatus(t *testing.T) {
 	s := newSecretsWorld(t)
 	var buf bytes.Buffer
 	s.c.Audit = slog.New(audit.Handler(&buf, false))
 	s.ex.result = sandbox.Result{Stdout: []byte("DB_PASSWORD=hunter2-hunter2\n")}
 	s.run(t, "cat .env", ".env")
 	got := buf.String()
-	if !strings.Contains(got, "status=withheld") || !strings.Contains(got, `reason="`+WithheldReason+`"`) || strings.Contains(got, "hunter2") {
+	if !strings.Contains(got, "status=done") || !strings.Contains(got, "redacted") || strings.Contains(got, "hunter2") {
 		t.Errorf("%s", got)
 	}
 	if !strings.Contains(got, "exposed: .env") {

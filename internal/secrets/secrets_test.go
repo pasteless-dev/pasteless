@@ -171,38 +171,69 @@ URL=postgres://user:pa55w0rd@db.example.com:5432/app
 	}
 }
 
-func TestLeaks(t *testing.T) {
+func TestRedact(t *testing.T) {
 	secret := "hunter2-hunter2/xyz"
-	values := [][]byte{[]byte(secret), []byte("another-secret-1")}
+	values := [][]byte{[]byte(secret), []byte("another-secret-1"), []byte("hunter2")}
 	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 	cases := []struct {
-		name string
-		out  string
-		want bool
+		name, out, want string
 	}{
-		{"as it is", "the password is " + secret + "\n", true},
-		{"url-encoded", "q=" + url.QueryEscape(secret) + "&x=1", true},
-		{"url-encoded as a path", "/p/" + url.PathEscape("another-secret-1") + "/x", false}, // the same text: found as it is below
-		{"base64 of the value alone", b64(secret) + "\n", true},
-		{"base64 of a line", b64("PASSWORD=" + secret + "\n"), true},
-		{"base64 after a word", "Authorization: Basic " + b64("user:"+secret), true},
-		{"base64 with no padding", strings.TrimRight(b64(secret+"!"), "="), true},
-		{"base64 of the url alphabet", base64.URLEncoding.EncodeToString([]byte("\xff\xfe" + secret)), true},
-		{"base64 that does not start at a group", b64("prefix-bytes-" + secret)[5:], true},
-		{"nothing", "hello world, 1 row\n", false},
-		{"base64 of other text", b64("this is some other long text that is not secret"), false},
-		{"a short value is not a secret", "abc true root\n", false},
+		{"as it is", "the password is " + secret + "\n", "the password is [REDACTED]\n"},
+		{"twice", secret + " " + secret, "[REDACTED] [REDACTED]"},
+		{"url-encoded", "q=" + url.QueryEscape(secret) + "&x=1", "q=[REDACTED]&x=1"},
+		{"url-encoded as a path", "/p/" + url.PathEscape(secret) + "/x", "/p/[REDACTED]/x"},
+		{"base64 of the value alone", b64(secret) + "\n", "[REDACTED]\n"},
+		{"base64 after a word", "Authorization: Basic " + b64("user:"+secret), "Authorization: Basic [REDACTED]"},
+		{"base64 with no padding", strings.TrimRight(b64(secret+"!"), "="), "[REDACTED]"},
+		{"base64 of the url alphabet", base64.URLEncoding.EncodeToString([]byte("\xff\xfe" + secret)), "[REDACTED]"},
+		{"base64 that does not start at a group", b64("prefix-bytes-" + secret)[5:], "[REDACTED]"},
+		{"the longer value goes first", "x " + secret + " y hunter2", "x [REDACTED] y [REDACTED]"},
+		{"nothing", "hello world, 1 row\n", "hello world, 1 row\n"},
+		{"base64 of other text", b64("this is some other long text that is not secret"), b64("this is some other long text that is not secret")},
+		{"a short value is not a secret", "abc true root\n", "abc true root\n"},
 	}
 	for _, tc := range cases {
-		if got := Leaks(values, []byte(tc.out)); got != tc.want && tc.name != "url-encoded as a path" {
-			t.Errorf("%s: %v, want %v (%q)", tc.name, got, tc.want, tc.out)
+		got, changed := Redact(values, []byte(tc.out))
+		if string(got) != tc.want || changed != (tc.out != tc.want) {
+			t.Errorf("%s: %q %v, want %q", tc.name, got, changed, tc.want)
 		}
 	}
-	if !Leaks(values, []byte("clean"), []byte("x "+secret)) {
-		t.Error("the second output was not looked at")
+	if got, changed := Redact(nil, []byte(secret)); changed || string(got) != secret {
+		t.Error("no value must change nothing")
 	}
-	if Leaks(nil, []byte(secret)) || Leaks(values) || Leaks(values, nil, []byte{}) {
-		t.Error("no value or no output must give no leak")
+	if got, changed := Redact(values, nil); changed || len(got) != 0 {
+		t.Error("no output must change nothing")
+	}
+}
+
+// The check does not read the noise of .git, and it reads the other files (ADR 0056).
+func TestValuesSkipTheNoiseOfGit(t *testing.T) {
+	d := t.TempDir()
+	write(t, filepath.Join(d, "store/.git/config"), "url = https://user:tok_0123456789@host/r\n")
+	write(t, filepath.Join(d, "store/.git/hooks/pre-commit.sample"), "the directory of the repository\n")
+	write(t, filepath.Join(d, "store/.git/logs/HEAD"), "commit: repository-message\n")
+	write(t, filepath.Join(d, "store/.git/index"), "indexed-content-1\n")
+	write(t, filepath.Join(d, "store/.git/description"), "Unnamed repository; edit this file\n")
+	write(t, filepath.Join(d, "store/.git/objects/ab/cdef"), "object-content-1\n")
+	write(t, filepath.Join(d, "store/data"), "plain-value-12345\n")
+	got := map[string]bool{}
+	for _, v := range Values([]string{filepath.Join(d, "store")}) {
+		got[string(v)] = true
+	}
+	for _, want := range []string{"tok_0123456789", "plain-value-12345"} {
+		if !got[want] {
+			t.Errorf("no value %q", want)
+		}
+	}
+	for _, not := range []string{"directory", "repository", "repository-message", "indexed-content-1", "object-content-1"} {
+		if got[not] {
+			t.Errorf("the value %q is noise", not)
+		}
+	}
+	// A request that names a skipped path reads it.
+	vs := Values([]string{filepath.Join(d, "store/.git/hooks")})
+	if len(vs) == 0 {
+		t.Error("a named path is not read")
 	}
 }
 

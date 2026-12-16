@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -22,6 +23,21 @@ const (
 	maxCandidate = 4096    // the longest value
 	minBlob      = 16      // the shortest base64 text that the check decodes
 )
+
+// gitNoise tells if a path is a part of a `.git` directory that has no secret that the check can
+// find: the objects are compressed, and the hooks, the logs, the index and the description are not
+// credentials. The
+// file `config` and the others are read, because a remote URL can hold a credential (ADR 0056).
+func gitNoise(path string) bool {
+	if filepath.Base(filepath.Dir(path)) != ".git" {
+		return false
+	}
+	switch filepath.Base(path) {
+	case "objects", "hooks", "logs", "index", "description":
+		return true
+	}
+	return false
+}
 
 // Values returns the values that look like secrets in the exposed paths: in each file, the
 // text after `=` or `:`, each word, and each whole line. A path that is a directory gives the
@@ -79,7 +95,16 @@ func Values(paths []string) [][]byte {
 			continue
 		}
 		_ = filepath.WalkDir(p, func(path string, d fs.DirEntry, err error) error {
-			if err == nil && d.Type().IsRegular() {
+			if err != nil {
+				return nil
+			}
+			if path != p && gitNoise(path) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.Type().IsRegular() {
 				read(path)
 			}
 			return nil
@@ -90,56 +115,67 @@ func Values(paths []string) [][]byte {
 
 var blobRE = regexp.MustCompile(`[A-Za-z0-9+/_-]{16,}={0,2}`)
 
-// Leaks tells if an output has one of the values: as it is, URL-encoded, or inside base64 text
-// (the standard and the URL alphabets). It looks at the base64 text with each of the four
-// starting points, so that a value that is not at the start of a group is found.
-func Leaks(values [][]byte, outputs ...[]byte) bool {
-	for _, out := range outputs {
-		if len(out) == 0 {
+// Redact replaces each value in an output with `[REDACTED]`, and tells if it replaced one. It
+// looks for a value as it is, URL-encoded, or inside base64 text (the standard and the URL
+// alphabets). It looks at the base64 text with each of the four starting points, so that a value
+// that is not at the start of a group is found. For base64 text that holds a value, it replaces
+// the whole text. A longer value goes first, so that a value inside another one leaves no part.
+func Redact(values [][]byte, out []byte) ([]byte, bool) {
+	if len(out) == 0 || len(values) == 0 {
+		return out, false
+	}
+	sorted := slices.Clone(values)
+	slices.SortStableFunc(sorted, func(a, b []byte) int { return len(b) - len(a) })
+	changed := false
+	for _, v := range sorted {
+		s := string(v)
+		for _, form := range []string{s, url.QueryEscape(s), url.PathEscape(s)} {
+			if bytes.Contains(out, []byte(form)) {
+				out = bytes.ReplaceAll(out, []byte(form), mark)
+				changed = true
+			}
+		}
+	}
+	// The matches of the base64 pattern, with their places: the text that the output has now.
+	var res []byte
+	last := 0
+	for _, loc := range blobRE.FindAllIndex(out, maxBlobs) {
+		if !decodesTo(string(out[loc[0]:loc[1]]), sorted) {
 			continue
 		}
-		for _, v := range values {
-			if bytes.Contains(out, v) {
-				return true
-			}
-			s := string(v)
-			for _, enc := range []string{url.QueryEscape(s), url.PathEscape(s)} {
-				if enc != s && bytes.Contains(out, []byte(enc)) {
-					return true
-				}
-			}
+		res = append(append(res, out[last:loc[0]]...), mark...)
+		last, changed = loc[1], true
+	}
+	if last > 0 {
+		out = append(res, out[last:]...)
+	}
+	return out, changed
+}
+
+var mark = []byte("[REDACTED]")
+
+// decodesTo tells if a base64 text, decoded from one of its four starting points, has a value.
+func decodesTo(blob string, values [][]byte) bool {
+	text := strings.TrimRight(blob, "=")
+	for start := 0; start < 4 && start < len(text); start++ {
+		t := text[start:]
+		if len(t) < minBlob {
+			break
 		}
-		for _, blob := range decodedBlobs(out) {
+		if len(t)%4 == 1 {
+			t = t[:len(t)-1]
+		}
+		for _, dec := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
+			b, err := dec.DecodeString(t)
+			if err != nil {
+				continue
+			}
 			for _, v := range values {
-				if bytes.Contains(blob, v) {
+				if bytes.Contains(b, v) {
 					return true
 				}
 			}
 		}
 	}
 	return false
-}
-
-// decodedBlobs finds the base64 texts of an output and decodes them.
-func decodedBlobs(out []byte) [][]byte {
-	var res [][]byte
-	for _, m := range blobRE.FindAll(out, maxBlobs) {
-		text := strings.TrimRight(string(m), "=")
-		for start := 0; start < 4 && start < len(text); start++ {
-			t := text[start:]
-			if len(t) < minBlob {
-				break
-			}
-			if len(t)%4 == 1 {
-				t = t[:len(t)-1]
-			}
-			if b, err := base64.RawStdEncoding.DecodeString(t); err == nil {
-				res = append(res, b)
-			}
-			if b, err := base64.RawURLEncoding.DecodeString(t); err == nil {
-				res = append(res, b)
-			}
-		}
-	}
-	return res
 }

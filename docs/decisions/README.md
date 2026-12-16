@@ -38,7 +38,7 @@ wins.
 | [0026](0026-the-agent-says-why.md) | The agent says why: `--why` | accepted |
 | [0027](0027-follow-strong-advice.md) | Follow strong advice: levels 0 to 3 for each runner | accepted |
 | [0028](0028-go-version-and-build.md) | The Go version, and how the programs are built | accepted |
-| [0029](0029-secrets-exposure-and-output-check.md) | Secret files: what the request shows, and the check of the output | accepted |
+| [0029](0029-secrets-exposure-and-output-check.md) | Secret files: what the request shows, and the check of the output | accepted (0056 replaces the values in the output, and does not withhold it) |
 | [0030](0030-audit-log.md) | The audit log | accepted |
 | [0031](0031-output-scanner.md) | The output scanner: a copy of the engine of gitleaks | accepted |
 | [0032](0032-read-mode-overlay.md) | The layer that `read` mode discards, and the probe | accepted |
@@ -65,3 +65,4 @@ wins.
 | [0053](0053-one-connection-for-each-organization.md) | One connection for each organization | accepted (0054 changes the connections of a runner and an advisor) |
 | [0054](0054-transport-to-a-server.md) | The transport to a server | accepted (0055 changes the connections of a runner and an advisor) |
 | [0055](0055-one-relay-for-runner-and-advisor.md) | A runner and an advisor use one relay | accepted |
+| [0056](0056-redact-exposed-values.md) | The output check replaces the values of exposed files | accepted |

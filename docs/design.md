@@ -542,8 +542,8 @@ In order of importance:
    more than one approver (section 6.10), but it cannot know if a user
    read the review.
 6. **Oracle attacks on secrets.** A command can read a secret file
-   that the request names. The runner withholds outputs
-   that contain a value of that file. A command can still disclose a
+   that the request names. The runner replaces each value of that file
+   in the output. A command can still disclose a
    length, a count, or one character for each request. Only an advisor
    with the history can see this pattern. Version 0 gives the advisor no
    history (ADR 0023), so a person must see it.
@@ -920,7 +920,7 @@ exact lines.
 |---|---|
 | (no line, or `output truncated`, `output redacted`, `stopped after the time limit`) | `done`: it ran. The output is on stdout and stderr. The lines show the flags `truncated`, `redacted` and `timeout`. |
 | `pending ID` | No answer yet. Use `couldyou --resume ID`. Do not send the request again. |
-| `withheld ID exit=CODE (WHY)` | It ran. The output is not sent: it contains a value of an exposed secret, or the scanner of the output could not check it. |
+| `withheld ID exit=CODE (WHY)` | It ran. The output is not sent: the scanner of the output could not check it. |
 | `declined ID` | A device declined it. |
 | `declined ID (REASON)` | The approval UI declined it because the advisor judged the declaration wrong, for example `the advisor judges this command irreversible`. Nothing ran. |
 | `rejected ID (REASON)` | Not run: `too long`, `control characters`, `diff too large`, `mode not allowed`, `no policy`, or a wrong declaration, for example `declared read, but kubectl delete writes`. |
@@ -1738,9 +1738,9 @@ In every mode:
    at once what to do.
 3. The review shows: "exposes `.env`".
 4. After the run, the runner looks in the output for the exact values
-   of the exposed files. If it finds a value, it withholds the output
-   (ADR 0029). The status is `withheld`, with the exit code and no
-   output. The reason does not say which value or which file.
+   of the exposed files. It replaces each value that it finds with
+   `[REDACTED]`, and the status has the flag `redacted` (ADR 0056). The
+   rest of the output stays.
    - Before the command runs, the runner reads the exposed files, and
      the files of an exposed directory (at most 100 files, 1 MiB each).
      A comment line is not read. It takes these values: each line, the
@@ -1748,12 +1748,17 @@ In every mode:
      is a text between spaces and the signs `= : , ; " ' < > ( ) { } [ ]
      @ / ? &`. The name of a variable is not a value. A value has at
      least 8 characters, and the runner keeps at most 2000 of them.
+     In an exposed directory, the runner does not read `objects`,
+     `hooks`, `logs`, `index` and `description` of a `.git` directory.
+     They hold no secret that the check can find. It reads the other
+     files of `.git`, because a remote URL can hold a credential.
    - After the run, it looks for each value in `stdout` and in `stderr`:
      as it is, URL-encoded (`QueryEscape` and `PathEscape`), and inside
      base64 text. It finds the base64 texts of 16 characters or more,
      decodes them with the standard and the URL alphabets and with the
      four starting points of a group, and looks for the value in the
-     result.
+     result. It replaces the whole base64 text. A longer value goes
+     first.
 5. Then the output scanner looks for other secrets in the output. It is
    a copy of the engine and of the rules of gitleaks, in the runner
    (ADR 0031). The runner replaces each value that it finds with
