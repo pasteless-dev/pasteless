@@ -713,7 +713,7 @@ recipients:
 | `job` | Runner | The advisors of the keyring | "Give advice on request ID." The relay sends it to one advisor. |
 | `advice` | Advisor | The runner | "This is my advice on the job with this hash." |
 | `blob` | Not signed: a signed message names its hash | As the message that names it | A part of an output or of a diff. |
-| `record` | Runner | The readers that the policy lists | "Request ID was settled like this." The history record. |
+| `record` | Runner | The devices of the users that decided the request (ADR 0057). The other readers that the policy lists are not served yet. | "Request ID was settled like this." The history record. |
 | `user-keyring` | A device of the user | Not encrypted | "This is version N of the user keyring of this user." |
 | `org-keyring` | A device of an admin | Not encrypted | "This is version N of the organization keyring." |
 | `policy` | A device of an admin | Not encrypted | "These are the rules of environment E." |
@@ -880,9 +880,15 @@ or
             "advisor": "mldsa44:…"},
  "no_advice": "",
  "status": "done", "exit": 0, "output_bytes": 1234,
+ "stdout": {"blob": "sha256:…", "bytes": 1234}, "stderr": null,
  "org": {"pin": "sha256:…", "version": 31}}
 ```
 
+- `stdout` and `stderr` name the output that the requester got, like the
+  fields of the status. The blob is the same one: the runner seals it for the
+  requester and for the devices of the users that decided the request. They
+  are `null` when the stream is empty or the status is not `done`
+  (ADR 0057).
 - `seq` goes up by one for each record of a runner. A gap shows a
   record that somebody held.
 - `why` is what the agent said about why it needed the command, or an
@@ -1080,7 +1086,7 @@ requests must be signed with the pasteless Skill, and nothing more.
 | Key | Made by | Kept in | Signs | Receives (encryption) |
 |---|---|---|---|---|
 | **Runner key** | The runner, at its first start | The state directory of the runner | Reviews, statuses, history records, its `join` | Requests |
-| **Device key** | The approval UI, at its first start | The directory of the approval UI, or the OS keyring, or a hardware key | Decisions, user keyring versions. For an admin: organization keyring versions and policies | Reviews, history records |
+| **Device key** | The approval UI, at its first start | The directory of the approval UI, or the OS keyring, or a hardware key | Decisions, user keyring versions. For an admin: organization keyring versions and policies | Reviews, history records, outputs of the requests that its user decided (ADR 0057) |
 | **Requester key** | `couldyou --join` | The sandbox | Requests, its `join` | Statuses, outputs |
 
 - Each key is a pair: ML-DSA-44 to sign, MLKEM768-X25519 to receive (ADR 0042).
@@ -1536,10 +1542,13 @@ one review: the review of the runner on the screen. `tab` goes to the next
 runner, and `n` to the next review that waits. `enter` does what
 the advice says: it approves on `accept` and declines on `reject`. With no
 advice, and for a request that the agent declares `irreversible`, `enter`
-does nothing: the user must press `a` or `d`. `w` shows who is in the
+does nothing: the user must press `a` or `d`. `o` shows the result of the
+last request that settled, with the output that the agent got (ADR 0057):
+`left` and `right` go to the other requests of the session. The UI writes a
+control character of the output as `\u{XXXX}`. `w` shows who is in the
 keyrings, and `i` makes an invite. `+` and `-` change how far the UI
-follows a strong advice (section 6.11). The approval UI needs a terminal. Outside
-a terminal, `pasteless` stops with the error `pasteless needs a terminal`.
+follows a strong advice (section 6.11). The approval UI needs a terminal.
+Outside a terminal, `pasteless` stops with the error `pasteless needs a terminal`.
 The commands `pasteless join` and `name` need no terminal. `pasteless invite` needs
 an input for the answer about the name of a requester (section 5.8).
 
@@ -1899,7 +1908,9 @@ The review gives `auto_acceptable` and the `blockers`.
 - For each request that it settles, the runner signs a history record
   (section 4.7).
 - It encrypts the record for the readers that the policy lists:
-  devices of members and runners. In personal use, the readers are all
+  devices of members and runners. Today the runner sends the record only to
+  the devices of the users that decided the request, when they are connected
+  (ADR 0057). The other readers are a later step. In personal use, the readers are all
   the devices of the user and all the runners of the personal
   organization.
 - **Version 0 gives the advisor no history** (ADR 0023). The rest of this
