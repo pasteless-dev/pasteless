@@ -26,7 +26,6 @@ type Result struct {
 
 	stdout, stderr string // the text of the output, when it came
 	problem        string // why an output did not come. "": none
-	waiting        int    // the blobs that the UI asked for and did not get
 }
 
 // VerifyRecord opens a sealed record with the device key and checks it (design 5.7): the runner
