@@ -28,28 +28,39 @@ type Result struct {
 	problem        string // why an output did not come. "": none
 }
 
-// VerifyRecord opens a sealed record with the device key and checks it (design 5.7): the runner
-// key of the environment signed it, and it names this organization. Only a recipient can open it.
+// openFromRunner opens a sealed message with the device key, and checks that the runner key of
+// the environment signed it (design 5.7). Only a recipient can open it. It returns the name of the
+// runner in the keyring.
+func openFromRunner(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain, m protocol.Message) (string, error) {
+	env, err := s.OpenEnvelope(dev.Opener())
+	if err != nil {
+		return "", fmt.Errorf("cannot open it: %w", err)
+	}
+	runner, ok := org.Latest().RunnerKey(protocol.KeyID(s.Env))
+	if !ok {
+		return "", fmt.Errorf("the environment %q has no runner in the keyring", s.Env)
+	}
+	pub, err := runner.Key.PublicKey()
+	if err != nil {
+		return "", err
+	}
+	signers, err := env.Open(m, func(k protocol.KeyID) (*mldsa.PublicKey, bool) { return pub, k == runner.Key.ID() })
+	if err != nil || len(signers) != 1 {
+		return "", errors.New("the runner key did not sign it")
+	}
+	return runner.Name, nil
+}
+
+// VerifyRecord opens a sealed record with the device key and checks it: the runner key of the
+// environment signed it, and it names this organization.
 func VerifyRecord(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain) (*Result, error) {
 	if s.Type != protocol.SealedRecord {
 		return nil, errors.New("not a record")
 	}
-	env, err := s.OpenEnvelope(dev.Opener())
-	if err != nil {
-		return nil, fmt.Errorf("cannot open it: %w", err)
-	}
-	runner, ok := org.Latest().RunnerKey(protocol.KeyID(s.Env))
-	if !ok {
-		return nil, fmt.Errorf("the environment %q has no runner in the keyring", s.Env)
-	}
-	pub, err := runner.Key.PublicKey()
+	var rec protocol.Record
+	name, err := openFromRunner(s, dev, org, &rec)
 	if err != nil {
 		return nil, err
-	}
-	var rec protocol.Record
-	signers, err := env.Open(&rec, func(k protocol.KeyID) (*mldsa.PublicKey, bool) { return pub, k == runner.Key.ID() })
-	if err != nil || len(signers) != 1 {
-		return nil, errors.New("the runner key did not sign it")
 	}
 	switch {
 	case rec.Env != s.Env:
@@ -57,7 +68,25 @@ func VerifyRecord(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain)
 	case rec.Org.Pin != org.Pin():
 		return nil, errors.New("the record names another organization")
 	}
-	return &Result{Rec: rec, Name: runner.Name}, nil
+	return &Result{Rec: rec, Name: name}, nil
+}
+
+// VerifyProgress opens a sealed snapshot of a running command (ADR 0058), with the same checks.
+func VerifyProgress(s *protocol.Sealed, dev *store.KeyPair, org *keyring.OrgChain) (*protocol.Progress, error) {
+	if s.Type != protocol.SealedProgress {
+		return nil, errors.New("not a snapshot")
+	}
+	var p protocol.Progress
+	if _, err := openFromRunner(s, dev, org, &p); err != nil {
+		return nil, err
+	}
+	switch {
+	case p.Env != s.Env:
+		return nil, errors.New("the environment of the snapshot is not the one of the envelope")
+	case p.Org.Pin != org.Pin():
+		return nil, errors.New("the snapshot names another organization")
+	}
+	return &p, nil
 }
 
 // openOutput opens a sealed blob that a record names. It checks the hash and the size.
@@ -111,9 +140,40 @@ func (r *Result) lines(width int) []string {
 		case o.text == "":
 			l = append(l, styleDim.Render("  (loading)"))
 		default:
-			for _, line := range strings.Split(strings.TrimRight(safe(o.text), "\n"), "\n") {
-				l = append(l, strings.Split(ansi.Hardwrap("  "+line, width, true), "\n")...)
-			}
+			l = append(l, textLines(o.text, width)...)
+		}
+	}
+	return l
+}
+
+// textLines shows the text of an output: each line indented and cut at the width.
+func textLines(text string, width int) []string {
+	var l []string
+	for _, line := range strings.Split(strings.TrimRight(safe(text), "\n"), "\n") {
+		l = append(l, strings.Split(ansi.Hardwrap("  "+line, width, true), "\n")...)
+	}
+	return l
+}
+
+// liveOutput is the output of a command that runs now, as the last snapshot gave it (ADR 0058).
+type liveOutput struct {
+	p       protocol.Progress
+	command string // what the UI knows of the command. "": nothing
+}
+
+// lines shows the output so far, under the command that runs.
+func (o *liveOutput) lines(width int) []string {
+	l := []string{"", styleBold.Render("Running " + safe(o.p.ID))}
+	if o.command != "" {
+		l = append(l, wrap("Command: "+safe(o.command), width, "         ")...)
+	}
+	l = append(l, styleDim.Render("The output so far, after the runner replaced the secrets. It can change at the end."))
+	if o.p.Stdout == "" && o.p.Stderr == "" {
+		return append(l, "", styleDim.Render("  (no output yet)"))
+	}
+	for _, s := range []struct{ name, text string }{{"stdout", o.p.Stdout}, {"stderr", o.p.Stderr}} {
+		if s.text != "" {
+			l = append(append(l, "", styleBold.Render(s.name)), textLines(s.text, width)...)
 		}
 	}
 	return l

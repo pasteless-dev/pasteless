@@ -119,6 +119,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | No auto-accept for a requester that had no approved request for 14 days, and a fact with the time since its last use (needs the field `at` in the record) | [ADR 0045](decisions/0045-requester-keys-do-not-expire.md) | later |
 | The approval UI cannot remove a requester (a requester key does not expire) | [ADR 0045](decisions/0045-requester-keys-do-not-expire.md) | v1 |
 | Records go only to the connected devices of the users that decided. Send them to the other readers, and to a device that connects later | [ADR 0057](decisions/0057-approvers-read-the-output.md) (Consequences), ADR 0012 | v1 |
+| Rate limit in the relay for the frames of each device | [ADR 0058](decisions/0058-live-output.md) (Consequences) | v1 |
 | Plain text approval UI: a review that the runner replaces while the user types an answer gets that answer | [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | A review that nobody decides stays until a decision arrives: no timer makes a new one after 60 minutes | [ADR 0004](decisions/0004-review-expiry.md), [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | One organization for each runner: say it in the design | ADR 0012 | v1 |

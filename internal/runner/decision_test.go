@@ -16,11 +16,17 @@ import (
 )
 
 // fakeExec is a sandbox.Executor for the tests.
+type watchCall struct {
+	stdout, stderr string
+	done           bool
+}
+
 type fakeExec struct {
 	mu      sync.Mutex
 	specs   []sandbox.Spec
 	result  sandbox.Result
 	err     error
+	watch   []watchCall   // the calls of Spec.Watch that Run makes before it ends
 	block   chan struct{} // if set, Run waits for it
 	entered chan struct{}
 }
@@ -30,6 +36,11 @@ func (f *fakeExec) Run(ctx context.Context, s sandbox.Spec) (*sandbox.Result, er
 	f.specs = append(f.specs, s)
 	r, err, block, entered := f.result, f.err, f.block, f.entered
 	f.mu.Unlock()
+	if s.Watch != nil {
+		for _, w := range f.watch {
+			s.Watch([]byte(w.stdout), []byte(w.stderr), w.done)
+		}
+	}
 	if entered != nil {
 		entered <- struct{}{}
 	}

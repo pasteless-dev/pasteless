@@ -47,6 +47,9 @@ type Core struct {
 	recMu   sync.Mutex
 	records map[string]*protocol.Sealed // sealed records to send, by the ID of the request (ADR 0057)
 
+	liveMu sync.Mutex
+	live   func(*protocol.Sealed) // sends a snapshot of a running command (ADR 0058). nil: none
+
 	advMu    sync.Mutex // the connection to the advisors, and the time of the last question for the keyring
 	advisors Advisors
 	orgAsked time.Time
@@ -192,7 +195,7 @@ func (c *Core) writeRecord(e *Entry, st protocol.Status, info settle) error {
 // keepRecord seals the record for the devices of the users that decided, and keeps it until the
 // loop sends it (ADR 0057). A request with no decider, or whose deciders have no device, gives none.
 func (c *Core) keepRecord(id string, env protocol.Envelope, decided []protocol.KeyID) {
-	xs, err := c.deciderKeys(decided)
+	xs, err := c.deciderKeys(decided, protocol.MaxRecipients)
 	if err != nil || len(xs) == 0 {
 		return
 	}
@@ -218,10 +221,12 @@ func (c *Core) TakeRecord(id string) *protocol.Sealed {
 	return s
 }
 
-// deciderKeys returns the encryption keys of all the devices of each user that has a device in
-// decided (ADR 0057). A key that the organization excluded is left out.
-func (c *Core) deciderKeys(decided []protocol.KeyID) ([]hpke.PublicKey, error) {
-	var out []hpke.PublicKey
+// deciderKeys returns the encryption keys of the devices of each user that has a device in
+// decided (ADR 0057): first the devices in decided, then the other devices of these users, in the
+// order of the keyring. It returns at most max keys (ADR 0058). A key that the organization
+// excluded is left out.
+func (c *Core) deciderKeys(decided []protocol.KeyID, max int) ([]hpke.PublicKey, error) {
+	var first, rest []hpke.PublicKey
 	seen := map[protocol.KeyID]bool{}
 	for _, m := range c.Keys.Org().Latest().Members {
 		us, err := c.Keys.UserLatest(m.User)
@@ -245,8 +250,16 @@ func (c *Core) deciderKeys(decided []protocol.KeyID) ([]hpke.PublicKey, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, x)
+			if slices.Contains(decided, id) {
+				first = append(first, x)
+			} else {
+				rest = append(rest, x)
+			}
 		}
+	}
+	out := append(first, rest...)
+	if len(out) > max {
+		out = out[:max]
 	}
 	return out, nil
 }

@@ -17,13 +17,14 @@ import (
 
 // RunConfig says how the commands run (design 2.1, 6.3).
 type RunConfig struct {
-	Dir     string                                 // the working directory ("": the current directory)
-	Env     []string                               // the process environment (nil: the one of the runner)
-	Hide    []string                               // the secret files of the list: a request can show them with --unhide
-	Always  []string                               // the state of Pasteless: no request can show it
-	Home    string                                 // the home directory: `~` in the names of the secrets
-	Timeout time.Duration                          // 0: no limit
-	Redact  func([]byte) ([]byte, []string, error) // replaces the secrets in the output (ADR 0031). nil: redact.Redact. A test sets it
+	Dir        string                                 // the working directory ("": the current directory)
+	Env        []string                               // the process environment (nil: the one of the runner)
+	Hide       []string                               // the secret files of the list: a request can show them with --unhide
+	Always     []string                               // the state of Pasteless: no request can show it
+	Home       string                                 // the home directory: `~` in the names of the secrets
+	Timeout    time.Duration                          // 0: no limit
+	WatchEvery time.Duration                          // the time between two snapshots of a running command (ADR 0058). 0: 2 seconds
+	Redact     func([]byte) ([]byte, []string, error) // replaces the secrets in the output (ADR 0031). nil: redact.Redact. A test sets it
 }
 
 // secretPlan says what a command of this request sees of the secret files (design 6.4).
@@ -108,10 +109,12 @@ func (c *Core) RunNext(ctx context.Context) (*Effects, bool, error) {
 	plan := c.secretPlan(req)
 	spec := sandbox.Spec{Command: req.Command, Writable: req.Mode != protocol.ModeRead,
 		Dir: c.Run.Dir, Env: c.Run.Env, Hide: plan.Hide, Expose: req.Expose, Timeout: c.Run.Timeout}
+	// The values are read after the unlock and before the command starts: the watcher runs later.
+	var values [][]byte
+	spec.Watch, spec.WatchEvery = c.watcher(it, &values), c.Run.WatchEvery
 	c.mu.Unlock()
 
 	// The values of the files that the command can see, read before it runs.
-	var values [][]byte
 	if len(plan.Exposed) > 0 {
 		values = secrets.Values(plan.Exposed)
 	}
@@ -146,7 +149,7 @@ func (c *Core) RunNext(ctx context.Context) (*Effects, bool, error) {
 				st.Flags = append(st.Flags, "redacted")
 			}
 			res.Stdout, res.Stderr = out.stdout, out.stderr
-			readers, err := c.deciderKeys(info.decidedBy)
+			readers, err := c.deciderKeys(info.decidedBy, protocol.MaxRecipients-1)
 			if err != nil {
 				return nil, true, err
 			}
@@ -198,6 +201,18 @@ type redacted struct {
 // error when the engine cannot say that a stream is clean: the output is then withheld. The log
 // has the names of the rules, and never a value.
 func (c *Core) redactOutput(id string, res *sandbox.Result) (redacted, error) {
+	out, found, err := c.scanOutput(res)
+	if err != nil {
+		return redacted{}, err
+	}
+	if out.changed {
+		log.Printf("runner: the output of %s had secrets (rules: %s): redacted", id, strings.Join(found, ", "))
+	}
+	return out, nil
+}
+
+// scanOutput runs the scanner on each stream, and returns the names of the rules that matched.
+func (c *Core) scanOutput(res *sandbox.Result) (redacted, []string, error) {
 	out := redacted{stdout: res.Stdout, stderr: res.Stderr}
 	scan := c.Run.Redact
 	if scan == nil {
@@ -207,7 +222,7 @@ func (c *Core) redactOutput(id string, res *sandbox.Result) (redacted, error) {
 	for _, s := range []*[]byte{&out.stdout, &out.stderr} {
 		clean, rules, err := scan(*s)
 		if err != nil {
-			return redacted{}, err
+			return redacted{}, nil, err
 		}
 		if len(rules) > 0 {
 			out.changed = true
@@ -215,8 +230,5 @@ func (c *Core) redactOutput(id string, res *sandbox.Result) (redacted, error) {
 		}
 		*s = clean
 	}
-	if out.changed {
-		log.Printf("runner: the output of %s had secrets (rules: %s): redacted", id, strings.Join(found, ", "))
-	}
-	return out, nil
+	return out, found, nil
 }

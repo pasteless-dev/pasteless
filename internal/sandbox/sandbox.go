@@ -35,6 +35,12 @@ type Spec struct {
 	// Notice is the path of a file that shows in place of each hidden file. Run
 	// makes it. "": /dev/null, so a hidden file looks empty.
 	Notice string
+	// Watch gets a copy of the output so far, every WatchEvery, when the output changed (ADR
+	// 0058). It gets a last call when the command ends, with done true, if there is any output.
+	// The command does not wait for it. nil: no call.
+	Watch func(stdout, stderr []byte, done bool)
+	// WatchEvery is the time between two calls of Watch. 0: 2 seconds.
+	WatchEvery time.Duration
 }
 
 // NoticeText is what a command reads in place of a hidden file, and in the
@@ -381,9 +387,21 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 	var out, errc capture
 	cmd.Stdout, cmd.Stderr = &out, &errc
 
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		watch(s, &out, &errc, stop)
+	}()
 	err = cmd.Run()
 	if exposed {
 		killLeft(cmd.Process.Pid, keep)
+	}
+	close(stop)
+	<-stopped
+	if s.Watch != nil && out.count()+errc.count() > 0 {
+		o, _ := out.bytes()
+		e, _ := errc.bytes()
+		s.Watch(o, e, true)
 	}
 	res := &Result{}
 	var timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
@@ -400,6 +418,35 @@ func (b Bwrap) Run(ctx context.Context, s Spec) (*Result, error) {
 	res.Stderr, truncErr = errc.bytes()
 	res.Truncated = truncOut || truncErr
 	return res, nil
+}
+
+// watch calls s.Watch every s.WatchEvery with the output so far, when it changed, until stop closes.
+func watch(s Spec, out, errc *capture, stop <-chan struct{}) {
+	if s.Watch == nil {
+		return
+	}
+	every := s.WatchEvery
+	if every <= 0 {
+		every = 2 * time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	var last int64
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			n := out.count() + errc.count()
+			if n == last {
+				continue
+			}
+			last = n
+			o, _ := out.bytes()
+			e, _ := errc.bytes()
+			s.Watch(o, e, false)
+		}
+	}
 }
 
 // writeNotice makes the file that shows in place of the hidden files.

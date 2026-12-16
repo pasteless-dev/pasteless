@@ -72,3 +72,58 @@ func TestADeclinedRequestSendsARecordWithNoOutput(t *testing.T) {
 		t.Error("no record for a declined request")
 	}
 }
+
+// A running command sends the output so far to the devices of the deciders, with the secrets
+// replaced and without the last line that is not complete (ADR 0058).
+func TestTheDecidersSeeTheOutputWhileTheCommandRuns(t *testing.T) {
+	s := newSecretsWorld(t)
+	var got []*protocol.Sealed
+	s.c.SetLive(func(x *protocol.Sealed) { got = append(got, x) })
+	s.ex.watch = []watchCall{
+		{stdout: "task one\ntask tw", stderr: ""},
+		{stdout: "task one\nsecret hunter2-hunter2\nhalf hunter2-hun", stderr: "warn\n"},
+		{stdout: "task one\ndone hunter2-hunter2", stderr: "warn\n", done: true},
+	}
+	st, _, _ := s.run(t, "make", s.env)
+	if st.Status != protocol.StatusDone {
+		t.Fatalf("%+v", st)
+	}
+	if len(got) != 3 {
+		t.Fatalf("%d snapshots, want 3", len(got))
+	}
+	pub, _ := s.w.runner.PublicKeys()
+	want := []struct{ out, err string }{
+		{"task one\n", ""},
+		{"task one\nsecret [REDACTED]\n", "warn\n"},
+		{"task one\ndone [REDACTED]", "warn\n"},
+	}
+	for i, sealed := range got {
+		if sealed.Type != protocol.SealedProgress || sealed.Env != s.c.Env {
+			t.Fatalf("%d: %+v", i, sealed)
+		}
+		env, err := sealed.OpenEnvelope(s.w.id.Device.Opener())
+		if err != nil {
+			t.Fatalf("%d: the device cannot open it: %v", i, err)
+		}
+		var p protocol.Progress
+		if _, err := env.Open(&p, func(k protocol.KeyID) (*mldsa.PublicKey, bool) { return pub, k == s.w.runner.KeyID() }); err != nil {
+			t.Fatal(err)
+		}
+		if p.Seq != int64(i+1) || p.ID != st.ID || p.Stdout != want[i].out || p.Stderr != want[i].err {
+			t.Errorf("%d: %+v, want %+v", i, p, want[i])
+		}
+	}
+	// The requester is not a recipient: only the devices of the deciders are.
+	if len(got[0].To) != 1 {
+		t.Errorf("recipients: %d", len(got[0].To))
+	}
+}
+
+// With no function to send them, the runner does not ask the sandbox for snapshots.
+func TestNoSnapshotsWithoutAConnection(t *testing.T) {
+	s := newSecretsWorld(t)
+	_, spec, _ := s.run(t, "make")
+	if spec.Watch != nil {
+		t.Error("the runner asked for snapshots")
+	}
+}
