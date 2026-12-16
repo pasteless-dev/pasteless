@@ -1572,14 +1572,14 @@ one review: the review of the runner on the screen. `tab` goes to the next
 runner, and `n` to the next review that waits. `enter` does what
 the advice says: it approves on `accept` and declines on `reject`. With no
 advice, and for a request that the agent declares `irreversible`, `enter`
-does nothing: the user must press `a` or `d`. `o` shows the result of the
-last request that settled, with the output that the agent got (ADR 0057):
-`left` and `right` go to the other requests of the session. While a
-command runs, the screen of its runner shows the output so far under the
-command, with `stdout` and `stderr` as two parts (ADR 0058). The screen
-follows the end of the text. When the user scrolls up, it stays where it is.
-The output goes away when the result of the request arrives. The UI writes a
-control character of the output as `\u{XXXX}`. `w` shows who is in the
+does nothing: the user must press `a` or `d`. When no review waits on a
+runner, its screen shows the last decision, and under it the output of the
+request. While the command runs, this is the output so far, with `stdout`
+and `stderr` as two parts (ADR 0058). When the command ends, the output that
+the agent got replaces it (ADR 0057). The screen follows the end of the
+text. When the user scrolls up, it stays where it is. The output goes away
+when the user approves or declines the next request of the runner. The UI
+writes a control character of the output as `\u{XXXX}`. `w` shows who is in the
 keyrings, and `i` makes an invite. `+` and `-` change how far the UI
 follows a strong advice (section 6.11). The approval UI needs a terminal.
 Outside a terminal, `pasteless` stops with the error `pasteless needs a terminal`.

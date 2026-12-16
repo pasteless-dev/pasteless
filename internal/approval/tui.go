@@ -61,7 +61,6 @@ const (
 	overlayInvite
 	overlayLog
 	overlayModel
-	overlayResult
 )
 
 type inviteStage int
@@ -99,10 +98,10 @@ type tuiModel struct {
 
 	live map[string]*liveOutput // the output of the command that runs now, by runner (ADR 0058)
 
-	// The output of the requests that settled (ADR 0057, the key o)
-	results []*Result
-	shown   int                  // the result that the overlay shows
-	fetch   map[uint64]fetchWant // the questions `get` that wait for an answer, by ref
+	// The output of the last request that settled on each runner (ADR 0057)
+	results    map[string]*Result
+	fetch      map[uint64]fetchWant // the questions `get` that wait for an answer, by ref
+	liveWarned bool                 // the UI told that it ignored a snapshot, and no record came since
 
 	// Follow strong advice (tui_auto.go, ADR 0027)
 	levels      map[string]autoLevel // by runner. A runner that is not here has the default level
@@ -307,7 +306,7 @@ func (m *tuiModel) answer(k tea.KeyMsg) {
 }
 
 func newTUIModel(u *UI, nb *noticeBuffer, out io.Writer) *tuiModel {
-	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{}, fetch: map[uint64]fetchWant{}, live: map[string]*liveOutput{}, onlineBy: map[*link][]string{},
+	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{}, fetch: map[uint64]fetchWant{}, live: map[string]*liveOutput{}, results: map[string]*Result{}, onlineBy: map[*link][]string{},
 		levels: map[string]autoLevel{}, pending: map[string]time.Time{}, manual: map[string]bool{},
 		last: map[string]lastDecision{}}
 	m.pullNotices()
@@ -397,14 +396,18 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 	}
 }
 
-// addProgress shows the output of a running command (ADR 0058). A snapshot that is not valid, or
-// that is not newer than the one on the screen, is ignored without a notice: the runner sends a
-// new one every 2 seconds. When the screen shows the end of the text, it keeps showing the end.
+// addProgress shows the output of a running command (ADR 0058). A snapshot that is not newer than
+// the one on the screen is ignored: the runner sends a new one every 2 seconds. The UI tells
+// once when it cannot verify a snapshot.
 func (m *tuiModel) addProgress(s *protocol.Sealed) {
 	p, err := VerifyProgress(s, m.u.id.Device, m.u.id.Org)
 	if err != nil {
 		m.u.reload()
 		if p, err = VerifyProgress(s, m.u.id.Device, m.u.id.Org); err != nil {
+			if !m.liveWarned {
+				m.liveWarned = true
+				m.setNotice(fmt.Sprintf("I ignored the output of a running command that is not valid: %v", err))
+			}
 			return
 		}
 	}
@@ -412,17 +415,23 @@ func (m *tuiModel) addProgress(s *protocol.Sealed) {
 	if old != nil && old.p.ID == p.ID && old.p.Seq >= p.Seq {
 		return
 	}
-	for _, r := range m.results {
-		if r.Rec.ID == p.ID {
-			return // the record came first
+	if r := m.results[p.Env]; r != nil && r.Rec.ID == p.ID {
+		return // the record came first
+	}
+	m.keepEnd(func() {
+		o := &liveOutput{p: *p}
+		if d, ok := m.last[p.Env]; ok && d.id == p.ID {
+			o.command = d.command
 		}
-	}
+		m.live[p.Env] = o
+	})
+}
+
+// keepEnd makes a change to the text on the screen. When the screen showed the end of the text,
+// it shows the end after the change.
+func (m *tuiModel) keepEnd(change func()) {
 	atEnd := m.overlay == overlayNone && m.scroll >= len(m.bodyLines())-m.bodyHeight()
-	o := &liveOutput{p: *p}
-	if d, ok := m.last[p.Env]; ok && d.id == p.ID {
-		o.command = d.command
-	}
-	m.live[p.Env] = o
+	change()
 	if atEnd {
 		m.scroll = len(m.bodyLines()) // Update cuts it to the end
 	}
@@ -440,14 +449,11 @@ func (m *tuiModel) addResult(s *protocol.Sealed, from *link) {
 		return
 	}
 	r.from = from
-	if o := m.live[r.Rec.Env]; o != nil && o.p.ID == r.Rec.ID {
+	m.liveWarned = false
+	m.keepEnd(func() {
 		delete(m.live, r.Rec.Env) // the command ended
-	}
-	m.results = append(m.results, r)
-	if len(m.results) > maxResults {
-		m.results = m.results[1:]
-	}
-	m.shown = len(m.results) - 1
+		m.results[r.Rec.Env] = r
+	})
 	for _, o := range []struct {
 		ref    *protocol.BlobRef
 		stderr bool
@@ -463,7 +469,7 @@ func (m *tuiModel) addResult(s *protocol.Sealed, from *link) {
 		}
 		m.fetch[ref] = fetchWant{r, o.stderr}
 	}
-	m.setNotice("Result of " + safe(r.Rec.ID) + ": " + r.outcome() + ". Press o to read it.")
+	m.setNotice("Result of " + safe(r.Rec.ID) + ": " + r.outcome() + ".")
 }
 
 // gotOutput takes the answer to a question `get`.
@@ -478,15 +484,16 @@ func (m *tuiModel) gotOutput(ref uint64, s *protocol.Sealed) {
 		want = w.r.Rec.Stderr
 	}
 	text, err := openOutput(s, want, m.u.id.Device)
-	if err != nil {
-		w.r.problem = "The output is not valid: " + err.Error()
-		return
-	}
-	if w.stderr {
-		w.r.stderr = text
-	} else {
-		w.r.stdout = text
-	}
+	m.keepEnd(func() {
+		switch {
+		case err != nil:
+			w.r.problem = "The output is not valid: " + err.Error()
+		case w.stderr:
+			w.r.stderr = text
+		default:
+			w.r.stdout = text
+		}
+	})
 }
 
 // failFetch takes an error that answers a question `get`. It tells if the error was one.
@@ -496,7 +503,7 @@ func (m *tuiModel) failFetch(ref uint64, e *protocol.ErrorFrame) bool {
 		return false
 	}
 	delete(m.fetch, ref)
-	w.r.problem = fmt.Sprintf("The runner did not give the output (%s).", e.Code)
+	m.keepEnd(func() { w.r.problem = fmt.Sprintf("The runner did not give the output (%s).", e.Code) })
 	return true
 }
 
@@ -673,6 +680,8 @@ func (m *tuiModel) decideReview(r *Review, approve, byAdvice bool) bool {
 			break
 		}
 	}
+	delete(m.results, r.Msg.Env) // the result of the request before is not the one of this request
+	delete(m.live, r.Msg.Env)
 	m.last[r.Msg.Env] = lastDecision{id: r.Msg.ID, command: r.Msg.Command, approved: approve, byAdvice: byAdvice, at: m.now()}
 	if m.shownID == r.Msg.ID {
 		m.shownID = ""
@@ -810,18 +819,6 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 			m.scrollKey(key)
 		}
 		return false, nil
-	case overlayResult:
-		switch key {
-		case "esc", "o", "q":
-			m.overlay = overlayNone
-		case "left", "p":
-			m.shown, m.scroll = max(0, m.shown-1), 0
-		case "right", "n":
-			m.shown, m.scroll = min(len(m.results)-1, m.shown+1), 0
-		default:
-			m.scrollKey(key)
-		}
-		return false, nil
 	case overlayInvite:
 		return false, m.inviteKey(k)
 	case overlayModel:
@@ -837,12 +834,6 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 		m.stepLevel(-1)
 	case "l":
 		m.overlay, m.scroll = overlayLog, 0
-	case "o":
-		if len(m.results) == 0 {
-			m.setNotice("No request has settled in this session.")
-		} else {
-			m.overlay, m.scroll = overlayResult, 0
-		}
 	case "tab", "right":
 		m.next(1)
 	case "shift+tab", "left":
@@ -1360,8 +1351,6 @@ func helpLines() []string {
 		"  s            start a runner in the current directory, when no runner is online",
 		"  m            start an advisor that asks a model (an organization of one user). It asks you the model once",
 		"  M            choose another model for the advisor",
-		"  o            the result of the last request that settled, with the output that the",
-		"               agent got (left, right: the other requests of this session)",
 		"  l            the decisions that the UI made by advice",
 		"  w            who is in your keyrings, and which runners are online",
 		"  i            invite a sandbox, a device or a runner",
@@ -1429,8 +1418,6 @@ func (m *tuiModel) bodyLines() []string {
 		return m.whoLines()
 	case overlayLog:
 		return m.logLines()
-	case overlayResult:
-		return m.results[m.shown].lines(w)
 	case overlayModel:
 		return m.modelLines()
 	case overlayInvite:
@@ -1469,6 +1456,9 @@ func (m *tuiModel) bodyLines() []string {
 		}
 		if o := m.live[env]; o != nil {
 			return append(l, o.lines(w)...)
+		}
+		if res := m.results[env]; res != nil {
+			return append(append(l, ""), res.lines(w)...)
 		}
 		l = append(l, "")
 		for _, h := range wrap("A request of an agent shows here when it comes. w shows who is in your keyrings, i makes an invite.", w-2, "  ") {
@@ -1626,9 +1616,7 @@ func (m *tuiModel) keysLine() string {
 	}
 	switch m.overlay {
 	case overlayNone:
-		k = append(k, "? help", "q quit", "o output", "l log", "w who", "i invite")
-	case overlayResult:
-		k = append(k, "up/down scroll", "left/right other request", "esc back")
+		k = append(k, "? help", "q quit", "l log", "w who", "i invite")
 	case overlayWho, overlayLog:
 		k = append(k, "up/down scroll", "esc back")
 	case overlayInvite:

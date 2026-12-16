@@ -25,14 +25,16 @@ func (c *Core) watcher(it *Item, values *[][]byte) func(stdout, stderr []byte, d
 	c.liveMu.Lock()
 	send := c.live
 	c.liveMu.Unlock()
+	id := it.Entry.ID
 	if send == nil {
+		log.Printf("runner: the output of %s is not sent while it runs: no connection to a relay", id)
 		return nil
 	}
 	readers, err := c.deciderKeys(it.decidedBy(), protocol.MaxRecipients)
 	if err != nil || len(readers) == 0 {
+		log.Printf("runner: the output of %s is not sent while it runs: no device to send it to (%v)", id, err)
 		return nil
 	}
-	id := it.Entry.ID
 	var seq int64
 	var failed bool
 	return func(stdout, stderr []byte, done bool) {
@@ -51,6 +53,9 @@ func (c *Core) watcher(it *Item, values *[][]byte) func(stdout, stderr []byte, d
 			if signed, err = protocol.SignMessage(p, c.Key.Signer()); err == nil {
 				var sealed *protocol.Sealed
 				if sealed, err = protocol.SealEnvelope(protocol.SealedProgress, c.Env, readers, signed); err == nil {
+					if seq == 1 {
+						log.Printf("runner: the output of %s goes to %d devices while it runs", id, len(readers))
+					}
 					send(sealed)
 				}
 			}
