@@ -87,7 +87,7 @@ writes lines that start with "couldyou: ":
                  request again.
   declined ID    A user, or the advisor, said no. Nothing ran.
   rejected ...   The request was not run. The text says why.
-  withheld ID    The command ran. The output is not shown.
+  withheld ID    The command ran. The output is not shown: it could not be checked.
   ignored ID     The runner stopped. Nothing ran. You can send it again.
 
 Hidden files. Files that hold credentials are hidden from every command: ~/.ssh,

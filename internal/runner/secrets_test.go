@@ -121,32 +121,31 @@ func TestTheReviewSaysWhichSecretsTheCommandSees(t *testing.T) {
 	}
 }
 
-func TestTheOutputWithASecretValueIsWithheld(t *testing.T) {
+func TestTheValuesOfAnExposedFileAreRedacted(t *testing.T) {
 	s := newSecretsWorld(t)
 	b64 := func(x string) string { return base64.StdEncoding.EncodeToString([]byte(x)) }
 	cases := []struct {
 		name           string
 		stdout, stderr string
-		withheld       bool
+		wantOut        string
+		wantErr        string
+		redacted       bool
 	}{
-		{"nothing of the file", "1\n", "", false},
-		{"the value", "DB_PASSWORD=hunter2-hunter2\n", "", true},
-		{"the value on stderr", "", "failed with hunter2-hunter2\n", true},
-		{"the value in base64", b64("hunter2-hunter2") + "\n", "", true},
-		{"the file in base64", b64("DB_HOST=localhost\nDB_PASSWORD=hunter2-hunter2\n"), "", true},
-		{"a value of another file", "kube-token-0123456789", "", false}, // the file is not exposed
+		{"nothing of the file", "1\n", "", "1\n", "", false},
+		{"the value", "DB_PASSWORD=hunter2-hunter2\n", "", "[REDACTED]\n", "", true},
+		{"the value on stderr", "ok\n", "failed with hunter2-hunter2\n", "ok\n", "failed with [REDACTED]\n", true},
+		{"the value in base64", "key " + b64("hunter2-hunter2") + "\n", "", "key [REDACTED]\n", "", true},
+		{"the file in base64", b64("DB_HOST=localhost\nDB_PASSWORD=hunter2-hunter2\n"), "", "[REDACTED]", "", true},
+		{"a value of another file", "kube-token-0123456789", "", "kube-token-0123456789", "", false}, // the file is not exposed
 	}
 	for _, tc := range cases {
 		s.ex.mu.Lock()
 		s.ex.result = sandbox.Result{Stdout: []byte(tc.stdout), Stderr: []byte(tc.stderr)}
 		s.ex.mu.Unlock()
 		st, _, _ := s.run(t, "grep -c DB_PASSWORD .env", ".env")
-		if tc.withheld {
-			if st.Status != protocol.StatusWithheld || st.Reason != WithheldReason || st.Exit == nil || st.Stdout != nil || st.Stderr != nil {
-				t.Errorf("%s: %+v", tc.name, st)
-			}
-		} else if st.Status != protocol.StatusDone || (tc.stdout != "" && st.Stdout == nil) {
-			t.Errorf("%s: %+v", tc.name, st)
+		if st.Status != protocol.StatusDone || slices.Contains(st.Flags, "redacted") != tc.redacted ||
+			s.blob(t, st.Stdout) != tc.wantOut || s.blob(t, st.Stderr) != tc.wantErr {
+			t.Errorf("%s: %+v %q %q", tc.name, st, s.blob(t, st.Stdout), s.blob(t, st.Stderr))
 		}
 	}
 	// A request that names nothing is not checked: the command did not see the file.
@@ -160,13 +159,13 @@ func TestTheOutputWithASecretValueIsWithheld(t *testing.T) {
 	s.ex.mu.Lock()
 	s.ex.result = sandbox.Result{Stdout: []byte("token: kube-token-0123456789\n")}
 	s.ex.mu.Unlock()
-	if st, _, _ := s.run(t, "cat ~/.kube/config", "~/.kube"); st.Status != protocol.StatusWithheld {
+	if st, _, _ := s.run(t, "cat ~/.kube/config", "~/.kube"); st.Status != protocol.StatusDone || s.blob(t, st.Stdout) != "[REDACTED]\n" {
 		t.Errorf("a value of the directory: %+v", st)
 	}
-	// The history has the withheld request, with the size of what it held.
+	// The history has the request, with the size of what the command wrote.
 	recs, _ := s.c.State.RecordsAfter(0)
 	last := recs[len(recs)-1]
-	if last.Status != protocol.StatusWithheld || last.OutputBytes == 0 || len(last.Unhide) != 1 {
+	if last.Status != protocol.StatusDone || last.OutputBytes == 0 || len(last.Unhide) != 1 {
 		t.Errorf("record: %+v", last)
 	}
 }

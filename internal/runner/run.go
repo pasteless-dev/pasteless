@@ -35,10 +35,6 @@ func (c *Core) secretPlan(req *protocol.Request) secrets.Plan {
 	return secrets.Make(c.Run.Always, c.Run.Hide, dir, c.Run.Home, os.Getenv("SSH_AUTH_SOCK"), req.Unhide)
 }
 
-// WithheldReason is the reason of a withheld status: the check of the output found a value of a
-// secret file that the request showed to the command.
-const WithheldReason = "the output has a value of a secret file"
-
 // UncheckedReason is the reason of a withheld status when the engine cannot say that the output is
 // clean (ADR 0031).
 const UncheckedReason = "the output could not be checked for secrets"
@@ -135,16 +131,18 @@ func (c *Core) RunNext(ctx context.Context) (*Effects, bool, error) {
 		exit := res.Exit
 		st.Exit, st.Flags = &exit, res.Flags()
 		info.outBytes = len(res.Stdout) + len(res.Stderr)
-		if len(values) > 0 && secrets.Leaks(values, res.Stdout, res.Stderr) {
-			// The command ran, and the output has a value of a file that it could see. The
-			// output does not leave the runner (design 6.4). The reason does not say which value.
-			st.Status, st.Reason = protocol.StatusWithheld, WithheldReason
-			log.Printf("runner: the output of %s has a value of a secret file: withheld", it.Entry.ID)
-		} else if out, err2 := c.redactOutput(it.Entry.ID, res); err2 != nil {
+		// The output does not keep the values of the files that the command could see (ADR 0056).
+		var cut1, cut2 bool
+		res.Stdout, cut1 = secrets.Redact(values, res.Stdout)
+		res.Stderr, cut2 = secrets.Redact(values, res.Stderr)
+		if cut1 || cut2 {
+			log.Printf("runner: the output of %s had a value of a secret file: redacted", it.Entry.ID)
+		}
+		if out, err2 := c.redactOutput(it.Entry.ID, res); err2 != nil {
 			st.Status, st.Reason = protocol.StatusWithheld, UncheckedReason
 			log.Printf("runner: the output of %s could not be checked for secrets: withheld: %v", it.Entry.ID, err2)
 		} else {
-			if out.changed {
+			if out.changed || cut1 || cut2 {
 				st.Flags = append(st.Flags, "redacted")
 			}
 			res.Stdout, res.Stderr = out.stdout, out.stderr

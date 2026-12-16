@@ -79,12 +79,14 @@ func TestOutputThatTheEngineCannotCheckIsWithheld(t *testing.T) {
 	}
 }
 
-// The check of the values of the exposed files stays first, with its own reason.
+// The check of the values of the exposed files runs first, and the engine runs on the result.
 func TestTheValueCheckComesBeforeTheEngine(t *testing.T) {
 	s := newSecretsWorld(t)
-	s.c.Run.Redact = func(b []byte) ([]byte, []string, error) { return b, nil, nil }
+	var seen string
+	s.c.Run.Redact = func(b []byte) ([]byte, []string, error) { seen += string(b); return b, nil, nil }
 	s.ex.result = sandbox.Result{Stdout: []byte("DB_PASSWORD=hunter2-hunter2\n")}
-	if st, _, _ := s.run(t, "cat .env", ".env"); st.Status != protocol.StatusWithheld || st.Reason != WithheldReason {
-		t.Errorf("%+v", st)
+	st, _, _ := s.run(t, "cat .env", ".env")
+	if st.Status != protocol.StatusDone || !slices.Contains(st.Flags, "redacted") || strings.Contains(seen, "hunter2") {
+		t.Errorf("%+v %q", st, seen)
 	}
 }
