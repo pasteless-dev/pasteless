@@ -560,3 +560,26 @@ func TestJobAndAdviceAnswer(t *testing.T) {
 		t.Error("bad advice accepted")
 	}
 }
+
+func TestProgressRules(t *testing.T) {
+	good := func() *Progress {
+		return &Progress{Env: "prod", ID: "prod:1", Seq: 1, Stdout: "a\n", Org: ref()}
+	}
+	if err := good().Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]func(*Progress){
+		"seq 0":       func(p *Progress) { p.Seq = 0 },
+		"bad id":      func(p *Progress) { p.ID = "" },
+		"bad env":     func(p *Progress) { p.Env = "" },
+		"long stdout": func(p *Progress) { p.Stdout = strings.Repeat("a", MaxProgressText+1) },
+		"long stderr": func(p *Progress) { p.Stderr = strings.Repeat("a", MaxProgressText+1) },
+	}
+	for name, mutate := range cases {
+		p := good()
+		mutate(p)
+		if p.Validate() == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

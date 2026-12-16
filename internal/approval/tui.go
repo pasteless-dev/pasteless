@@ -97,6 +97,8 @@ type tuiModel struct {
 	onlineBy map[*link][]string // the runners that each relay says are online
 	watched  map[string]bool    // the runners for which the UI sent `watch`
 
+	live map[string]*liveOutput // the output of the command that runs now, by runner (ADR 0058)
+
 	// The output of the requests that settled (ADR 0057, the key o)
 	results []*Result
 	shown   int                  // the result that the overlay shows
@@ -305,7 +307,7 @@ func (m *tuiModel) answer(k tea.KeyMsg) {
 }
 
 func newTUIModel(u *UI, nb *noticeBuffer, out io.Writer) *tuiModel {
-	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{}, fetch: map[uint64]fetchWant{}, onlineBy: map[*link][]string{},
+	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{}, fetch: map[uint64]fetchWant{}, live: map[string]*liveOutput{}, onlineBy: map[*link][]string{},
 		levels: map[string]autoLevel{}, pending: map[string]time.Time{}, manual: map[string]bool{},
 		last: map[string]lastDecision{}}
 	m.pullNotices()
@@ -388,8 +390,41 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 		m.addReview(f.Sealed, from)
 	case f.Sealed != nil && f.Sealed.Type == protocol.SealedRecord:
 		m.addResult(f.Sealed, from)
+	case f.Sealed != nil && f.Sealed.Type == protocol.SealedProgress:
+		m.addProgress(f.Sealed)
 	case f.Sealed != nil && f.Sealed.Type == protocol.SealedBlob && f.Ref != nil:
 		m.gotOutput(*f.Ref, f.Sealed)
+	}
+}
+
+// addProgress shows the output of a running command (ADR 0058). A snapshot that is not valid, or
+// that is not newer than the one on the screen, is ignored without a notice: the runner sends a
+// new one every 2 seconds. When the screen shows the end of the text, it keeps showing the end.
+func (m *tuiModel) addProgress(s *protocol.Sealed) {
+	p, err := VerifyProgress(s, m.u.id.Device, m.u.id.Org)
+	if err != nil {
+		m.u.reload()
+		if p, err = VerifyProgress(s, m.u.id.Device, m.u.id.Org); err != nil {
+			return
+		}
+	}
+	old := m.live[p.Env]
+	if old != nil && old.p.ID == p.ID && old.p.Seq >= p.Seq {
+		return
+	}
+	for _, r := range m.results {
+		if r.Rec.ID == p.ID {
+			return // the record came first
+		}
+	}
+	atEnd := m.overlay == overlayNone && m.scroll >= len(m.bodyLines())-m.bodyHeight()
+	o := &liveOutput{p: *p}
+	if d, ok := m.last[p.Env]; ok && d.id == p.ID {
+		o.command = d.command
+	}
+	m.live[p.Env] = o
+	if atEnd {
+		m.scroll = len(m.bodyLines()) // Update cuts it to the end
 	}
 }
 
@@ -405,6 +440,9 @@ func (m *tuiModel) addResult(s *protocol.Sealed, from *link) {
 		return
 	}
 	r.from = from
+	if o := m.live[r.Rec.Env]; o != nil && o.p.ID == r.Rec.ID {
+		delete(m.live, r.Rec.Env) // the command ended
+	}
 	m.results = append(m.results, r)
 	if len(m.results) > maxResults {
 		m.results = m.results[1:]
@@ -616,6 +654,7 @@ func (m *tuiModel) decide(approve bool) {
 // review shows it.
 type lastDecision struct {
 	id       string
+	command  string
 	approved bool
 	byAdvice bool
 	at       time.Time
@@ -634,7 +673,7 @@ func (m *tuiModel) decideReview(r *Review, approve, byAdvice bool) bool {
 			break
 		}
 	}
-	m.last[r.Msg.Env] = lastDecision{id: r.Msg.ID, approved: approve, byAdvice: byAdvice, at: m.now()}
+	m.last[r.Msg.Env] = lastDecision{id: r.Msg.ID, command: r.Msg.Command, approved: approve, byAdvice: byAdvice, at: m.now()}
 	if m.shownID == r.Msg.ID {
 		m.shownID = ""
 	}
@@ -1428,13 +1467,20 @@ func (m *tuiModel) bodyLines() []string {
 				l = append(l, "", "  "+m.lastText(d))
 			}
 		}
+		if o := m.live[env]; o != nil {
+			return append(l, o.lines(w)...)
+		}
 		l = append(l, "")
 		for _, h := range wrap("A request of an agent shows here when it comes. w shows who is in your keyrings, i makes an invite.", w-2, "  ") {
 			l = append(l, styleDim.Render(h))
 		}
 		return l
 	}
-	return reviewLines(r, m.now(), w, m.autoLineFor(r))
+	l := reviewLines(r, m.now(), w, m.autoLineFor(r))
+	if o := m.live[r.Msg.Env]; o != nil {
+		l = append(l, o.lines(w)...)
+	}
+	return l
 }
 
 func (m *tuiModel) header() string {

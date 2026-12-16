@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -645,5 +646,49 @@ func TestSocketThatTheUserCannotOpenDoesNotStopTheCommand(t *testing.T) {
 	r := run(t, b, Spec{Command: "echo ran", Hide: []string{sock}})
 	if string(r.Stdout) != "ran\n" || r.Exit != 0 {
 		t.Errorf("the command did not run: exit %d %q %q", r.Exit, r.Stdout, r.Stderr)
+	}
+}
+
+// Watch gets the output so far while the command runs, and a last call when it ends (ADR 0058).
+func TestWatchGetsTheOutputWhileTheCommandRuns(t *testing.T) {
+	b := needBwrap(t)
+	type call struct {
+		out, err string
+		done     bool
+	}
+	var mu sync.Mutex
+	var calls []call
+	r := run(t, b, Spec{Command: "echo one; sleep 0.5; echo two >&2; sleep 0.5; echo three", WatchEvery: 100 * time.Millisecond,
+		Watch: func(o, e []byte, done bool) {
+			mu.Lock()
+			calls = append(calls, call{string(o), string(e), done})
+			mu.Unlock()
+		}})
+	mu.Lock()
+	defer mu.Unlock()
+	if string(r.Stdout) != "one\nthree\n" || len(calls) < 3 {
+		t.Fatalf("%+v %+v", r, calls)
+	}
+	if calls[0].out != "one\n" || calls[0].done {
+		t.Errorf("the first call: %+v", calls[0])
+	}
+	last := calls[len(calls)-1]
+	if last != (call{"one\nthree\n", "two\n", true}) {
+		t.Errorf("the last call: %+v", last)
+	}
+	for _, c := range calls[:len(calls)-1] {
+		if c.done {
+			t.Errorf("a call before the end is done: %+v", c)
+		}
+	}
+}
+
+// A command with no output has no call: there is nothing to show.
+func TestWatchHasNoCallWithoutOutput(t *testing.T) {
+	b := needBwrap(t)
+	called := false
+	run(t, b, Spec{Command: "true", Watch: func([]byte, []byte, bool) { called = true }})
+	if called {
+		t.Error("Watch was called")
 	}
 }

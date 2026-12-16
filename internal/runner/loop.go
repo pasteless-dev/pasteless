@@ -69,6 +69,7 @@ func (l *Loop) Run(ctx context.Context) error {
 		cancel()
 		l.Keys.SetFetch(nil)
 		l.Core.SetAdvisors(nil)
+		l.Core.SetLive(nil)
 		s.stopWaiters()
 		nc.Close()
 	}()
@@ -85,6 +86,7 @@ func (l *Loop) Run(ctx context.Context) error {
 	}
 	l.Keys.SetFetch(s.fetch)
 	l.Core.SetAdvisors(s)
+	l.Core.SetLive(s.sendLive)
 	go s.worker()
 	s.kickWorker() // a request that waited for a restart
 
@@ -254,6 +256,11 @@ func (s *session) deliver(eff *Effects) {
 	for _, e := range eff.Finished {
 		s.finish(e)
 	}
+}
+
+// sendLive sends a snapshot of a running command (ADR 0058). The next one replaces a lost one.
+func (s *session) sendLive(sealed *protocol.Sealed) {
+	_ = s.send(&protocol.Frame{Sealed: sealed})
 }
 
 func (s *session) finish(e *Entry) {

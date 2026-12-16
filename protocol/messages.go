@@ -21,6 +21,7 @@ const (
 	TypeDecision = "application/vnd.pasteless.decision.v1+json"
 	TypeStatus   = "application/vnd.pasteless.status.v1+json"
 	TypeRecord   = "application/vnd.pasteless.record.v1+json"
+	TypeProgress = "application/vnd.pasteless.progress.v1+json"
 	TypeJob      = "application/vnd.pasteless.job.v1+json"
 	TypeAdvice   = "application/vnd.pasteless.advice.v1+json"
 )
@@ -602,6 +603,42 @@ func (r *Record) Validate() error {
 		return errors.New("record: only a done request has output")
 	}
 	return r.Org.validate("record: org")
+}
+
+// ---- Progress ----
+
+// MaxProgressText is the most bytes of one stream in a Progress. A stream of the sandbox has at
+// most 16 KiB and a marker. The check of the runner can make it longer.
+const MaxProgressText = 32 << 10
+
+// Progress is the output of a running command so far (ADR 0058). The runner has already replaced
+// the secrets in it. Each message is a whole view, and a message with a larger Seq replaces the
+// older ones.
+type Progress struct {
+	Env    string     `json:"env"`
+	ID     string     `json:"id"`
+	Seq    int64      `json:"seq"`
+	Stdout string     `json:"stdout"`
+	Stderr string     `json:"stderr"`
+	Org    KeyringRef `json:"org"`
+}
+
+func (*Progress) PayloadType() string { return TypeProgress }
+
+func (p *Progress) Validate() error {
+	if err := checkName("progress: env", p.Env, MaxEnv); err != nil {
+		return err
+	}
+	if err := checkID("progress", p.ID); err != nil {
+		return err
+	}
+	if p.Seq < 1 {
+		return errors.New("progress: seq starts at 1")
+	}
+	if len(p.Stdout) > MaxProgressText || len(p.Stderr) > MaxProgressText {
+		return errors.New("progress: too much text")
+	}
+	return p.Org.validate("progress: org")
 }
 
 // ---- helpers ----

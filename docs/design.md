@@ -714,6 +714,7 @@ recipients:
 | `advice` | Advisor | The runner | "This is my advice on the job with this hash." |
 | `blob` | Not signed: a signed message names its hash | As the message that names it | A part of an output or of a diff. |
 | `record` | Runner | The devices of the users that decided the request (ADR 0057). The other readers that the policy lists are not served yet. | "Request ID was settled like this." The history record. |
+| `progress` | Runner | The devices of the users that decided the request, at most 64 (ADR 0058) | "This is the output of request ID so far." The text of each stream, with the secrets replaced. |
 | `user-keyring` | A device of the user | Not encrypted | "This is version N of the user keyring of this user." |
 | `org-keyring` | A device of an admin | Not encrypted | "This is version N of the organization keyring." |
 | `policy` | A device of an admin | Not encrypted | "These are the rules of environment E." |
@@ -909,6 +910,35 @@ or
 - The record does not say if a person or the auto-accept rule decided.
   The advice and the status show if the advice was followed (ADR 0020).
 
+**`progress`** (the output of a running command, ADR 0058)
+
+```json
+{"env": "prod", "id": "prod:42", "seq": 3,
+ "stdout": "task 1\ntask 2\n", "stderr": "",
+ "org": {"pin": "sha256:…", "version": 31}}
+```
+
+- The runner signs it and seals it for the devices of the users that decided
+  the request. The requester and the advisor are not recipients. It has at
+  most 64 recipients, like every sealed message. The recipients are first the
+  devices that decided, then the other devices of these users, in the order
+  of the keyring. A device that does not fit cannot read the output. The
+  same rule applies to the blob and to the record of ADR 0057.
+- The runner sends one at most every 2 seconds, and only when the output
+  changed. It sends a last one when the command ends, before the status.
+- Each message is a whole view. `seq` starts at 1 and goes up by one for
+  each message of a request. A device ignores a message whose `seq` is not
+  larger than the last one.
+- Each stream has the first 8 KiB and the last 8 KiB of the output, and the
+  marker of the omitted bytes, as the final output has. A text has at most
+  32 KiB: a longer one keeps its last 32 KiB.
+- The runner replaces the values of the exposed files and runs the scanner
+  on the text, as for the final output. It cuts each stream after its last
+  newline, so that a line that is not complete is not shown. The last
+  message of a request is not cut.
+- The text is a preview. The final output can differ, because the runner
+  checks it once more as a whole.
+
 ### 4.8 Status lines for the agent
 
 `couldyou` works like `ssh`. The standard output and the standard error of
@@ -1086,7 +1116,7 @@ requests must be signed with the pasteless Skill, and nothing more.
 | Key | Made by | Kept in | Signs | Receives (encryption) |
 |---|---|---|---|---|
 | **Runner key** | The runner, at its first start | The state directory of the runner | Reviews, statuses, history records, its `join` | Requests |
-| **Device key** | The approval UI, at its first start | The directory of the approval UI, or the OS keyring, or a hardware key | Decisions, user keyring versions. For an admin: organization keyring versions and policies | Reviews, history records, outputs of the requests that its user decided (ADR 0057) |
+| **Device key** | The approval UI, at its first start | The directory of the approval UI, or the OS keyring, or a hardware key | Decisions, user keyring versions. For an admin: organization keyring versions and policies | Reviews, history records, outputs of the requests that its user decided, also while the command runs (ADR 0057, ADR 0058) |
 | **Requester key** | `couldyou --join` | The sandbox | Requests, its `join` | Statuses, outputs |
 
 - Each key is a pair: ML-DSA-44 to sign, MLKEM768-X25519 to receive (ADR 0042).
@@ -1544,7 +1574,11 @@ the advice says: it approves on `accept` and declines on `reject`. With no
 advice, and for a request that the agent declares `irreversible`, `enter`
 does nothing: the user must press `a` or `d`. `o` shows the result of the
 last request that settled, with the output that the agent got (ADR 0057):
-`left` and `right` go to the other requests of the session. The UI writes a
+`left` and `right` go to the other requests of the session. While a
+command runs, the screen of its runner shows the output so far under the
+command, with `stdout` and `stderr` as two parts (ADR 0058). The screen
+follows the end of the text. When the user scrolls up, it stays where it is.
+The output goes away when the result of the request arrives. The UI writes a
 control character of the output as `\u{XXXX}`. `w` shows who is in the
 keyrings, and `i` makes an invite. `+` and `-` change how far the UI
 follows a strong advice (section 6.11). The approval UI needs a terminal.
@@ -1910,7 +1944,9 @@ The review gives `auto_acceptable` and the `blockers`.
 - It encrypts the record for the readers that the policy lists:
   devices of members and runners. Today the runner sends the record only to
   the devices of the users that decided the request, when they are connected
-  (ADR 0057). The other readers are a later step. In personal use, the readers are all
+  (ADR 0057). While the command runs, the runner sends the output so far to
+  the same devices as a message `progress`, which is not part of the history
+  (ADR 0058). The other readers are a later step. In personal use, the readers are all
   the devices of the user and all the runners of the personal
   organization.
 - **Version 0 gives the advisor no history** (ADR 0023). The rest of this

@@ -1,6 +1,9 @@
 package sandbox
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+)
 
 // Limits of the output of one stream (ADR 0012). A stream larger than
 // HeadBytes + TailBytes keeps its first HeadBytes and its last TailBytes.
@@ -10,13 +13,16 @@ const (
 )
 
 // capture keeps the start and the end of a stream, and counts the bytes.
-// It is not safe for concurrent use: the writer of one pipe uses it.
+// The writer of one pipe writes, and the watcher of ADR 0058 reads at the same time.
 type capture struct {
+	mu         sync.Mutex
 	head, tail []byte
 	total      int64
 }
 
 func (c *capture) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	n := len(p)
 	c.total += int64(n)
 	if room := HeadBytes - len(c.head); room > 0 {
@@ -36,6 +42,8 @@ func (c *capture) Write(p []byte) (int, error) {
 // bytes returns the output, and whether bytes in the middle were left out.
 // The marker is on its own line.
 func (c *capture) bytes() (out []byte, truncated bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	omitted := c.total - int64(len(c.head)) - int64(len(c.tail))
 	out = append(out, c.head...)
 	if omitted > 0 {
@@ -43,4 +51,11 @@ func (c *capture) bytes() (out []byte, truncated bool) {
 	}
 	out = append(out, c.tail...)
 	return out, omitted > 0
+}
+
+// count returns the number of bytes that the stream wrote.
+func (c *capture) count() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.total
 }

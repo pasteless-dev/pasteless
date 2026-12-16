@@ -119,3 +119,29 @@ func testJob(t *testing.T) *protocol.Sealed {
 	}
 	return s
 }
+
+// A snapshot of a running command goes to the relay as a frame (ADR 0058).
+func TestSessionSendsALiveSnapshot(t *testing.T) {
+	s, relay := stubSession(t)
+	got := make(chan *protocol.Frame, 1)
+	go func() {
+		f, err := readFrame(relay)
+		if err != nil {
+			t.Error(err)
+		}
+		got <- f
+	}()
+	k, err := store.NewKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, x := k.PublicKeys()
+	sealed, err := protocol.Seal(protocol.SealedProgress, "dev", []hpke.PublicKey{x}, []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.sendLive(sealed)
+	if f := <-got; f == nil || f.Sealed == nil || f.Sealed.Type != protocol.SealedProgress {
+		t.Errorf("the frame: %+v", f)
+	}
+}
