@@ -261,6 +261,11 @@ func (s *session) finish(e *Entry) {
 	if final == nil {
 		return
 	}
+	if rec := s.l.Core.TakeRecord(e.ID); rec != nil {
+		if err := s.send(&protocol.Frame{Sealed: rec}); err != nil {
+			s.l.logf("runner: cannot send a record: %v", err)
+		}
+	}
 	for _, w := range s.takeWaiters(e.ID) {
 		s.reply(&protocol.Frame{Ref: w.ref, Conn: w.conn}, protocol.Frame{Sealed: final})
 	}

@@ -46,7 +46,7 @@ func TestRoundTrips(t *testing.T) {
 			Command: "ls", Mode: ModeRead, Unhide: []string{}, Requester: kid("req"), User: h("a"),
 			DecidedBy: []KeyID{kid("dev")}, Status: StatusDone, Exit: &exit,
 			Advice:      &RecordAdvice{Name: "m", Recommendation: "accept", Strength: "strong", ModeCorrect: true, ModeStrength: "strong", Origin: OriginAdvisor, Advisor: kid("adv")},
-			OutputBytes: 12, Org: ref()},
+			OutputBytes: 12, Stdout: &BlobRef{Blob: h("d"), Bytes: 12}, Org: ref()},
 	} {
 		env, err := SignMessage(m, k)
 		if err != nil {
@@ -451,6 +451,33 @@ func TestRecordAdviceRules(t *testing.T) {
 	r.NoAdvice, r.Advice = "", advice()
 	if err := r.Validate(); err != nil {
 		t.Errorf("advice: %v", err)
+	}
+}
+
+// A record names the output only when the request is done (ADR 0057).
+func TestRecordOutputRules(t *testing.T) {
+	exit := 0
+	good := func() *Record {
+		return &Record{Env: "prod", Seq: 1, ID: "prod:1", Request: h("5"), Command: "ls", Mode: ModeRead,
+			Unhide: []string{}, Expose: []string{}, Requester: kid("req"), User: h("a"), DecidedBy: []KeyID{kid("dev")},
+			NoAdvice: NoAdviceFailed, Status: StatusDone, Exit: &exit, OutputBytes: 3,
+			Stdout: &BlobRef{Blob: h("d"), Bytes: 3}, Org: ref()}
+	}
+	if err := good().Validate(); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]func(*Record){
+		"bad hash":      func(r *Record) { r.Stdout.Blob = "sha256:x" },
+		"negative size": func(r *Record) { r.Stderr = &BlobRef{Blob: h("e"), Bytes: -1} },
+		"withheld":      func(r *Record) { r.Status = StatusWithheld },
+		"declined":      func(r *Record) { r.Status, r.Exit = StatusDeclined, nil },
+	}
+	for name, mutate := range cases {
+		r := good()
+		mutate(r)
+		if r.Validate() == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }
 
