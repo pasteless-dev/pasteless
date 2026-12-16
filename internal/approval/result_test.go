@@ -72,11 +72,9 @@ func TestVerifyRecord(t *testing.T) {
 
 func TestTUIShowsTheOutputOfARequest(t *testing.T) {
 	h := newTUIHarness(t)
-	h.key("o")
-	h.mustContain("No request has settled")
 	s, blobs := h.w.record(h.w.runner, h.w.dev, nil)
 	h.update(h.frame(&protocol.Frame{Sealed: s}))
-	h.mustContain("Result of " + h.w.dev + ":1: done, exit 3")
+	h.mustContain("Result of "+h.w.dev+":1: done, exit 3", "make check", "(loading)")
 	// The UI asks the runner for the two blobs.
 	var asked []*protocol.Frame
 	for _, f := range h.frames() {
@@ -87,8 +85,6 @@ func TestTUIShowsTheOutputOfARequest(t *testing.T) {
 	if len(asked) != 2 || asked[0].Get.Env != h.w.dev {
 		t.Fatalf("the questions: %+v", asked)
 	}
-	h.key("o")
-	h.mustContain("make check", "(loading)")
 	// The answers: the first one is the real blob, the second one is not the one of the record.
 	h.update(h.frame(&protocol.Frame{Ref: asked[0].Ref, Sealed: blobs[asked[0].Get.Blob]}))
 	h.update(h.frame(&protocol.Frame{Ref: asked[1].Ref, Sealed: blobs[asked[0].Get.Blob]}))
@@ -98,10 +94,8 @@ func TestTUIShowsTheOutputOfARequest(t *testing.T) {
 		t.Error("the output has an escape sequence")
 	}
 	h.mustContain(`\u{001B}[31mred`)
-	h.key("esc")
-	h.mustNotContain("line one")
 
-	// The runner does not have a blob.
+	// The runner does not have a blob. The result of the new request replaces the old one.
 	s2, _ := h.w.record(h.w.runner, h.w.dev, func(r *protocol.Record) { r.ID = h.w.dev + ":2" })
 	h.update(h.frame(&protocol.Frame{Sealed: s2}))
 	var asked2 []*protocol.Frame
@@ -111,12 +105,15 @@ func TestTUIShowsTheOutputOfARequest(t *testing.T) {
 		}
 	}
 	h.update(h.frame(&protocol.Frame{Ref: asked2[0].Ref, Error: &protocol.ErrorFrame{Code: protocol.ErrUnknownBlob, Text: "no such blob"}}))
-	h.key("o")
 	h.mustContain("Result of "+h.w.dev+":2", "did not give the output")
-	h.key("left")
-	h.mustContain("Result of " + h.w.dev + ":1")
-	h.key("right")
-	h.mustContain("Result of " + h.w.dev + ":2")
+	h.mustNotContain("Result of " + h.w.dev + ":1")
+
+	// A review of the next request takes the screen, and the approval takes the result off it.
+	h.mustContain("This is the output that the agent got")
+	h.review(func(rv *protocol.Review) { rv.ID = h.w.dev + ":3" })
+	h.mustNotContain("This is the output that the agent got")
+	h.key("a")
+	h.mustNotContain("This is the output that the agent got")
 }
 
 // A request that did not run has no output to read.
@@ -126,7 +123,6 @@ func TestTUIShowsAResultWithNoOutput(t *testing.T) {
 		r.Status, r.Exit, r.Stdout, r.Stderr, r.OutputBytes = protocol.StatusDeclined, nil, nil, nil, 0
 	})
 	h.update(h.frame(&protocol.Frame{Sealed: s}))
-	h.key("o")
 	h.mustContain("declined", "did not leave the runner")
 }
 
@@ -203,6 +199,7 @@ func TestTUIShowsTheOutputWhileTheCommandRuns(t *testing.T) {
 	stranger, _ := store.NewKeyPair()
 	h.update(h.frame(&protocol.Frame{Sealed: h.w.progress(stranger, h.w.dev, id, 9, "fake\n")}))
 	h.mustNotContain("fake")
+	h.mustContain("I ignored the output of a running command that is not valid")
 	// The record ends it.
 	s, _ := h.w.record(h.w.runner, h.w.dev, func(r *protocol.Record) { r.ID = id })
 	h.update(h.frame(&protocol.Frame{Sealed: s}))

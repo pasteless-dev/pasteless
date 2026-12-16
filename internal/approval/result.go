@@ -14,11 +14,8 @@ import (
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
-// maxResults is how many results the UI keeps: the output of the last requests that settled.
-const maxResults = 20
-
 // Result is the history record of a request that settled, with the output that the agent got
-// (ADR 0057). The UI keeps the last ones, to read them.
+// (ADR 0057). The UI keeps the last one of each runner, and shows it.
 type Result struct {
 	Rec  protocol.Record
 	Name string // the name of the runner in the keyring. "": none

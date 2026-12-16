@@ -431,13 +431,11 @@ func TestApprove(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.screen(), "Result of "+l.dev+":1: done, exit 0") })
-	// The output that the agent got (ADR 0057).
-	l.key("o")
+	// The output that the agent got, in the place of the review (ADR 0057).
 	waitFor(t, "the output", func() bool {
 		scr := l.screen()
 		return strings.Contains(scr, "Result of "+l.dev+":1") && strings.Contains(scr, "echo hello") && strings.Contains(scr, "  hello")
 	})
-	l.key("esc")
 }
 
 func TestDecline(t *testing.T) {
