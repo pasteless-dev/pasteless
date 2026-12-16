@@ -524,6 +524,8 @@ type Record struct {
 	Status      string        `json:"status"`
 	Exit        *int          `json:"exit"`
 	OutputBytes int           `json:"output_bytes"`
+	Stdout      *BlobRef      `json:"stdout"` // the output that the requester got, or null (ADR 0057)
+	Stderr      *BlobRef      `json:"stderr"`
 	Org         KeyringRef    `json:"org"`
 }
 
@@ -590,6 +592,14 @@ func (r *Record) Validate() error {
 	}
 	if r.OutputBytes < 0 {
 		return errors.New("record: negative output size")
+	}
+	for _, o := range []*BlobRef{r.Stdout, r.Stderr} {
+		if o != nil && (!o.Blob.valid() || o.Bytes < 0) {
+			return errors.New("record: bad output")
+		}
+	}
+	if (r.Stdout != nil || r.Stderr != nil) && r.Status != StatusDone {
+		return errors.New("record: only a done request has output")
 	}
 	return r.Org.validate("record: org")
 }

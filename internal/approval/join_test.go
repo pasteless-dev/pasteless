@@ -157,7 +157,7 @@ func TestAJoinedDeviceApproves(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), "record") {
 		t.Fatalf("history: %v", err)
 	}
-	waitFor(t, "the answer on the second device", func() bool { return strings.Contains(l2.screen(), "Approved "+l.dev+":1.") })
+	waitFor(t, "the answer on the second device", func() bool { return strings.Contains(l2.screen(), "Result of "+l.dev+":1: done, exit 0") })
 	if strings.Contains(l.screen(), "Approved "+l.dev+":1.") {
 		t.Errorf("the wrong device answered")
 	}

@@ -430,7 +430,14 @@ func TestApprove(t *testing.T) {
 	if r.out != "hello\n" || r.errs != "" || r.code != 0 {
 		t.Fatalf("%+v", r)
 	}
-	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.screen(), "Approved "+l.dev+":1.") })
+	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.screen(), "Result of "+l.dev+":1: done, exit 0") })
+	// The output that the agent got (ADR 0057).
+	l.key("o")
+	waitFor(t, "the output", func() bool {
+		scr := l.screen()
+		return strings.Contains(scr, "Result of "+l.dev+":1") && strings.Contains(scr, "echo hello") && strings.Contains(scr, "  hello")
+	})
+	l.key("esc")
 }
 
 func TestDecline(t *testing.T) {
@@ -704,7 +711,7 @@ func TestTheUIConnectsToEveryRelay(t *testing.T) {
 	if r.out != "hello\n" || r.errs != "" || r.code != 0 {
 		t.Fatalf("%+v", r)
 	}
-	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.screen(), "Approved "+l.dev+":1.") })
+	waitFor(t, "the answer on the terminal", func() bool { return strings.Contains(l.screen(), "Result of "+l.dev+":1: done, exit 0") })
 }
 
 // A relay that does not run gets one line, and the UI works with the others. A list where no local

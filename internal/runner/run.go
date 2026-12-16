@@ -146,10 +146,14 @@ func (c *Core) RunNext(ctx context.Context) (*Effects, bool, error) {
 				st.Flags = append(st.Flags, "redacted")
 			}
 			res.Stdout, res.Stderr = out.stdout, out.stderr
-			if st.Stdout, err = c.putOutput(it.Entry, res.Stdout); err != nil {
+			readers, err := c.deciderKeys(info.decidedBy)
+			if err != nil {
 				return nil, true, err
 			}
-			if st.Stderr, err = c.putOutput(it.Entry, res.Stderr); err != nil {
+			if st.Stdout, err = c.putOutput(it.Entry, res.Stdout, readers); err != nil {
+				return nil, true, err
+			}
+			if st.Stderr, err = c.putOutput(it.Entry, res.Stderr, readers); err != nil {
 				return nil, true, err
 			}
 		}
@@ -163,9 +167,10 @@ func (c *Core) RunNext(ctx context.Context) (*Effects, bool, error) {
 	return eff, true, nil
 }
 
-// putOutput seals one output stream for the requester, keeps it, and returns
-// the reference that the status carries. An empty stream has none.
-func (c *Core) putOutput(e *Entry, data []byte) (*protocol.BlobRef, error) {
+// putOutput seals one output stream for the requester and for the devices of the deciders
+// (ADR 0057), keeps it, and returns the reference that the status and the record carry. An empty
+// stream has none.
+func (c *Core) putOutput(e *Entry, data []byte, readers []hpke.PublicKey) (*protocol.BlobRef, error) {
 	if len(data) == 0 {
 		return nil, nil
 	}
@@ -173,7 +178,7 @@ func (c *Core) putOutput(e *Entry, data []byte) (*protocol.BlobRef, error) {
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := protocol.Seal(protocol.SealedBlob, c.Env, []hpke.PublicKey{x}, data)
+	sealed, err := protocol.Seal(protocol.SealedBlob, c.Env, append([]hpke.PublicKey{x}, readers...), data)
 	if err != nil {
 		return nil, err
 	}

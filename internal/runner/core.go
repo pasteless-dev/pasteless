@@ -4,6 +4,7 @@ import (
 	"crypto/hpke"
 	"errors"
 	"fmt"
+	"log"
 	"log/slog"
 	"slices"
 	"sort"
@@ -42,6 +43,9 @@ type Core struct {
 	mu      sync.Mutex
 	running bool                      // a command runs: one at a time
 	queues  map[protocol.Hash][]*Item // by the pin of the user, in arrival order
+
+	recMu   sync.Mutex
+	records map[string]*protocol.Sealed // sealed records to send, by the ID of the request (ADR 0057)
 
 	advMu    sync.Mutex // the connection to the advisors, and the time of the last question for the keyring
 	advisors Advisors
@@ -166,17 +170,85 @@ func (c *Core) writeRecord(e *Entry, st protocol.Status, info settle) error {
 	if advice == nil && noAdvice == "" {
 		noAdvice = protocol.NoAdviceNoReview
 	}
+	var signed protocol.Envelope
 	_, err = c.State.AppendRecord(func(seq int64) (protocol.Envelope, error) {
 		rec := &protocol.Record{Env: c.Env, Seq: seq, ID: e.ID, Request: e.Hash, Review: info.review,
 			Command: req.Command, Mode: req.Mode, Why: req.Why, Unhide: unhide, Expose: expose,
 			Requester: e.Envelope.Signatures[0].KeyID, User: req.User.Pin, DecidedBy: decided,
-			Advice: advice, NoAdvice: noAdvice, Status: st.Status, Exit: st.Exit, OutputBytes: info.outBytes, Org: c.orgRef()}
-		return protocol.SignMessage(rec, c.Key.Signer())
+			Advice: advice, NoAdvice: noAdvice, Status: st.Status, Exit: st.Exit, OutputBytes: info.outBytes,
+			Stdout: st.Stdout, Stderr: st.Stderr, Org: c.orgRef()}
+		var err error
+		signed, err = protocol.SignMessage(rec, c.Key.Signer())
+		return signed, err
 	})
-	if err == nil {
-		c.auditStatus(e, st, info.outBytes)
+	if err != nil {
+		return err
 	}
-	return err
+	c.auditStatus(e, st, info.outBytes)
+	c.keepRecord(e.ID, signed, decided)
+	return nil
+}
+
+// keepRecord seals the record for the devices of the users that decided, and keeps it until the
+// loop sends it (ADR 0057). A request with no decider, or whose deciders have no device, gives none.
+func (c *Core) keepRecord(id string, env protocol.Envelope, decided []protocol.KeyID) {
+	xs, err := c.deciderKeys(decided)
+	if err != nil || len(xs) == 0 {
+		return
+	}
+	sealed, err := protocol.SealEnvelope(protocol.SealedRecord, c.Env, xs, env)
+	if err != nil {
+		log.Printf("runner: cannot seal the record of %s: %v", id, err)
+		return
+	}
+	c.recMu.Lock()
+	defer c.recMu.Unlock()
+	if c.records == nil {
+		c.records = map[string]*protocol.Sealed{}
+	}
+	c.records[id] = sealed
+}
+
+// TakeRecord returns the sealed record of a settled request, once. nil: there is none.
+func (c *Core) TakeRecord(id string) *protocol.Sealed {
+	c.recMu.Lock()
+	defer c.recMu.Unlock()
+	s := c.records[id]
+	delete(c.records, id)
+	return s
+}
+
+// deciderKeys returns the encryption keys of all the devices of each user that has a device in
+// decided (ADR 0057). A key that the organization excluded is left out.
+func (c *Core) deciderKeys(decided []protocol.KeyID) ([]hpke.PublicKey, error) {
+	var out []hpke.PublicKey
+	seen := map[protocol.KeyID]bool{}
+	for _, m := range c.Keys.Org().Latest().Members {
+		us, err := c.Keys.UserLatest(m.User)
+		if err != nil {
+			continue
+		}
+		mine := false
+		for _, d := range us.Devices {
+			mine = mine || slices.Contains(decided, d.Key.ID())
+		}
+		if !mine {
+			continue
+		}
+		for _, d := range us.Devices {
+			id := d.Key.ID()
+			if !m.KeyAllowed(id) || seen[id] {
+				continue
+			}
+			seen[id] = true
+			x, err := d.Enc.PublicKey()
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, x)
+		}
+	}
+	return out, nil
 }
 
 // rejected makes the final status of a request that did not run.

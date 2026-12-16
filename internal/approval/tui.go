@@ -61,6 +61,7 @@ const (
 	overlayInvite
 	overlayLog
 	overlayModel
+	overlayResult
 )
 
 type inviteStage int
@@ -96,6 +97,11 @@ type tuiModel struct {
 	onlineBy map[*link][]string // the runners that each relay says are online
 	watched  map[string]bool    // the runners for which the UI sent `watch`
 
+	// The output of the requests that settled (ADR 0057, the key o)
+	results []*Result
+	shown   int                  // the result that the overlay shows
+	fetch   map[uint64]fetchWant // the questions `get` that wait for an answer, by ref
+
 	// Follow strong advice (tui_auto.go, ADR 0027)
 	levels      map[string]autoLevel // by runner. A runner that is not here has the default level
 	pending     map[string]time.Time // review ID -> when the UI approves it
@@ -124,6 +130,12 @@ type tuiModel struct {
 	notice   string
 	noticeAt time.Time
 	err      error // the reason why the UI stops, if it is not the user
+}
+
+// fetchWant says which output a question `get` is for.
+type fetchWant struct {
+	r      *Result
+	stderr bool
 }
 
 type (
@@ -293,7 +305,7 @@ func (m *tuiModel) answer(k tea.KeyMsg) {
 }
 
 func newTUIModel(u *UI, nb *noticeBuffer, out io.Writer) *tuiModel {
-	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{}, onlineBy: map[*link][]string{},
+	m := &tuiModel{u: u, nb: nb, out: out, width: 80, height: 24, watched: map[string]bool{}, fetch: map[uint64]fetchWant{}, onlineBy: map[*link][]string{},
 		levels: map[string]autoLevel{}, pending: map[string]time.Time{}, manual: map[string]bool{},
 		last: map[string]lastDecision{}}
 	m.pullNotices()
@@ -357,6 +369,7 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 		case m.u.addJoined(acc) && m.overlay == overlayInvite:
 			m.overlay = overlayNone
 		}
+	case f.Error != nil && f.Ref != nil && m.failFetch(*f.Ref, f.Error):
 	case f.Error != nil:
 		m.setNotice(fmt.Sprintf("The relay said %s: %s", f.Error.Code, f.Error.Text))
 	case f.Online != nil:
@@ -373,7 +386,80 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 		m.watchNew()
 	case f.Sealed != nil && f.Sealed.Type == protocol.SealedReview:
 		m.addReview(f.Sealed, from)
+	case f.Sealed != nil && f.Sealed.Type == protocol.SealedRecord:
+		m.addResult(f.Sealed, from)
+	case f.Sealed != nil && f.Sealed.Type == protocol.SealedBlob && f.Ref != nil:
+		m.gotOutput(*f.Ref, f.Sealed)
 	}
+}
+
+// addResult keeps the record of a request that settled, and asks for its output (ADR 0057).
+func (m *tuiModel) addResult(s *protocol.Sealed, from *link) {
+	r, err := VerifyRecord(s, m.u.id.Device, m.u.id.Org)
+	if err != nil {
+		m.u.reload()
+		r, err = VerifyRecord(s, m.u.id.Device, m.u.id.Org)
+	}
+	if err != nil {
+		m.setNotice(fmt.Sprintf("I ignored a record that is not valid: %v", err))
+		return
+	}
+	r.from = from
+	m.results = append(m.results, r)
+	if len(m.results) > maxResults {
+		m.results = m.results[1:]
+	}
+	m.shown = len(m.results) - 1
+	for _, o := range []struct {
+		ref    *protocol.BlobRef
+		stderr bool
+	}{{r.Rec.Stdout, false}, {r.Rec.Stderr, true}} {
+		if o.ref == nil {
+			continue
+		}
+		m.u.nextRef++
+		ref := m.u.nextRef
+		if err := from.send(&protocol.Frame{Ref: &ref, Get: &protocol.GetFrame{Env: r.Rec.Env, Blob: o.ref.Blob}}); err != nil {
+			r.problem = "The UI could not ask for the output: " + err.Error()
+			continue
+		}
+		m.fetch[ref] = fetchWant{r, o.stderr}
+	}
+	m.setNotice("Result of " + safe(r.Rec.ID) + ": " + r.outcome() + ". Press o to read it.")
+}
+
+// gotOutput takes the answer to a question `get`.
+func (m *tuiModel) gotOutput(ref uint64, s *protocol.Sealed) {
+	w, ok := m.fetch[ref]
+	if !ok {
+		return
+	}
+	delete(m.fetch, ref)
+	want := w.r.Rec.Stdout
+	if w.stderr {
+		want = w.r.Rec.Stderr
+	}
+	text, err := openOutput(s, want, m.u.id.Device)
+	if err != nil {
+		w.r.problem = "The output is not valid: " + err.Error()
+		return
+	}
+	if w.stderr {
+		w.r.stderr = text
+	} else {
+		w.r.stdout = text
+	}
+}
+
+// failFetch takes an error that answers a question `get`. It tells if the error was one.
+func (m *tuiModel) failFetch(ref uint64, e *protocol.ErrorFrame) bool {
+	w, ok := m.fetch[ref]
+	if !ok {
+		return false
+	}
+	delete(m.fetch, ref)
+	w.r.problem = fmt.Sprintf("The runner did not give the output (%s).", e.Code)
+	return true
 }
 
 // watchNew asks each runner that came online for the reviews that wait at it: the UI can have
@@ -685,6 +771,18 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 			m.scrollKey(key)
 		}
 		return false, nil
+	case overlayResult:
+		switch key {
+		case "esc", "o", "q":
+			m.overlay = overlayNone
+		case "left", "p":
+			m.shown, m.scroll = max(0, m.shown-1), 0
+		case "right", "n":
+			m.shown, m.scroll = min(len(m.results)-1, m.shown+1), 0
+		default:
+			m.scrollKey(key)
+		}
+		return false, nil
 	case overlayInvite:
 		return false, m.inviteKey(k)
 	case overlayModel:
@@ -700,6 +798,12 @@ func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
 		m.stepLevel(-1)
 	case "l":
 		m.overlay, m.scroll = overlayLog, 0
+	case "o":
+		if len(m.results) == 0 {
+			m.setNotice("No request has settled in this session.")
+		} else {
+			m.overlay, m.scroll = overlayResult, 0
+		}
 	case "tab", "right":
 		m.next(1)
 	case "shift+tab", "left":
@@ -1217,6 +1321,8 @@ func helpLines() []string {
 		"  s            start a runner in the current directory, when no runner is online",
 		"  m            start an advisor that asks a model (an organization of one user). It asks you the model once",
 		"  M            choose another model for the advisor",
+		"  o            the result of the last request that settled, with the output that the",
+		"               agent got (left, right: the other requests of this session)",
 		"  l            the decisions that the UI made by advice",
 		"  w            who is in your keyrings, and which runners are online",
 		"  i            invite a sandbox, a device or a runner",
@@ -1284,6 +1390,8 @@ func (m *tuiModel) bodyLines() []string {
 		return m.whoLines()
 	case overlayLog:
 		return m.logLines()
+	case overlayResult:
+		return m.results[m.shown].lines(w)
 	case overlayModel:
 		return m.modelLines()
 	case overlayInvite:
@@ -1472,7 +1580,9 @@ func (m *tuiModel) keysLine() string {
 	}
 	switch m.overlay {
 	case overlayNone:
-		k = append(k, "? help", "q quit", "l log", "w who", "i invite")
+		k = append(k, "? help", "q quit", "o output", "l log", "w who", "i invite")
+	case overlayResult:
+		k = append(k, "up/down scroll", "left/right other request", "esc back")
 	case overlayWho, overlayLog:
 		k = append(k, "up/down scroll", "esc back")
 	case overlayInvite:
