@@ -62,7 +62,7 @@ cat >"$pkg/package.json" <<EOT
 {
   "name": "couldyou",
   "version": "$version",
-  "description": "Ask a person to approve a command, then run it in a sandbox (the client of pasteless)",
+  "description": "A tool for agents to request a command execution in a remote environment (client of pasteless)",
   "license": "FSL-1.1-ALv2",
   "homepage": "https://github.com/pasteless-dev/pasteless",
   "repository": { "type": "git", "url": "git+https://github.com/pasteless-dev/pasteless.git" },
