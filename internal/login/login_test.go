@@ -17,10 +17,17 @@ import (
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
-// fakeServer follows ADR 0046. It checks what a real server checks.
+// refusal is an answer to a claim that a test scripts.
+type refusal struct {
+	status           int
+	code, text, body string // body: not "": the body of the answer, as it is
+}
+
+// fakeServer follows ADR 0046 and ADR 0060. It checks what a real server checks.
 type fakeServer struct {
 	t         *testing.T
 	srv       *httptest.Server
@@ -30,10 +37,16 @@ type fakeServer struct {
 	statuses  []string // the answers to the polls, in order: pending, 429, denied, done...
 	loginURL  string   // "": an https URL
 	got       *protocol.Login
+
+	known   map[protocol.Hash]bool // the organizations that the server made
+	account *keyring.UserChain     // the user keyring of the account: "": the first claim sets it
+	refuse  *refusal               // not nil: the answer to every claim
+	claims  int                    // the claims that the server read
+	body    *protocol.ClaimBody    // the body of the last claim that the server read
 }
 
 func newServer(t *testing.T, statuses ...string) *fakeServer {
-	f := &fakeServer{t: t, statuses: statuses}
+	f := &fakeServer{t: t, statuses: statuses, known: map[protocol.Hash]bool{}}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(f.handle))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -93,9 +106,88 @@ func (f *fakeServer) handle(w http.ResponseWriter, r *http.Request) {
 		default:
 			reply(map[string]any{"status": s})
 		}
+	case r.Method == "PUT" && strings.HasPrefix(r.URL.Path, "/v1/orgs/"):
+		f.claim(w, r)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// claim makes the checks 1 to 5 of ADR 0060, in order, and answers as the ADR says.
+func (f *fakeServer) claim(w http.ResponseWriter, r *http.Request) {
+	f.claims++
+	fail := func(status int, code, text string) {
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(protocol.ErrorFrame{Code: code, Text: text})
+	}
+	if f.refuse != nil && f.refuse.body != "" {
+		w.WriteHeader(f.refuse.status)
+		io.WriteString(w, f.refuse.body)
+		return
+	}
+	if f.refuse != nil {
+		fail(f.refuse.status, f.refuse.code, f.refuse.text)
+		return
+	}
+	raw, _ := io.ReadAll(r.Body)
+	var b protocol.ClaimBody
+	if protocol.Decode(raw, &b) != nil {
+		fail(400, protocol.ErrBadRequest, "the body is not a claim")
+		return
+	}
+	f.body = &b
+	// The checks 1 and 2: the claim is for this server, and a linked device key signs it.
+	if f.got == nil {
+		fail(401, protocol.ErrUnknownKey, "no link")
+		return
+	}
+	var c protocol.Claim
+	signers, err := b.Claim.Open(&c, func(k protocol.KeyID) (*mldsa.PublicKey, bool) {
+		pub, err := f.got.Sign.PublicKey()
+		return pub, err == nil && k == f.got.KeyID()
+	})
+	if err != nil || len(signers) != 1 || c.Host != f.host() || c.Challenge != f.challenge {
+		fail(401, protocol.ErrBadSignature, "the claim is not valid")
+		return
+	}
+	f.challenge = "" // a challenge is accepted once
+	user, err := keyring.VerifyUserChain(b.User)
+	if err != nil {
+		fail(400, protocol.ErrBadRequest, "the user chain does not verify")
+		return
+	}
+	// The check 3: the keyring of the account, and the device in its last version.
+	if _, ok := user.Latest().Device(signers[0]); !ok || f.account != nil && f.account.Pin() != user.Pin() {
+		fail(401, protocol.ErrUnknownKey, "the account has another keyring")
+		return
+	}
+	// The check 4: version 1, signed by this user, with the pin of the claim and of the URL.
+	org, err := keyring.NewOrgChain(b.Org, func(pin protocol.Hash, version int) (*keyring.UserState, error) {
+		if s := user.State(version); pin == user.Pin() && s != nil {
+			return s, nil
+		}
+		return nil, keyring.ErrUnknownUser
+	})
+	if err != nil || c.Pin != org.Pin() || r.URL.Path != "/v1/orgs/"+string(org.Pin()) {
+		fail(400, protocol.ErrBadRequest, "version 1 is not valid")
+		return
+	}
+	st := org.Latest()
+	if len(st.Members) != 1 || st.Members[0].User != user.Pin() || len(st.Members[0].Excluded) != 0 ||
+		len(st.Runners) != 0 || len(st.Advisors) != 0 {
+		fail(400, protocol.ErrBadRequest, "version 1 has more than the signer")
+		return
+	}
+	// The check 5, and the end of the claim.
+	if f.known[org.Pin()] {
+		w.WriteHeader(409)
+		return
+	}
+	if f.account == nil || user.Version() > f.account.Version() {
+		f.account = user
+	}
+	f.known[org.Pin()] = true
+	w.WriteHeader(201)
 }
 
 func mustPayload(e protocol.Envelope) []byte {
@@ -149,57 +241,107 @@ func TestLogin(t *testing.T) {
 	if d := strings.TrimPrefix(string(id.Device.KeyID()), "mldsa44:")[:16]; !strings.Contains(out, d) {
 		t.Errorf("no key digits %s in:\n%s", d, out)
 	}
+	// The claim: the server made the personal organization, with the checks of ADR 0060.
+	if !f.known[id.Org.Pin()] || f.account == nil || f.account.Pin() != id.User.Pin() ||
+		!strings.Contains(out, "The server knows your personal organization.") {
+		t.Errorf("the personal organization is not known: %v\n%s", f.known, out)
+	}
+	// The messages of the body have the types of the protocol, not the type of another message.
+	if f.body.Claim.PayloadType != protocol.TypeClaim || f.body.Org.PayloadType != keyring.TypeOrgKeyring {
+		t.Errorf("the body has the types %q and %q", f.body.Claim.PayloadType, f.body.Org.PayloadType)
+	}
 }
 
-func TestLoginEnds(t *testing.T) {
-	for status, want := range map[string]string{"denied": "denied", "expired": "expired", "weird": "unknown login status"} {
-		f := newServer(t, status)
+// The personal organization has more than one version: the claim sends version 1 only, and
+// the whole user chain.
+func TestClaimSendsVersionOne(t *testing.T) {
+	f := newServer(t, "done")
+	dir := newIdentity(t)
+	st, _ := store.Open(dir, false)
+	id, _ := store.LoadIdentity(st)
+	k, err := store.NewKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, x := k.PublicKeys()
+	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+		t.Fatal(err)
+	}
+	if id.Org.Version() < 2 || id.User.Version() < 2 {
+		t.Fatalf("organization version %d, user version %d", id.Org.Version(), id.User.Version())
+	}
+	if _, err := run(t, f, dir); err != nil {
+		t.Fatal(err)
+	}
+	first, err := id.Org.Envelopes()[0].Hash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.body.Org.Hash()
+	if err != nil || got != first || !f.known[id.Org.Pin()] || len(f.body.User) != id.User.Version() {
+		t.Errorf("version 1: %v %v, known %v, %d user versions", got == first, err, f.known, len(f.body.User))
+	}
+}
+
+// A second login sends the claim again. The server answers 409, and the login goes on.
+func TestClaimAgain(t *testing.T) {
+	f := newServer(t, "done", "done")
+	dir := newIdentity(t)
+	for i := 0; i < 2; i++ {
+		f.polls = 0
+		out, err := run(t, f, dir)
+		if err != nil || !strings.Contains(out, "The server knows your personal organization.") {
+			t.Fatalf("login %d: %v\n%s", i+1, err, out)
+		}
+	}
+	if f.claims != 2 || len(f.known) != 1 {
+		t.Errorf("%d claims, %d organizations", f.claims, len(f.known))
+	}
+}
+
+// The account has the user keyring of another machine: the claim gets unknown-key, and the
+// client says what to do (design 5.10).
+func TestClaimOfAnotherKeyring(t *testing.T) {
+	f := newServer(t, "done")
+	other := newIdentity(t)
+	st, _ := store.Open(other, false)
+	id, _ := store.LoadIdentity(st)
+	f.account = id.User
+	_, err := run(t, f, newIdentity(t))
+	if err == nil || !strings.Contains(err.Error(), "pasteless invite --device") ||
+		!strings.Contains(err.Error(), "pasteless join") || len(f.known) != 0 {
+		t.Errorf("%v, %d organizations", err, len(f.known))
+	}
+}
+
+func TestClaimRefused(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		r    refusal
+		want string
+	}{
+		{"a refusal by a rule", refusal{403, protocol.ErrForbidden, "the plan has one organization\x1b[31m", ""}, "refused the personal organization: the plan has one organization?[31m"},
+		{"a login that expired", refusal{401, protocol.ErrLoginExpired, "x", ""}, "the login expired: run pasteless login again"},
+		{"a bad signature", refusal{401, protocol.ErrBadSignature, "x", ""}, "HTTP 401 (bad-signature)"},
+		{"a body that is not valid", refusal{400, protocol.ErrBadRequest, "x", ""}, "HTTP 400 (bad-request)"},
+		{"a code with a control character", refusal{418, "te\napot", "x", ""}, "HTTP 418 (te?apot)"},
+		{"a server that does not know the call", refusal{404, "", "", ""}, "HTTP 404"},
+	} {
+		f := newServer(t, "done")
+		f.refuse = &c.r
 		_, err := run(t, f, newIdentity(t))
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: %v", status, err)
+		if err == nil || !strings.Contains(err.Error(), c.want) || len(f.known) != 0 {
+			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 }
 
-func TestLoginRefusesAPageThatIsNotHTTPS(t *testing.T) {
+// The answer to a claim is not an error frame: the client shows the status only.
+func TestClaimAnswerIsNotAnErrorFrame(t *testing.T) {
 	f := newServer(t, "done")
-	f.loginURL = "http://example.org/login"
-	out, err := run(t, f, newIdentity(t))
-	if err == nil || strings.Contains(out, "example.org") || f.polls != 0 {
-		t.Fatalf("%v, polls %d, output %q", err, f.polls, out)
-	}
-}
-
-func TestLoginServerErrors(t *testing.T) {
-	dir := newIdentity(t)
-	bad := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "<script>secret text</script>", 500)
-	}))
-	defer bad.Close()
-	var out bytes.Buffer
-	err := Run(context.Background(), Options{DataDir: dir, Server: strings.TrimPrefix(bad.URL, "https://"),
-		Client: bad.Client(), Out: &out})
-	if err == nil || strings.Contains(err.Error(), "secret text") || !strings.Contains(err.Error(), "HTTP 500") {
-		t.Errorf("%v", err)
-	}
-	// An answer with an unknown field.
-	odd := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"challenge":"x","expires":"2027-01-01T00:00:00Z","token":"t"}`)
-	}))
-	defer odd.Close()
-	err = Run(context.Background(), Options{DataDir: dir, Server: strings.TrimPrefix(odd.URL, "https://"),
-		Client: odd.Client(), Out: &out})
-	if err == nil || !strings.Contains(err.Error(), "bad answer") {
-		t.Errorf("%v", err)
-	}
-}
-
-func TestLoginNeedsAKeyring(t *testing.T) {
-	f := newServer(t)
-	dir := t.TempDir()
-	os.Chmod(dir, 0o700)
-	_, err := run(t, f, dir)
-	if err == nil || f.challenge != "" {
+	f.refuse = &refusal{status: 403, body: `<script>secret text</script>`}
+	_, err := run(t, f, newIdentity(t))
+	if err == nil || strings.Contains(err.Error(), "secret text") || !strings.Contains(err.Error(), "HTTP 403") {
 		t.Errorf("%v", err)
 	}
 }

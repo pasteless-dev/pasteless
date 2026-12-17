@@ -1,5 +1,6 @@
 // Package login is the client of `pasteless login` (ADR 0046, design 5.10). It links
-// the device key to an account of the server. The server gives the client no token.
+// the device key to an account of the server, and then claims the personal
+// organization (ADR 0060). The server gives the client no token.
 package login
 
 import (
@@ -136,7 +137,10 @@ func Run(ctx context.Context, o Options) error {
 	fmt.Fprintf(o.Out, "Open this page, and sign in:\n\n  %s\n\nThe page must show:\n  code    %s\n  device  %s\n  key     %s\n\n"+
 		"Compare them with this text. Continue only if you started this login.\n",
 		s.URL, plain(s.Code), plain(name), strings.TrimPrefix(string(id.Device.KeyID()), "mldsa44:")[:16])
-	return c.poll(ctx, &s)
+	if err := c.poll(ctx, &s); err != nil {
+		return err
+	}
+	return c.claim(ctx, id)
 }
 
 // check refuses an answer that the client cannot use. The page of the login must be https:
@@ -239,6 +243,57 @@ func readAnswer(resp *http.Response) ([]byte, error) {
 		return nil, errors.New("the server gave a bad answer")
 	}
 	return b, nil
+}
+
+// claim tells the server about the personal organization (ADR 0060). It sends version 1
+// of the organization and the user chain, with a claim that a device key signs. The
+// server answers 201 when it made the organization and 409 when it knew it already.
+func (c *client) claim(ctx context.Context, id *store.Identity) error {
+	var ch challengeAnswer
+	if _, err := c.do(ctx, http.MethodGet, "/v1/challenge", nil, &ch); err != nil {
+		return err
+	}
+	pin := id.Org.Pin()
+	env, err := protocol.SignMessage(protocol.NewClaim(c.o.host(), ch.Challenge, pin), id.Device.Signer())
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(protocol.ClaimBody{Claim: env, Org: id.Org.Envelopes()[0], User: id.User.Envelopes()})
+	if err != nil {
+		return err
+	}
+	resp, err := c.request(ctx, http.MethodPut, "/v1/orgs/"+string(pin), body)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusConflict {
+		fmt.Fprintln(c.o.Out, "The server knows your personal organization.")
+		return nil
+	}
+	return c.claimRefused(resp)
+}
+
+// claimRefused makes the error for an answer to the claim that is not 201 or 409. The
+// client shows the text of the server only for a refusal, and with no control character.
+func (c *client) claimRefused(resp *http.Response) error {
+	var e protocol.ErrorFrame
+	b, err := readAnswer(resp)
+	if err != nil || protocol.Decode(b, &e) != nil {
+		return fmt.Errorf("the server %s answered HTTP %d to the claim of the personal organization",
+			c.o.host(), resp.StatusCode)
+	}
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized && e.Code == protocol.ErrUnknownKey:
+		return errors.New("this device is linked, but the account has another user keyring: " +
+			"run pasteless invite --device on a device that you use, and then pasteless join STRING on this machine")
+	case resp.StatusCode == http.StatusUnauthorized && e.Code == protocol.ErrLoginExpired:
+		return errors.New("the login expired: run pasteless login again")
+	case resp.StatusCode == http.StatusForbidden && e.Code == protocol.ErrForbidden:
+		return fmt.Errorf("the server refused the personal organization: %s", plain(e.Text))
+	}
+	return fmt.Errorf("the server %s answered HTTP %d (%s) to the claim of the personal organization",
+		c.o.host(), resp.StatusCode, plain(e.Code))
 }
 
 // plain shows text of the server with no control character.

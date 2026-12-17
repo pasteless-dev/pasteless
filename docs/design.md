@@ -1462,6 +1462,14 @@ not offer a reset first.
   the device and the first 16 digits of its key id, then waits. It does not
   open a browser. It stops with an error when the URL is not `https`, when
   the user denies the login, or when the login expires. It stores nothing.
+- **The claim of the personal organization** (ADR 0060). When the
+  link is `done`, the command claims the personal organization. It prints
+  `The server knows your personal organization.` for the answers `201` and
+  `409`. For `unknown-key`, the account has another user keyring: the command
+  tells the user to run `pasteless invite --device` on a device of the user,
+  and then `pasteless join STRING` on this machine. For another refusal, it
+  stops with an error. It shows the text of a refusal with no control
+  character.
 - **The user keyring belongs to the user.** It goes to the account as
   it is. pasteless.dev gets a copy. Nothing changes for its holders.
 - **An account that already has a user keyring,** made on another
