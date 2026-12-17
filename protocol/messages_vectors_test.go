@@ -45,12 +45,12 @@ func seedHex(name string) string {
 
 func makeMessageVectors(t *testing.T) messageVectors {
 	v := messageVectors{
-		Comment: "Signed messages of the advisor pool (ADR 0017, ADR 0044) and of the login (ADR 0046). `job` is signed by a runner, `advice` by an advisor, `auth` and `login` by a device. " +
+		Comment: "Signed messages of the advisor pool (ADR 0017, ADR 0044), of the login (ADR 0046) and of the claim of an organization (ADR 0060). `job` is signed by a runner, `advice` by an advisor, `auth`, `login` and `claim` by a device. " +
 			"A reader opens `envelope` with `public_key` and the payload type `type`. It must accept the cases `ok` " +
 			"and refuse the cases `refused`: a bad signature, a bad payload type, or a payload that is not valid. " +
 			"A reader works in three steps: `signature` (the envelope: payload type, encoding, signature by a known key), `payload` (the message is valid) and `binding` (the message matches the signer or the job, as the next sentences say). " +
 			"A refused case has the `stage` that must refuse it, and a `why`. A reader must refuse at this stage. It does not check `why`. " +
-			"For `advice`, the reader also checks that `advice.job` is `job_hash`. For `auth`, the reader also checks that `key` is the id of the signer. For `login`, the reader also checks that the id of the key in `sign` is the id of the signer. Keys come from the seeds (ML-DSA-44); signatures are deterministic.",
+			"For `advice`, the reader also checks that `advice.job` is `job_hash`. For `auth`, the reader also checks that `key` is the id of the signer. For `login`, the reader also checks that the id of the key in `sign` is the id of the signer. A `claim` has no binding step: the server finds the key of the signer through the link of the device. Keys come from the seeds (ML-DSA-44); signatures are deterministic.",
 		Seeds: map[string]string{"runner": seedHex("vector runner"), "advisor": seedHex("vector advisor"), "device": seedHex("vector device"), "requester": seedHex("vector requester")},
 	}
 	runner, advisor := testKey("vector runner"), testKey("vector advisor")
@@ -193,6 +193,18 @@ func makeMessageVectors(t *testing.T) messageVectors {
 		{"a login with a bad key", "the key in sign has more than 2624 digits", replace(`"sign":"mldsa44:`, `"sign":"mldsa44:00`)},
 		{"a login with a control character in the name", "the name has a newline", replace("laptop", `lap\ntop`)},
 	}...))
+	// The claim of an organization (ADR 0060).
+	cb, err := Marshal(NewClaim("pasteless.example", challenge, HashOf(TypeJob, []byte("an organization"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goodClaim := string(cb)
+	add("a claim of an organization", TypeClaim, device, dpub, goodClaim, "")
+	refuse("a claim signed by another key", TypeClaim, other, dpub, goodClaim, stageSignature, "the signer is not the key that the reader expects", "")
+	refuseAs("a login, read as a claim", TypeClaim, TypeLogin, device, dpub, goodLogin, stageSignature, "the payload type is not the type that the reader expects", "")
+	refuseAll(TypeClaim, device, dpub, goodClaim, "", append(common("a claim"), []change{
+		{"a claim with a pin that is not a hash", "the pin is not a hash", replace(`"pin":"sha256:`, `"pin":"sha256:zz`)},
+	}...))
 	return v
 }
 
@@ -230,6 +242,8 @@ func TestMessageVectors(t *testing.T) {
 			m = &Auth{}
 		case TypeLogin:
 			m = &Login{}
+		case TypeClaim:
+			m = &Claim{}
 		default:
 			t.Fatalf("%s: type %q", c.Name, c.Type)
 		}
