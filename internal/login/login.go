@@ -198,29 +198,47 @@ type client struct {
 // code. A status other than 200 is an error, and the text of the server is not shown: it
 // is not trusted.
 func (c *client) do(ctx context.Context, method, path string, body []byte, out any) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(body))
+	resp, err := c.request(ctx, method, path, body)
 	if err != nil {
 		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return resp.StatusCode, fmt.Errorf("the server %s answered HTTP %d", c.o.host(), resp.StatusCode)
+	}
+	b, err := readAnswer(resp)
+	if err != nil {
+		return resp.StatusCode, err
+	}
+	if err := protocol.Decode(b, out); err != nil {
+		return resp.StatusCode, fmt.Errorf("the server gave a bad answer: %w", err)
+	}
+	return resp.StatusCode, nil
+}
+
+// request sends a request to the server. The caller closes the body of the answer.
+func (c *client) request(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("the server %s: %w", c.o.host(), err)
+		return nil, fmt.Errorf("the server %s: %w", c.o.host(), err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return resp.StatusCode, fmt.Errorf("the server %s answered HTTP %d", c.o.host(), resp.StatusCode)
-	}
+	return resp, nil
+}
+
+// readAnswer reads the body of an answer, at most maxBody bytes.
+func readAnswer(resp *http.Response) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil || len(b) > maxBody {
-		return resp.StatusCode, errors.New("the server gave a bad answer")
+		return nil, errors.New("the server gave a bad answer")
 	}
-	if err := protocol.Decode(b, out); err != nil {
-		return resp.StatusCode, fmt.Errorf("the server gave a bad answer: %w", err)
-	}
-	return resp.StatusCode, nil
+	return b, nil
 }
 
 // plain shows text of the server with no control character.
