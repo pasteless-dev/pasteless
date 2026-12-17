@@ -46,7 +46,7 @@ programs.
 | The diff (design 6.5): the snapshot store, the input of the advice command and the review. Version 0 has none | [ADR 0022](decisions/0022-no-diff-in-version-0.md) | later |
 | Follow strong advice, open questions: a kept level (when users ask), the length of the pause as a setting of the user, the place of the line "Auto:" | [ADR 0027](decisions/0027-follow-strong-advice.md) (Open questions) | later |
 | TUI, open questions: the history view `h` (a field `at` in the record, and the transport of the records), who is online for devices and advisors, the inbox of proposals from pasteless.dev, a key for the diff | [ADR 0025](decisions/0025-the-tui.md) (Open questions) | later |
-| Members and teams: design the proposal flow (it includes the command that sets the name of a runner in a shared organization, [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md)), so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
+| Members and teams: design the proposal flow (it includes the command that sets the name of a runner in a shared organization, [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md), and what asks an admin to start a shared organization, [ADR 0060](decisions/0060-claim-an-organization-on-a-server.md)), so that another program can manage an organization with the same keyrings and invites (design 2.1: a proposal that an admin signs on a device). Keys held by automation are a separate question | [design 2.1](design.md#21-the-components), [design 7.12](design.md#712-admin-keys-held-by-automation) | later |
 | Removal, exclusion and rotation | [design 5.11](design.md#511-rotation), [design 5.12](design.md#512-removal) | v1 |
 | A command for the local reset of a keyring | [ADR 0010](decisions/0010-key-and-state-storage.md) | v1 |
 | The `env` of a runner `hello` must be the key ID of its `auth` key: say it in the protocol (the relay of ADR 0049 does it; pasteless.dev is not said to) | [ADR 0046](decisions/0046-challenge-and-login.md), [ADR 0049](decisions/0049-one-tcp-endpoint-for-the-relay.md) | v1 |
@@ -149,6 +149,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Challenge and login: a way to end a link before it expires (`pasteless logout`) | ADR 0046 (Open questions) | later |
 | Challenge and login: a minimum for the limits of the server | ADR 0046 (Open questions) | v1 |
 | The text of the client for `unknown-key` after `auth`: it offers the join first (ADR 0047) and never the reset first. Build it with the connection to a server | design 5.10 | v1 |
+| Accept ADR 0060 (proposed): a claim of an organization on a server, then write the code | [ADR 0060](decisions/0060-claim-an-organization-on-a-server.md) | next |
 
 ## Facts to check
 
