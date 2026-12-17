@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
@@ -252,6 +253,44 @@ func TestAllowMembersAfterTheChecks(t *testing.T) {
 	}
 	if v := h.versions(); !slices.Equal(v, []int{1}) {
 		t.Fatalf("calls %v", v)
+	}
+}
+
+// A question that the caller sends after the hook returned nil is answered after
+// the relay kept the version. The relay holds its lock from the hook until it
+// kept the version and built the index again, and the answer needs the same
+// lock. The test sends the question while the hook still runs. This is the worst
+// case: the relay has not kept the version yet.
+func TestQuestionAfterTheHook(t *testing.T) {
+	hookRan, hookGo := make(chan struct{}), make(chan struct{})
+	var once, free sync.Once
+	_, addr := startConfig(t, Config{
+		AllowMembers: func(protocol.Hash, int, []protocol.Hash) error {
+			once.Do(func() { close(hookRan) })
+			<-hookGo
+			return nil
+		},
+	})
+	t.Cleanup(func() { free.Do(func() { close(hookGo) }) })
+	w := newWorld(t, addr, "alice")
+	up := w.anonymous()
+	ask := w.anonymous() // its hello is done: a new connection needs the lock too
+	sendFrames(up, protocol.ChainFrames(w.id.User.Pin(), 1, w.id.User.Envelopes()))
+	settle()
+
+	envs := w.id.Org.Envelopes()
+	sendFrames(up, protocol.ChainFrames(w.id.Org.Pin(), 1, envs))
+	select {
+	case <-hookRan:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the hook did not run")
+	}
+	ask.send(&protocol.Frame{Keyring: &protocol.KeyringQuestion{Pin: w.id.Org.Pin()}, Ref: u(1)})
+	ask.expectNothing() // the relay has not kept the version: no answer yet
+	free.Do(func() { close(hookGo) })
+	f := ask.recv()
+	if f.Keyrings == nil || len(f.Keyrings.Versions) != len(envs) {
+		t.Fatalf("the answer has not the versions that the relay kept: %+v", f)
 	}
 }
 
