@@ -68,3 +68,4 @@ wins.
 | [0056](0056-redact-exposed-values.md) | The output check replaces the values of exposed files | accepted |
 | [0057](0057-approvers-read-the-output.md) | The approvers read the output that the agent got | accepted |
 | [0058](0058-live-output.md) | The deciders see the output while the command runs | accepted |
+| [0059](0059-relay-hooks-for-a-server.md) | Hooks of the relay for a server | proposed |
