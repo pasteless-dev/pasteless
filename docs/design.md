@@ -1001,6 +1001,12 @@ exact lines.
   contains. pasteless.dev has a copy of the keyrings for this. Thus
   there are no bearer tokens to steal. ADR 0046 defines the challenge
   and the login.
+- A server knows an organization only after a claim (ADR 0060). A
+  client claims it with `PUT /v1/orgs/<pin>` over HTTPS. The body has a signed
+  `claim` message, version 1 of the organization chain and the user chain of
+  the admin that signed it. The server answers `201` when it made the
+  organization and `409` when it knew it. For a pin that the server does not
+  know, the WebSocket gets HTTP 404 (ADR 0054).
 - The client has one server domain name, in one place. Nothing in the
   protocol depends on the name pasteless.dev.
 
