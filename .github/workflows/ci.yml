@@ -178,6 +178,7 @@ jobs:
         run: |
           set -eu
           packaging/build-npm.sh 0.0.0
+          tar -tzf couldyou-0.0.0.tgz | grep -qx package/README.md
           npm install --prefix "$RUNNER_TEMP/npm" ./couldyou-0.0.0.tgz
           "$RUNNER_TEMP/npm/node_modules/.bin/couldyou" --help | head -1
           packaging/build-wheels.py 0.0.0

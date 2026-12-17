@@ -31,17 +31,6 @@ TARGETS = [
     ("darwin", "arm64", "macosx_%d_0_arm64"),
 ]
 
-DESCRIPTION = """\
-# couldyou
-
-`couldyou` is the client of [Pasteless](https://github.com/pasteless-dev/pasteless).
-An agent in a sandbox runs `couldyou "COMMAND"`. A person approves the command, and it
-runs on the host. It works like `ssh`.
-
-This package has the program `couldyou` only. The runner and the approval UI are in the
-`pasteless` package of Debian and Fedora. See the project page for the instructions.
-"""
-
 
 def go(*args, **env):
     r = subprocess.run(["go", *args], check=True, capture_output=True, text=True,
@@ -102,7 +91,7 @@ License-File: THIRD-PARTY-LICENSES
 Requires-Python: >=3.8
 Description-Content-Type: text/markdown
 
-%s""" % (version, DESCRIPTION)
+%s""" % (version, read("packaging/couldyou-readme.md"))
 
 
 def write_wheel(out, version, tag, binary, files):

@@ -46,6 +46,7 @@ EOT
 chmod 755 "$pkg/bin/couldyou.js"
 
 cp LICENSE "$pkg/LICENSE"
+cp packaging/couldyou-readme.md "$pkg/README.md"
 {
 	go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' \
 		./cmd/couldyou | sort -u |
