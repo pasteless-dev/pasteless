@@ -1,8 +1,11 @@
 package keyring
 
 import (
+	"crypto"
+	"crypto/mldsa"
 	"encoding/json"
 	"flag"
+	"io"
 	"os"
 	"testing"
 
@@ -57,7 +60,7 @@ func craftUser(c *UserChain, signer string, mutate func(*UserVersion), changes .
 	if mutate != nil {
 		mutate(&v)
 	}
-	return must(protocol.SignMessage(&v, ed(signer)))
+	return must(protocol.SignMessage(&v, det(signer)))
 }
 
 func vectorCases(t *testing.T) []vectorCase {
@@ -72,8 +75,8 @@ func vectorCases(t *testing.T) []vectorCase {
 
 	// A valid user chain of 3 versions.
 	alice, _ := newUser(t, "alice")
-	must0(alice.Append(must(alice.Propose(ed("alice-laptop"), addDevice("alice-phone"), addRequester("sandbox")))))
-	must0(alice.Append(must(alice.Propose(ed("alice-phone"), UserChange{Remove: "device", Key: kid("alice-laptop")},
+	must0(alice.Append(must(alice.Propose(det("alice-laptop"), addDevice("alice-phone"), addRequester("sandbox")))))
+	must0(alice.Append(must(alice.Propose(det("alice-phone"), UserChange{Remove: "device", Key: kid("alice-laptop")},
 		UserChange{Add: "org", Pin: h("a"), Name: "acme"}))))
 	okUser("user chain, 3 versions", alice)
 
@@ -92,16 +95,16 @@ func vectorCases(t *testing.T) []vectorCase {
 		envs(v1, craftUser(base, "base-laptop", func(v *UserVersion) { v.Version = 3 }, addDevice("x1"))))
 	bad("user: version 2 twice", "user", nil, func() []protocol.Envelope {
 		c, _ := VerifyUserChain(envs(v1))
-		v2 := must(c.Propose(ed("base-laptop"), addDevice("x1")))
+		v2 := must(c.Propose(det("base-laptop"), addDevice("x1")))
 		return envs(v1, v2, v2)
 	}())
 	bad("user: the last device removed", "user", nil,
 		envs(v1, craftUser(base, "base-laptop", nil, UserChange{Remove: "device", Key: kid("base-laptop")})))
 	bad("user: a removed key comes back", "user", nil, func() []protocol.Envelope {
 		c, _ := VerifyUserChain(envs(v1))
-		a := must(c.Propose(ed("base-laptop"), addDevice("x1")))
+		a := must(c.Propose(det("base-laptop"), addDevice("x1")))
 		must0(c.Append(a))
-		b := must(c.Propose(ed("base-laptop"), UserChange{Remove: "device", Key: kid("x1")}))
+		b := must(c.Propose(det("base-laptop"), UserChange{Remove: "device", Key: kid("x1")}))
 		must0(c.Append(b))
 		return envs(v1, a, b, craftUser(c, "base-laptop", nil, addDevice("x1")))
 	}())
@@ -110,7 +113,7 @@ func vectorCases(t *testing.T) []vectorCase {
 			var v UserVersion
 			payload, _ := v1.Bytes()
 			must0(protocol.Unmarshal(payload, &v))
-			return envs(must(protocol.SignMessage(&v, ed("mallory"))))
+			return envs(must(protocol.SignMessage(&v, det("mallory"))))
 		}())
 	bad("user: an empty chain", "user", nil, nil)
 
@@ -120,19 +123,19 @@ func vectorCases(t *testing.T) []vectorCase {
 	aliceV1 := alice.Envelopes()[:1]
 	aliceUser1, _ := VerifyUserChain(aliceV1)
 	w := &world{users: map[protocol.Hash]*UserChain{aliceUser1.Pin(): aliceUser1, bob.Pin(): bob}}
-	org, err := NewOrgChain(must(NewOrgKeyring(ed("alice-laptop"), ref(aliceUser1), "acme", "alice")), w.lookup)
+	org, err := NewOrgChain(must(NewOrgKeyring(det("alice-laptop"), ref(aliceUser1), "acme", "alice")), w.lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
-	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
+	must0(org.Append(must(org.Propose(det("alice-laptop"), ref(aliceUser1),
 		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}},
 		OrgChange{Add: "runner", Key: kid("prod-runner"), Enc: xid("prod-runner")},
 		OrgChange{Add: "advisor", Key: kid("night-advisor"), Enc: xid("night-advisor"), Name: "night advisor"})), w.lookup))
-	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
+	must0(org.Append(must(org.Propose(det("alice-laptop"), ref(aliceUser1),
 		OrgChange{Set: "roles", User: bob.Pin(), Roles: []string{"admin", "sre"}})), w.lookup))
-	must0(org.Append(must(org.Propose(ed("bob-laptop"), ref(bob),
+	must0(org.Append(must(org.Propose(det("bob-laptop"), ref(bob),
 		OrgChange{Add: "exclusion", User: aliceUser1.Pin(), Key: kid("stolen")})), w.lookup))
-	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(aliceUser1),
+	must0(org.Append(must(org.Propose(det("alice-laptop"), ref(aliceUser1),
 		OrgChange{Set: "name", Key: kid("prod-runner"), Name: "production, Europe"})), w.lookup))
 	cases = append(cases, vectorCase{Name: "org chain, 5 versions, signed by two admins, a runner with a name, an advisor", Kind: "org", Users: users,
 		Chain: org.Envelopes(), Expect: "ok", Pin: org.Pin(), Version: org.Version(), StateHash: org.Latest().Hash()})
@@ -159,7 +162,7 @@ func vectorCases(t *testing.T) []vectorCase {
 		if err != nil {
 			panic(err)
 		}
-		return must(protocol.SignWith(TypeOrgKeyring, raw, ed(signer)))
+		return must(protocol.SignWith(TypeOrgKeyring, raw, det(signer)))
 	}
 	prefix := org.Envelopes()
 	with := func(e protocol.Envelope) []protocol.Envelope {
@@ -178,7 +181,7 @@ func vectorCases(t *testing.T) []vectorCase {
 		must0(ww.apply(&nv.Changes[0]))
 		st, _ := ww.state()
 		nv.State = st.Hash()
-		return append(append([]protocol.Envelope(nil), prefix2...), must(protocol.SignMessage(&nv, ed("bob-laptop"))))
+		return append(append([]protocol.Envelope(nil), prefix2...), must(protocol.SignMessage(&nv, det("bob-laptop"))))
 	}
 	bad("org: signed by a member who is not an admin", "org", users, bobSigns(addRunner))
 	bad("org: an advisor added by a member who is not an admin", "org", users,
@@ -285,3 +288,14 @@ func TestKeyringVectors(t *testing.T) {
 		})
 	}
 }
+
+// deterministic signs with the deterministic mode of ML-DSA. Sign adds fresh random bytes
+// (ADR 0042), so the signatures of the vectors would change each time that a test makes them.
+type deterministic struct{ *mldsa.PrivateKey }
+
+func (d deterministic) Sign(_ io.Reader, msg []byte, opts crypto.SignerOpts) ([]byte, error) {
+	return d.SignDeterministic(msg, opts)
+}
+
+// det is the key of a name in the keyring tests, with the deterministic mode.
+func det(seed string) deterministic { return deterministic{ed(seed)} }

@@ -61,7 +61,7 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	w := &world{users: map[protocol.Hash]*keyring.UserChain{}}
 	mk := func(name string) *keyring.UserChain {
-		c, err := keyring.NewUserChain(must(keyring.NewUserKeyring(ed(name+"-laptop"), x(name+"-laptop"), name, "laptop")))
+		c, err := keyring.NewUserChain(must(keyring.NewUserKeyring(deterministic{ed(name + "-laptop")}, x(name+"-laptop"), name, "laptop")))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,11 +69,11 @@ func newWorld(t *testing.T) *world {
 		return c
 	}
 	w.alice, w.bob = mk("alice"), mk("bob")
-	org, err := keyring.NewOrgChain(must(keyring.NewOrgKeyring(ed("alice-laptop"), ref(w.alice), "acme", "alice")), w.lookup)
+	org, err := keyring.NewOrgChain(must(keyring.NewOrgKeyring(deterministic{ed("alice-laptop")}, ref(w.alice), "acme", "alice")), w.lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := org.Append(must(org.Propose(ed("alice-laptop"), ref(w.alice),
+	if err := org.Append(must(org.Propose(deterministic{ed("alice-laptop")}, ref(w.alice),
 		keyring.OrgChange{Add: "member", User: w.bob.Pin(), Name: "bob", Roles: []string{"sre"}})), w.lookup); err != nil {
 		t.Fatal(err)
 	}

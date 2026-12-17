@@ -2,11 +2,13 @@ package protocol
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -50,12 +52,12 @@ func makeMessageVectors(t *testing.T) messageVectors {
 			"and refuse the cases `refused`: a bad signature, a bad payload type, or a payload that is not valid. " +
 			"A reader works in three steps: `signature` (the envelope: payload type, encoding, signature by a known key), `payload` (the message is valid) and `binding` (the message matches the signer or the job, as the next sentences say). " +
 			"A refused case has the `stage` that must refuse it, and a `why`. A reader must refuse at this stage. It does not check `why`. " +
-			"For `advice`, the reader also checks that `advice.job` is `job_hash`. For `auth`, the reader also checks that `key` is the id of the signer. For `login`, the reader also checks that the id of the key in `sign` is the id of the signer. A `claim` has no binding step: the server finds the key of the signer through the link of the device. Keys come from the seeds (ML-DSA-44); signatures are deterministic.",
+			"For `advice`, the reader also checks that `advice.job` is `job_hash`. For `auth`, the reader also checks that `key` is the id of the signer. For `login`, the reader also checks that the id of the key in `sign` is the id of the signer. A `claim` has no binding step: the server finds the key of the signer through the link of the device. Keys come from the seeds (ML-DSA-44). The signatures are deterministic, so that this file does not change when a test makes it again. A signer in production adds fresh random bytes (ADR 0042), and a reader only verifies a signature.",
 		Seeds: map[string]string{"runner": seedHex("vector runner"), "advisor": seedHex("vector advisor"), "device": seedHex("vector device"), "requester": seedHex("vector requester")},
 	}
 	runner, advisor := testKey("vector runner"), testKey("vector advisor")
 	add := func(name, typ string, signer *mldsa.PrivateKey, pub SigKey, payload string, job Hash) {
-		env, err := SignWith(typ, []byte(payload), signer)
+		env, err := SignWith(typ, []byte(payload), deterministic{signer})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,7 +66,7 @@ func makeMessageVectors(t *testing.T) messageVectors {
 	// refuse adds a case that the reader must refuse. The envelope has the type signedAs, and the
 	// reader expects the type typ.
 	refuseAs := func(name, typ, signedAs string, signer *mldsa.PrivateKey, pub SigKey, payload, stage, why string, job Hash) {
-		env, err := SignWith(signedAs, []byte(payload), signer)
+		env, err := SignWith(signedAs, []byte(payload), deterministic{signer})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -285,4 +287,12 @@ func openStage(c messageCase, m Message, lookup KeyLookup) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// deterministic signs with the deterministic mode of ML-DSA. Sign adds fresh random bytes
+// (ADR 0042), so the signatures of the vectors would change each time that a test makes them.
+type deterministic struct{ *mldsa.PrivateKey }
+
+func (d deterministic) Sign(_ io.Reader, msg []byte, opts crypto.SignerOpts) ([]byte, error) {
+	return d.SignDeterministic(msg, opts)
 }

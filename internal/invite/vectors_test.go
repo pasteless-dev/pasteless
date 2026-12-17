@@ -1,9 +1,12 @@
 package invite
 
 import (
+	"crypto"
+	"crypto/mldsa"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
+	"io"
 	"os"
 	"testing"
 	"time"
@@ -59,7 +62,7 @@ func makeVectors(t *testing.T) inviteVectors {
 		"the HMAC context and the HMAC for the fields of a join, and a signed frame that a reader must accept. " +
 		"An implementation that makes a join must produce the same context and MAC. `sequences`: join frames " +
 		"given in order to an approval UI that has the invite, each accepted or ignored. Keys come from " +
-		"SHA-256 of fixed names (see invite_test.go); signatures are deterministic."}
+		"SHA-256 of fixed names (see invite_test.go). The signatures are deterministic, so that this file does not change when a test makes it again. A signer in production adds fresh random bytes (ADR 0042), and a reader only verifies a signature."}
 	for _, k := range []string{KindRequester, KindDevice, KindRunner, KindMember, KindAdvisor} {
 		iv := fixed(k)
 		v.Invites = append(v.Invites, inviteVector{Name: "a " + k + " invite", String: iv.String(), Expect: "ok", ID: iv.ID()})
@@ -67,19 +70,19 @@ func makeVectors(t *testing.T) inviteVectors {
 	good := fixed(KindDevice).String()
 	noConnect, withConnect := fixed(KindDevice), fixed(KindRunner)
 	noConnect.Connect, withConnect.Connect = nil, hashp("b")
-	for name, s := range map[string]string{
-		"a device invite with no connect": noConnect.String(),
-		"a runner invite with connect":    withConnect.String(),
-		"no prefix":                       good[len(Prefix):],
-		"white space inside":              good[:40] + " " + good[40:],
-		"not base64":                      Prefix + "!!!",
-		"too long":                        good + string(make([]byte, 0)) + padding(MaxString),
+	for _, c := range []struct{ name, s string }{
+		{"a device invite with no connect", noConnect.String()},
+		{"a runner invite with connect", withConnect.String()},
+		{"no prefix", good[len(Prefix):]},
+		{"white space inside", good[:40] + " " + good[40:]},
+		{"not base64", Prefix + "!!!"},
+		{"too long", good + string(make([]byte, 0)) + padding(MaxString)},
 	} {
-		v.Invites = append(v.Invites, inviteVector{Name: name, String: s, Expect: "refused"})
+		v.Invites = append(v.Invites, inviteVector{Name: c.name, String: c.s, Expect: "refused"})
 	}
 	for _, k := range []string{KindRequester, KindDevice, KindRunner, KindMember, KindAdvisor} {
 		iv := fixed(k)
-		who := joiner("vector joiner", iv)
+		who := vectorJoiner(iv)
 		f, err := NewJoin(iv, who)
 		if err != nil {
 			t.Fatal(err)
@@ -95,7 +98,7 @@ func makeVectors(t *testing.T) inviteVectors {
 
 	iv := fixed(KindRequester)
 	mk := func(mutate func(*Join), fixMAC bool) protocol.JoinFrame {
-		who := joiner("vector joiner", iv)
+		who := vectorJoiner(iv)
 		f, _ := NewJoin(iv, who)
 		var j Join
 		p, _ := f.Envelope.Bytes()
@@ -233,4 +236,19 @@ func TestInviteVectors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// deterministic signs with the deterministic mode of ML-DSA. Sign adds fresh random bytes
+// (ADR 0042), so the signatures of the vectors would change each time that a test makes them.
+type deterministic struct{ *mldsa.PrivateKey }
+
+func (d deterministic) Sign(_ io.Reader, msg []byte, opts crypto.SignerOpts) ([]byte, error) {
+	return d.SignDeterministic(msg, opts)
+}
+
+// vectorJoiner is the joiner of the vectors, with a key in the deterministic mode.
+func vectorJoiner(iv *Invite) Joiner {
+	who := joiner("vector joiner", iv)
+	who.Signer = deterministic{edKey("vector joiner")}
+	return who
 }
