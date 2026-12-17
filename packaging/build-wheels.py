@@ -94,7 +94,7 @@ def metadata(version):
 Metadata-Version: 2.4
 Name: couldyou
 Version: %s
-Summary: Ask a person to approve a command, then run it in a sandbox (the client of pasteless)
+Summary: A tool for agents to request a command execution in a remote environment (client of pasteless)
 Project-URL: Homepage, https://github.com/pasteless-dev/pasteless
 License-Expression: FSL-1.1-ALv2
 License-File: LICENSE
