@@ -15,6 +15,29 @@
 //     send (ADR 0051). It does not limit the connections of one address: the
 //     caller of Accept does that. A relay that is not on loopback must also set
 //     Config.AllowPin, or anyone can fill it and make it refuse new clients.
+//   - A server that holds accounts sets Config.AllowMembers and Config.Routes
+//     (ADR 0059). AllowMembers checks the members of an organization chain. The
+//     relay calls it for the newest version of each `keyrings` frame, after its
+//     other checks, so a chain that needs more than one frame makes more than one
+//     call. The caller keeps the number and the members of the last version that
+//     it accepted. It returns nil for a version that is not newer, and checks the
+//     new members of a newer one. Routes says whether the keys of a user chain
+//     route. After the caller changes an answer, it must call Refresh. It must
+//     keep Config.AllowPin allowing the pin of a stopped user, so that the old
+//     chain can come back after a restart. The hooks run while the relay holds
+//     its lock. They must read memory only, must be fast, and must not call the
+//     relay.
+//   - The relay keeps nothing on disk. The caller stores each organization chain
+//     and the user chain of each signer of its versions. It reads a chain with a
+//     `keyring` frame, on a connection that has no proven key and has sent
+//     `hello`. Such a connection holds one of the slots of ADR 0051 while it
+//     reads. A question that the caller sends after AllowMembers returned nil is
+//     answered after the relay kept the version, because the relay holds its
+//     lock until then.
+//   - After a restart, and before it gives the relay a client, the caller opens a
+//     connection with Accept and sends the stored chains in `keyrings` frames
+//     (protocol.ChainFrames): the user chains first, then the organization
+//     chains. One connection takes at most 128 frames (ADR 0051).
 package relay
 
 import (
@@ -59,6 +82,25 @@ type Config struct {
 	// when it returns false. It must be fast and must not call the relay. With
 	// nil, the relay keeps every chain (ADR 0051).
 	AllowPin func(pin protocol.Hash) bool
+	// AllowMembers checks the members of an organization chain (ADR 0059). A
+	// `keyrings` frame can bring new versions of a chain. When the relay has
+	// verified them, it calls AllowMembers for the newest one, with its number and
+	// the pins of its members, sorted. It calls it once for each frame, and
+	// after its other checks. With nil, the relay keeps the versions. With an
+	// error, it keeps none of the versions of the frame, and answers `forbidden`
+	// with the text of the error. A chain that is longer than one frame makes
+	// more than one call, so the hook can see a version that it accepted before.
+	// The hook must read memory only, must be fast, and must not call the relay.
+	// With a nil AllowMembers, the relay keeps every version.
+	AllowMembers func(pin protocol.Hash, version int, members []protocol.Hash) error
+	// Routes says whether the keys of a user keyring route (ADR 0059). When the
+	// relay builds its index of keys, it calls Routes for each user chain. With
+	// false, the relay keeps the chain, so that the organizations verify, but the
+	// keys of that user are in no group, and their connections get `unknown-key`.
+	// The caller calls Refresh after it changes an answer. The hook must read
+	// memory only, must be fast, and must not call the relay. With a nil Routes,
+	// every user routes.
+	Routes func(pin protocol.Hash) bool
 }
 
 // Relay is a relay.
@@ -98,10 +140,41 @@ func New(cfg Config) (*Relay, error) {
 	for _, h := range cfg.Hosts {
 		hosts[strings.ToLower(h)] = true
 	}
+	keys := newKeyStore()
+	keys.allowMembers, keys.routes = cfg.AllowMembers, cfg.Routes
 	return &Relay{hosts: hosts, logf: logf, allowPin: cfg.AllowPin,
 		conns: map[uint64]*conn{}, runners: map[string]*conn{},
-		keys:     newKeyStore(),
+		keys:     keys,
 		policies: map[policyKey]protocol.PolicyFrame{}}, nil
+}
+
+// Refresh builds the index of keys again and closes each connection whose key
+// left, as a new version does (ADR 0049). The caller calls it after it changes
+// an answer of Config.Routes. A hook must not call Refresh.
+func (r *Relay) Refresh() {
+	r.mu.Lock()
+	stale := r.reindexLocked()
+	r.mu.Unlock()
+	closeStale(stale)
+}
+
+// reindexLocked builds the index of keys again. It returns the connections
+// whose key is not in the new index.
+func (r *Relay) reindexLocked() []*conn {
+	r.keys.reindex()
+	var stale []*conn
+	for _, c := range r.conns {
+		if c.key != "" && r.keys.keys[c.key] == nil {
+			stale = append(stale, c)
+		}
+	}
+	return stale
+}
+
+func closeStale(stale []*conn) {
+	for _, c := range stale {
+		c.sendErrorAndClose(nil, protocol.ErrUnknownKey, "the key left its keyrings")
+	}
 }
 
 // Close closes all connections and waits until their loops end. After Close,
@@ -706,24 +779,22 @@ func (r *Relay) storeKeyrings(from *conn, f *protocol.Frame) {
 	}
 	var stale []*conn
 	if added {
-		r.keys.reindex()
-		for _, c := range r.conns {
-			if c.key != "" && r.keys.keys[c.key] == nil {
-				stale = append(stale, c)
-			}
-		}
+		stale = r.reindexLocked()
 	}
 	for _, p := range k.Policies {
 		r.storePolicyLocked(p)
 	}
 	r.mu.Unlock()
-	if err != nil {
+	var ref refused
+	switch {
+	case errors.As(err, &ref):
+		r.logf("relay: keyrings %s: refused: %v", k.Pin, err)
+		from.sendError(f.Ref, protocol.ErrForbidden, ref.Error())
+	case err != nil:
 		r.logf("relay: keyrings %s: %v", k.Pin, err)
 		from.sendError(f.Ref, protocol.ErrBadRequest, "the keyring versions are not valid here")
 	}
-	for _, c := range stale {
-		c.sendErrorAndClose(nil, protocol.ErrUnknownKey, "the key left its keyrings")
-	}
+	closeStale(stale)
 }
 
 func (r *Relay) storePolicy(p protocol.PolicyFrame) {

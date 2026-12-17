@@ -229,6 +229,55 @@ func TestExcludedKeyCannotSign(t *testing.T) {
 	}
 }
 
+func TestOrgChainClone(t *testing.T) {
+	w, org, alice, _ := setup(t)
+	cp := org.Clone()
+	addRunner := OrgChange{Add: "runner", Key: kid("r1"), Enc: xid("r1")}
+	must0(cp.Append(must(cp.Propose(ed("alice-laptop"), ref(alice), addRunner)), w.lookup))
+	must0(cp.Append(must(cp.Propose(ed("alice-laptop"), ref(alice),
+		OrgChange{Remove: "runner", Key: kid("r1")})), w.lookup))
+	if org.Version() != 1 || len(org.Envelopes()) != 1 || cp.Version() != 3 {
+		t.Fatalf("versions: chain %d, copy %d", org.Version(), cp.Version())
+	}
+	// The map of removed keys is not shared. The copy refuses the key that it
+	// removed, and the chain that was copied still takes it.
+	if _, err := cp.Propose(ed("alice-laptop"), ref(alice), addRunner); err == nil {
+		t.Fatal("the copy took a removed key")
+	}
+	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice), addRunner)), w.lookup))
+}
+
+// A relay that restarts verifies a chain again. It needs the user chain of each
+// signer, a former member too (ADR 0059).
+func TestVerifyNeedsTheSigners(t *testing.T) {
+	w, org, alice, bob := setup(t)
+	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
+		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"admin"}})), w.lookup))
+	must0(org.Append(must(org.Propose(ed("bob-laptop"), ref(bob),
+		OrgChange{Add: "exclusion", User: alice.Pin(), Key: kid("stolen")})), w.lookup))
+	only := func(chains ...*UserChain) UserLookup {
+		x := &world{users: map[protocol.Hash]*UserChain{}}
+		for _, c := range chains {
+			x.add(c)
+		}
+		return x.lookup
+	}
+	if _, err := VerifyOrgChain(org.Envelopes(), only(alice, bob)); err != nil {
+		t.Fatal(err)
+	}
+	// Without the chain of bob, the versions before his signature verify.
+	if _, err := VerifyOrgChain(org.Envelopes(), only(alice)); !errors.Is(err, ErrUnknownUser) {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := VerifyOrgChain(org.Envelopes()[:2], only(alice)); err != nil {
+		t.Fatal(err)
+	}
+	// Without the chain of alice, not even version 1 verifies.
+	if _, err := VerifyOrgChain(org.Envelopes(), only(bob)); !errors.Is(err, ErrUnknownUser) {
+		t.Fatalf("err %v", err)
+	}
+}
+
 func FuzzParseVersions(f *testing.F) {
 	c := must(NewUserKeyring(ed("a"), x("a"), "a", "l"))
 	b, _ := c.Bytes()

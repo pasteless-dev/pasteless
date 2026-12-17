@@ -29,11 +29,18 @@ func start(t *testing.T) (*Relay, string) {
 // startWith is start with a Config.AllowPin.
 func startWith(t *testing.T, allow func(protocol.Hash) bool) (*Relay, string) {
 	t.Helper()
+	return startConfig(t, Config{AllowPin: allow})
+}
+
+// startConfig is start with the hooks of cfg. It sets Hosts and Logf.
+func startConfig(t *testing.T, cfg Config) (*Relay, string) {
+	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := New(Config{Hosts: []string{l.Addr().String()}, Logf: t.Logf, AllowPin: allow})
+	cfg.Hosts, cfg.Logf = []string{l.Addr().String()}, t.Logf
+	r, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
