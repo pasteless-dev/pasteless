@@ -1,8 +1,11 @@
 package policy
 
 import (
+	"crypto"
+	"crypto/mldsa"
 	"encoding/json"
 	"flag"
+	"io"
 	"os"
 	"reflect"
 	"testing"
@@ -40,7 +43,7 @@ type policyVectors struct {
 func makeVectors(t *testing.T) policyVectors {
 	w := newWorld(t)
 	sign := func(p *Policy, who string) protocol.Envelope {
-		e, err := protocol.SignMessage(p, ed(who))
+		e, err := protocol.SignMessage(p, deterministic{ed(who)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,10 +76,10 @@ func makeVectors(t *testing.T) policyVectors {
 	add("names a newer organization version than the chain has", sign(newer, "alice-laptop"), false, 0)
 	badCount := w.policy(1)
 	badCount.Approve.Read.Count = 0
-	add("count 0, correctly signed", protocol.Sign(TypePolicy, mustJSON(t, badCount), ed("alice-laptop")), false, 0)
+	add("count 0, correctly signed", signDeterministic(TypePolicy, mustJSON(t, badCount), "alice-laptop"), false, 0)
 	unsorted := w.policy(1)
 	unsorted.AlwaysAsk = []string{"b", "a"}
-	add("always_ask not sorted, correctly signed", protocol.Sign(TypePolicy, mustJSON(t, unsorted), ed("alice-laptop")), false, 0)
+	add("always_ask not sorted, correctly signed", signDeterministic(TypePolicy, mustJSON(t, unsorted), "alice-laptop"), false, 0)
 
 	rs := func(mut func(*Rules)) Rules {
 		r := w.policy(1).Rules
@@ -187,4 +190,21 @@ func TestPolicyVectors(t *testing.T) {
 			t.Errorf("%s:\n got %+v\nwant %+v", c.Name, *got, c.Expected)
 		}
 	}
+}
+
+// deterministic signs with the deterministic mode of ML-DSA. Sign adds fresh random bytes
+// (ADR 0042), so the signatures of the vectors would change each time that a test makes them.
+type deterministic struct{ *mldsa.PrivateKey }
+
+func (d deterministic) Sign(_ io.Reader, msg []byte, opts crypto.SignerOpts) ([]byte, error) {
+	return d.SignDeterministic(msg, opts)
+}
+
+// signDeterministic is protocol.Sign with the deterministic mode.
+func signDeterministic(typ string, payload []byte, seed string) protocol.Envelope {
+	env, err := protocol.SignWith(typ, payload, deterministic{ed(seed)})
+	if err != nil {
+		panic(err)
+	}
+	return env
 }

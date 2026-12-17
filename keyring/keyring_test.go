@@ -43,7 +43,7 @@ func must[T any](v T, err error) T {
 func newUser(t *testing.T, seed string) (*UserChain, *mldsa.PrivateKey) {
 	t.Helper()
 	k := ed(seed + "-laptop")
-	env, err := NewUserKeyring(k, x(seed+"-laptop"), seed, "laptop")
+	env, err := NewUserKeyring(deterministic{k}, x(seed+"-laptop"), seed, "laptop")
 	if err != nil {
 		t.Fatal(err)
 	}
