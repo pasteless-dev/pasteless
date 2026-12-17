@@ -59,7 +59,6 @@ programs.
 | Build ADR 0053 in the approval UI: one connection for each organization. The UI has one for the personal organization on each entry. A shared organization needs its chain, the check of its reviews and its keyring uploads | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
 | Confine a requester to one organization: a policy does not limit one requester of a user | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) (Consequences) | later |
 | Build ADR 0053 in `couldyou`: `--on` finds the organization of an environment in the kept keyrings, and a miss fetches all organizations. A connection to a server names the pin of the invite now | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
-| Transport to a server: how a server learns a new organization (the first upload) | [ADR 0054](decisions/0054-transport-to-a-server.md) (Consequences) | v1 |
 | `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
 
 ## Decisions to make
@@ -149,7 +148,6 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Challenge and login: a way to end a link before it expires (`pasteless logout`) | ADR 0046 (Open questions) | later |
 | Challenge and login: a minimum for the limits of the server | ADR 0046 (Open questions) | v1 |
 | The text of the client for `unknown-key` after `auth`: it offers the join first (ADR 0047) and never the reset first. Build it with the connection to a server | design 5.10 | v1 |
-| Accept ADR 0060 (proposed): a claim of an organization on a server, then write the code | [ADR 0060](decisions/0060-claim-an-organization-on-a-server.md) | next |
 
 ## Facts to check
 
