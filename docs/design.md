@@ -364,6 +364,16 @@ machines: it forwards messages that it cannot read, make or change.
   clients, and it cannot make the relay run out of memory. With `--allow-pin PIN[,PIN]` the relay keeps
   only the keyrings with these pins. A relay that is not on loopback needs it.
   A limit by source address is for the proxy.
+- **A server can check the members and stop a user (ADR 0059).** A server that
+  holds accounts sets two hooks. `AllowMembers` gets the number and the members
+  of the newest version of each organization chain that a `keyrings` frame
+  brings. When it refuses, the relay keeps none of the versions of the frame and
+  answers `forbidden` with the text of the refusal. `Routes` says for each user
+  keyring whether its keys route. For `false`, the relay keeps the chain, so that
+  the organizations verify, but the keys of that user are in no group, and
+  `Refresh` closes their connections with `unknown-key`. The relay keeps nothing
+  on disk: the server stores the chains and sends them again to a new relay
+  before it gives the relay a client. `pasteless relay` sets neither hook.
 - **What a broken relay can do:** delay, drop or send a message to the
   wrong place, as pasteless.dev can. It cannot read, make or change a message.
 - **Plain TCP shows metadata.** A host that can sniff the network sees

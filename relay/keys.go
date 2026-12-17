@@ -34,6 +34,10 @@ type keyStore struct {
 	size               map[protocol.Hash]int
 	total              int
 	maxChain, maxStore int
+
+	// the hooks of the caller (ADR 0059). Both may be nil.
+	allowMembers func(pin protocol.Hash, version int, members []protocol.Hash) error
+	routes       func(pin protocol.Hash) bool
 }
 
 func newKeyStore() *keyStore {
@@ -46,6 +50,10 @@ var (
 	errNoChain = errors.New("relay: no chain for this pin")
 	errTooBig  = errors.New("relay: the chain or the store is too large")
 )
+
+// refused is the error of Config.AllowMembers. The relay answers `forbidden`
+// with its text.
+type refused struct{ error }
 
 // lookup gives the state of a user keyring at a version, for the verification of an
 // organization keyring.
@@ -65,6 +73,11 @@ func (s *keyStore) lookup(pin protocol.Hash, version int) (*keyring.UserState, e
 // returns whether it kept a new version. A frame that does not continue the
 // chain that the relay has, or that has a version that is not valid, adds
 // nothing from that version on.
+//
+// An organization chain grows in a copy. When the copy has a new version, add
+// calls allowMembers for the newest one, after all other checks. When the hook
+// refuses, add keeps none of the versions of the frame and returns a refused
+// error (ADR 0059).
 func (s *keyStore) add(k *protocol.KeyringsFrame) (bool, error) {
 	if len(k.Versions) == 0 {
 		return false, nil
@@ -84,61 +97,89 @@ func (s *keyStore) add(k *protocol.KeyringsFrame) (bool, error) {
 	if skip >= len(k.Versions) {
 		return false, nil
 	}
+	if org != nil {
+		org = org.Clone()
+	}
+	size := 0 // bytes of the versions that this frame adds
 	added := false
+	var err error
 	for i, env := range k.Versions[skip:] {
-		b, err := json.Marshal(env)
-		if err != nil {
-			return added, err
+		var b []byte
+		if b, err = json.Marshal(env); err != nil {
+			break
 		}
-		if s.size[k.Pin]+len(b) > s.maxChain || s.total+len(b) > s.maxStore {
-			return added, errTooBig
+		if s.size[k.Pin]+size+len(b) > s.maxChain || s.total+size+len(b) > s.maxStore {
+			err = errTooBig
+			break
 		}
 		switch {
 		case user != nil:
 			err = user.Append(env)
 		case org != nil:
 			err = org.Append(env, s.lookup)
-		default: // version 1 of a new chain
-			if i != 0 {
-				return added, errNoChain
-			}
-			err = s.start(k.Pin, env)
-			user, org = s.users[k.Pin], s.orgs[k.Pin]
+		case i != 0: // version 1 of a new chain
+			err = errNoChain
+		default:
+			user, org, err = s.start(k.Pin, env)
 		}
 		if err != nil {
-			return added, err
+			break
 		}
-		s.size[k.Pin] += len(b)
-		s.total += len(b)
+		size += len(b)
 		added = true
 	}
-	return added, nil
+	if !added {
+		return false, err
+	}
+	if org != nil && s.allowMembers != nil {
+		if herr := s.allowMembers(k.Pin, org.Version(), memberPins(org.Latest())); herr != nil {
+			return false, refused{herr}
+		}
+	}
+	if user != nil {
+		s.users[k.Pin] = user
+	}
+	if org != nil {
+		s.orgs[k.Pin] = org
+	}
+	s.size[k.Pin] += size
+	s.total += size
+	return true, err
 }
 
-func (s *keyStore) start(pin protocol.Hash, first protocol.Envelope) error {
+// memberPins returns the pins of the user keyrings of the members. The members
+// are sorted by pin.
+func memberPins(st *keyring.OrgState) []protocol.Hash {
+	pins := make([]protocol.Hash, 0, len(st.Members))
+	for _, m := range st.Members {
+		pins = append(pins, m.User)
+	}
+	return pins
+}
+
+// start makes a new chain from version 1. It keeps nothing: add keeps the chain.
+func (s *keyStore) start(pin protocol.Hash, first protocol.Envelope) (*keyring.UserChain, *keyring.OrgChain, error) {
 	switch first.PayloadType {
 	case keyring.TypeUserKeyring:
 		c, err := keyring.NewUserChain(first)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		if c.Pin() != pin {
-			return errors.New("relay: the pin is not the hash of version 1")
+			return nil, nil, errors.New("relay: the pin is not the hash of version 1")
 		}
-		s.users[pin] = c
+		return c, nil, nil
 	case keyring.TypeOrgKeyring:
 		c, err := keyring.NewOrgChain(first, s.lookup)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		if c.Pin() != pin {
-			return errors.New("relay: the pin is not the hash of version 1")
+			return nil, nil, errors.New("relay: the pin is not the hash of version 1")
 		}
-		s.orgs[pin] = c
-	default:
-		return errors.New("relay: not a keyring")
+		return nil, c, nil
 	}
-	return nil
+	return nil, nil, errors.New("relay: not a keyring")
 }
 
 // envelopes returns the chain with this pin.
@@ -153,7 +194,12 @@ func (s *keyStore) envelopes(pin protocol.Hash) ([]protocol.Envelope, bool) {
 }
 
 // reindex builds the index of keys again, from the latest state of each chain.
+// The keys of a user for whom routes says false are in no group (ADR 0059).
 func (s *keyStore) reindex() {
+	routes := map[protocol.Hash]bool{}
+	for _, pin := range sortedPins(s.users) {
+		routes[pin] = s.routes == nil || s.routes(pin)
+	}
 	keys := map[protocol.KeyID]*keyInfo{}
 	put := func(sk protocol.SigKey, ek protocol.EncKey, role protocol.Role, group protocol.Hash) *keyInfo {
 		id := sk.ID()
@@ -173,6 +219,9 @@ func (s *keyStore) reindex() {
 		return ki
 	}
 	for _, pin := range sortedPins(s.users) {
+		if !routes[pin] {
+			continue
+		}
 		st := s.users[pin].Latest()
 		for _, d := range st.Devices {
 			put(d.Key, d.Enc, protocol.RoleDevice, pin)
@@ -191,7 +240,7 @@ func (s *keyStore) reindex() {
 		}
 		for _, m := range st.Members {
 			u, ok := s.users[m.User]
-			if !ok {
+			if !ok || !routes[m.User] {
 				continue
 			}
 			ust := u.Latest()

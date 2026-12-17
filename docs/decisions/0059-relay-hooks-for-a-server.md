@@ -1,5 +1,5 @@
 # 0059. Hooks of the relay for a server
-Status: proposed
+Status: accepted
 Date: 2026-12-17
 
 ## Context
@@ -98,4 +98,4 @@ verifies nothing. It shares the states and the map of removed keys, because
   chain.
 
 Docs updated: the index of the ADRs and `docs/todo.md`. `docs/design.md` 2.4 and
-the package comment of `relay` change when the code is written.
+the package comment of `relay`.

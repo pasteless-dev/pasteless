@@ -575,6 +575,15 @@ func (c *OrgChain) Append(env protocol.Envelope, users UserLookup) error {
 	return nil
 }
 
+// Clone returns a copy of the chain. It copies the slices and verifies nothing.
+// The states and the map of removed keys are shared: Append makes a new map, and
+// nobody changes a state. A version that Append adds to the copy does not change
+// the chain that was copied.
+func (c *OrgChain) Clone() *OrgChain {
+	return &OrgChain{envs: slices.Clone(c.envs), hashes: slices.Clone(c.hashes),
+		states: slices.Clone(c.states), removed: c.removed}
+}
+
 // Pin is the hash of version 1.
 func (c *OrgChain) Pin() protocol.Hash { return c.hashes[0] }
 
