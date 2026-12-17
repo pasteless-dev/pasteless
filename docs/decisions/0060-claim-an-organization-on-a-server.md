@@ -1,5 +1,5 @@
 # 0060. Claim an organization on a server
-Status: proposed
+Status: accepted
 Date: 2026-12-17
 
 ## Context

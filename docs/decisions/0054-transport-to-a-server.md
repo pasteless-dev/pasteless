@@ -78,3 +78,7 @@ decide it.
 
 Docs updated: `docs/design.md` sections 2.4, 4.9 and 4.11, the index of the ADRs
 and `docs/todo.md`.
+
+Note (2026-12-17): ADR 0060 (accepted) answers the consequence about a new
+organization. A client claims it with `PUT /v1/orgs/<pin>`, and then the server
+knows it.
