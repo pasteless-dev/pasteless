@@ -148,6 +148,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Challenge and login: a way to end a link before it expires (`pasteless logout`) | ADR 0046 (Open questions) | later |
 | Challenge and login: a minimum for the limits of the server | ADR 0046 (Open questions) | v1 |
 | The text of the client for `unknown-key` after `auth`: it offers the join first (ADR 0047) and never the reset first. Build it with the connection to a server | design 5.10 | v1 |
+| Let the person who runs a personal relay read the count of requests and block or unblock the relay, for example with a command | [ADR 0061](decisions/0061-count-and-block-requests.md) (Consequences, "Later") | later |
 | Decide whether to move the approval UI to Bubble Tea v2 and Lip Gloss v2: the v1 modules are deprecated | [dependabot.yml](../.github/dependabot.yml) (comment) | later |
 
 ## Facts to check
@@ -164,4 +165,3 @@ when the fact is checked.
 | The sockets of containerd and of rootless Docker in the default list of hidden files: test with a connection (the paths are the defaults, checked 2026-12-15) | [design 6.4](design.md#64-secrets) | check |
 | Terms of the subscription providers other than Anthropic for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |
 | How the user names an organization in `--on ORG/NAME`: the `name` in the user keyring, or the pin prefix | [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md) (Open questions) | v1 |
-| Let the person who runs a personal relay read the count of requests and block or unblock the relay, for example with a command | [ADR 0061](decisions/0061-count-and-block-requests.md) (Consequences, "Later") | later |
