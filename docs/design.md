@@ -374,6 +374,16 @@ machines: it forwards messages that it cannot read, make or change.
   `Refresh` closes their connections with `unknown-key`. The relay keeps nothing
   on disk: the server stores the chains and sends them again to a new relay
   before it gives the relay a client. `pasteless relay` sets neither hook.
+- **A server can count the requests and stop them (ADR 0061).** `OnRequest` gets
+  the environment ID of the runner for each request that the relay hands to the
+  connection of a runner. The relay calls it after it queued the request, with no
+  lock. `Block` makes the relay refuse each request with `forbidden` and the text
+  `protocol.TextRequestsBlocked`, for all the organizations that it serves.
+  `Unblock` ends it. The relay forwards everything else, so a person can still
+  decide a request that the relay forwarded before the block. A client that
+  compares the text with the constant can tell a block from another refusal. The
+  relay has no limit: the server decides when to block. `pasteless relay` sets no
+  hook and never blocks.
 - **What a broken relay can do:** delay, drop or send a message to the
   wrong place, as pasteless.dev can. It cannot read, make or change a message.
 - **Plain TCP shows metadata.** A host that can sniff the network sees

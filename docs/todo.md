@@ -165,4 +165,3 @@ when the fact is checked.
 | How the user names an organization in `--on ORG/NAME`: the `name` in the user keyring, or the pin prefix | [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md) (Open questions) | v1 |
 | `couldyou` keeps only the code of an error: show its own message for a blocked relay, when the text is `protocol.TextRequestsBlocked` | [ADR 0061](decisions/0061-count-and-block-requests.md) (Consequences, "Later") | next |
 | Let the person who runs a personal relay read the count of requests and block or unblock the relay, for example with a command | [ADR 0061](decisions/0061-count-and-block-requests.md) (Consequences, "Later") | later |
-| `docs/design.md` 2.4 and the package comment of `relay`: describe `OnRequest`, `Block` and `Unblock` when ADR 0061 is built | [ADR 0061](decisions/0061-count-and-block-requests.md) (Consequences, "Later") | next |
