@@ -27,6 +27,14 @@
 //     chain can come back after a restart. The hooks run while the relay holds
 //     its lock. They must read memory only, must be fast, and must not call the
 //     relay.
+//   - A server that counts the requests of an organization sets Config.OnRequest,
+//     and stops them with Block (ADR 0061). The relay calls OnRequest for each
+//     request that it hands to the connection of a runner, after it queued the
+//     frame, and with no lock. The hook can run for many requests at the same
+//     time, so it must be fast and safe for concurrent use. It can call Block and
+//     Unblock, and no other method of the relay. While the relay is blocked, it
+//     refuses each request with `forbidden` and protocol.TextRequestsBlocked, for
+//     all the organizations that it serves. It forwards everything else.
 //   - The relay keeps nothing on disk. The caller stores each organization chain
 //     and the user chain of each signer of its versions. It reads a chain with a
 //     `keyring` frame, on a connection that has no proven key and has sent
@@ -101,13 +109,24 @@ type Config struct {
 	// memory only, must be fast, and must not call the relay. With a nil Routes,
 	// every user routes.
 	Routes func(pin protocol.Hash) bool
+	// OnRequest is called for each request that the relay hands to the connection
+	// of a runner (ADR 0061): a `sealed` frame from a requester, after the relay
+	// queued it for the runner of env. The argument is the environment ID of that
+	// runner. The relay does not call it for a refused request, for a runner that
+	// is offline or too slow, or for any other frame. The relay holds no lock when
+	// it calls the hook, so the hook can run at the same time for many requests: it
+	// must be fast and safe for concurrent use. It can call Block and Unblock, and
+	// no other method of the relay. With a nil OnRequest, the relay does nothing.
+	OnRequest func(env string)
 }
 
 // Relay is a relay.
 type Relay struct {
-	hosts    map[string]bool
-	logf     func(string, ...any)
-	allowPin func(protocol.Hash) bool
+	hosts     map[string]bool
+	logf      func(string, ...any)
+	allowPin  func(protocol.Hash) bool
+	onRequest func(env string)
+	blocked   atomic.Bool // Block was called (ADR 0061)
 
 	mu       sync.Mutex
 	nextConn uint64
@@ -142,11 +161,20 @@ func New(cfg Config) (*Relay, error) {
 	}
 	keys := newKeyStore()
 	keys.allowMembers, keys.routes = cfg.AllowMembers, cfg.Routes
-	return &Relay{hosts: hosts, logf: logf, allowPin: cfg.AllowPin,
+	return &Relay{hosts: hosts, logf: logf, allowPin: cfg.AllowPin, onRequest: cfg.OnRequest,
 		conns: map[uint64]*conn{}, runners: map[string]*conn{},
 		keys:     keys,
 		policies: map[policyKey]protocol.PolicyFrame{}}, nil
 }
+
+// Block makes the relay refuse each request, for all the organizations that it
+// serves (ADR 0061). The answer is a `forbidden` error with the text
+// protocol.TextRequestsBlocked. The relay forwards everything else, and it closes
+// no connection. A hook can call Block.
+func (r *Relay) Block() { r.blocked.Store(true) }
+
+// Unblock makes the relay forward requests again (ADR 0061). A hook can call it.
+func (r *Relay) Unblock() { r.blocked.Store(false) }
 
 // Refresh builds the index of keys again and closes each connection whose key
 // left, as a new version does (ADR 0049). The caller calls it after it changes
@@ -566,20 +594,35 @@ func (r *Relay) devicesOf(from *conn, pin protocol.Hash) []device {
 }
 
 // forwardToRunner sends f to the runner of env, with conn set to the
-// sender. It answers the sender with an error when it cannot.
-func (r *Relay) forwardToRunner(from *conn, env string, f *protocol.Frame) {
+// sender. It answers the sender with an error when it cannot. It returns true
+// when it queued f for the runner.
+func (r *Relay) forwardToRunner(from *conn, env string, f *protocol.Frame) bool {
 	run := r.runnerFor(from, env)
 	if run == nil {
 		from.sendError(f.Ref, protocol.ErrOffline, "environment offline")
-		return
+		return false
 	}
 	id := from.id
 	f.Conn = &id
 	if _, err := f.Line(); err != nil {
 		from.sendError(f.Ref, protocol.ErrTooLarge, "frame too large to forward")
+		return false
+	}
+	return run.send(f)
+}
+
+// request forwards the request f of a requester (ADR 0061). A blocked relay
+// refuses it before it looks for a runner. OnRequest runs after the relay queued
+// f for the runner, and the relay holds no lock then.
+func (r *Relay) request(from *conn, f *protocol.Frame) {
+	if r.blocked.Load() {
+		from.sendError(f.Ref, protocol.ErrForbidden, protocol.TextRequestsBlocked)
 		return
 	}
-	run.send(f)
+	env := f.Sealed.Env
+	if r.forwardToRunner(from, env, f) && r.onRequest != nil {
+		r.onRequest(env)
+	}
 }
 
 func (r *Relay) route(from *conn, f *protocol.Frame) {
@@ -626,7 +669,7 @@ func (r *Relay) route(from *conn, f *protocol.Frame) {
 func (r *Relay) routeSealed(from *conn, f *protocol.Frame) {
 	s := f.Sealed
 	if from.role == protocol.RoleRequester {
-		r.forwardToRunner(from, s.Env, f) // a request
+		r.request(from, f)
 		return
 	}
 	if from.role == protocol.RoleAdvisor {

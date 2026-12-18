@@ -136,6 +136,11 @@ const (
 	ErrBlocked      = "blocked"       // the server blocks the key (design 5.12)
 )
 
+// TextRequestsBlocked is the text of the `forbidden` error that a blocked relay
+// sends for a request (ADR 0061). A client compares the text of a `forbidden`
+// error with it, to tell a block from another refusal.
+const TextRequestsBlocked = "requests are blocked on this relay"
+
 // ErrorFrame: "I refused your message for this reason".
 type ErrorFrame struct {
 	Code string `json:"code"`
