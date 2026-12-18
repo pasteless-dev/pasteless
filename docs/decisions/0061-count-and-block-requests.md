@@ -17,20 +17,19 @@ nothing new.
 The relay does not call the hook for a refused request, for a runner that is offline
 or too slow, or for any other frame. The relay holds no lock when it calls the hook.
 Unlike the hooks of ADR 0059, the hook can run at the same time for many requests.
-It must be fast and safe for concurrent use. It can call `Block` and `Unblock`. With
-a `nil` hook, the relay does nothing.
+It must be fast and safe for concurrent use. It can call `Block` and `Unblock`, and
+no other method of the relay. With a `nil` hook, the relay does nothing.
 
 **2. `Relay.Block()` and `Relay.Unblock()`.** While the relay is blocked, it refuses
 each request before it looks for a runner. It answers with an `error` frame. The
 frame has the `ref` of the request, the code `forbidden` and the fixed text
 `protocol.TextRequestsBlocked`, which is "requests are blocked on this relay".
 
-A client compares the text of a `forbidden` frame with the constant, to tell a block
-from another refusal. Then it shows its own message, and not the text of the frame.
-The relay refuses requests only, so a person can still decide a request that the
-relay forwarded before the block. The block holds for the whole relay: a personal
-relay refuses the requests of all its organizations. The caller can call both
-methods from any goroutine.
+A client can compare the text of a `forbidden` frame with the constant, to tell a
+block from another refusal. The relay refuses requests only, so a person can still
+decide a request that the relay forwarded before the block. The block holds for the
+whole relay: a personal relay refuses the requests of all its organizations. The
+caller can call both methods from any goroutine.
 
 **3. The caller keeps the policy.** The relay does not know a limit or a warning. A
 server counts with `OnRequest`, and calls `Block` when its own rule says so. It tells
@@ -47,8 +46,8 @@ the person why by its own means.
 - A request counts when the relay hands it to the connection of the runner, whatever
   the person decides. A request that another connection sends while the hook runs can
   pass before a block takes effect.
-- Later: `couldyou` keeps only the code of an error. It must show its own message
-  for `protocol.TextRequestsBlocked`. The message goes in `docs/design.md`.
+- Later: `couldyou` keeps only the code of an error, so it cannot tell a block from
+  another `forbidden` yet.
 - Later: let the person who runs a personal relay read the count and block or
   unblock the relay, for example with a command.
 - Later: `docs/design.md` 2.4 and the package comment of `relay` describe
@@ -58,8 +57,9 @@ the person why by its own means.
 - Rejected: a frame `notice` and protocol version 2, to warn the requester. The
   warning is a choice of the server, and a second version is a cost for every
   client and every relay.
-- Rejected: a new error code `blocked`. `Validate` lists the codes, so an old client
-  cannot read an unknown one.
+- Rejected: the code `blocked`. It means that a key is blocked (design 5.12), and
+  here the relay is blocked. Another new code would break old clients, because
+  `Validate` lists the codes.
 - Rejected: one hook `AllowRequest func() error` that counts and refuses. It joins
   two features, and the count has uses with no refusal.
 - Rejected: the text of the caller in the refusal. It goes to a terminal and to the
