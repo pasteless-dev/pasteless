@@ -1,5 +1,5 @@
 # 0061. The relay counts requests and can be blocked
-Status: proposed
+Status: accepted
 Date: 2026-12-18
 
 ## Context
@@ -50,8 +50,6 @@ the person why by its own means.
   another `forbidden` yet.
 - Later: let the person who runs a personal relay read the count and block or
   unblock the relay, for example with a command.
-- Later: `docs/design.md` 2.4 and the package comment of `relay` describe
-  `OnRequest`, `Block` and `Unblock` when this ADR is built.
 - Rejected: a limit in the relay, with a count, a maximum and a warning. It is the
   policy of a server, and the relay and its clients must not carry it.
 - Rejected: a frame `notice` and protocol version 2, to warn the requester. The
@@ -65,4 +63,5 @@ the person why by its own means.
 - Rejected: the text of the caller in the refusal. It goes to a terminal and to the
   context of an agent.
 
-Docs updated: the index of the ADRs and `docs/todo.md`.
+Docs updated: the index of the ADRs and `docs/todo.md`. `docs/design.md` 2.4 and the
+package comment of `relay`.

@@ -70,4 +70,4 @@ wins.
 | [0058](0058-live-output.md) | The deciders see the output while the command runs | accepted |
 | [0059](0059-relay-hooks-for-a-server.md) | Hooks of the relay for a server | accepted |
 | [0060](0060-claim-an-organization-on-a-server.md) | Claim an organization on a server | accepted |
-| [0061](0061-count-and-block-requests.md) | The relay counts requests and can be blocked | proposed |
+| [0061](0061-count-and-block-requests.md) | The relay counts requests and can be blocked | accepted |
