@@ -122,7 +122,7 @@ func (c *Client) run(o RunOptions) (*Result, error) {
 		default:
 			var we *wireError
 			if errors.As(err, &we) {
-				return &Result{Reason: we.Code}, nil
+				return &Result{Reason: reason(we)}, nil
 			}
 			return nil, err
 		}
