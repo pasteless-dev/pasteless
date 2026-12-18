@@ -163,3 +163,5 @@ when the fact is checked.
 | The sockets of containerd and of rootless Docker in the default list of hidden files: test with a connection (the paths are the defaults, checked 2026-12-15) | [design 6.4](design.md#64-secrets) | check |
 | Terms of the subscription providers other than Anthropic for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |
 | How the user names an organization in `--on ORG/NAME`: the `name` in the user keyring, or the pin prefix | [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md) (Open questions) | v1 |
+| Let the person who runs a personal relay read the count of requests and block or unblock the relay, for example with a command | [ADR 0061](decisions/0061-count-and-block-requests.md) (Consequences, "Later") | later |
+| `docs/design.md` 2.4 and the package comment of `relay`: describe `OnRequest`, `Block` and `Unblock` when ADR 0061 is built | [ADR 0061](decisions/0061-count-and-block-requests.md) (Consequences, "Later") | next |
