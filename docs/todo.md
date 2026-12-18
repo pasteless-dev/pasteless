@@ -148,6 +148,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Challenge and login: a way to end a link before it expires (`pasteless logout`) | ADR 0046 (Open questions) | later |
 | Challenge and login: a minimum for the limits of the server | ADR 0046 (Open questions) | v1 |
 | The text of the client for `unknown-key` after `auth`: it offers the join first (ADR 0047) and never the reset first. Build it with the connection to a server | design 5.10 | v1 |
+| Decide whether to move the approval UI to Bubble Tea v2 and Lip Gloss v2: the v1 modules are deprecated | [dependabot.yml](../.github/dependabot.yml) (comment) | later |
 
 ## Facts to check
 
