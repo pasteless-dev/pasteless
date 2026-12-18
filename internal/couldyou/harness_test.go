@@ -3,6 +3,7 @@ package couldyou
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hpke"
 	"crypto/mldsa"
@@ -236,8 +237,10 @@ type answer struct {
 	reason string
 	flags  []string
 	hold   chan struct{} // if set, the runner answers when it is closed
-	// error code: the runner sends an error frame, with no ID
+	// error code: the runner sends an error frame, with no ID. Its text is errText,
+	// or "refused".
 	errCode string
+	errText string
 }
 
 type fakeRunner struct {
@@ -488,7 +491,7 @@ func (r *fakeRunner) request(f *protocol.Frame) {
 	r.mu.Unlock()
 	a := r.script(req.Command)
 	if a.errCode != "" {
-		r.reply(f, protocol.Frame{Error: &protocol.ErrorFrame{Code: a.errCode, Text: "refused"}})
+		r.reply(f, protocol.Frame{Error: &protocol.ErrorFrame{Code: a.errCode, Text: cmp.Or(a.errText, "refused")}})
 		return
 	}
 

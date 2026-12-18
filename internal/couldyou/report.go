@@ -12,6 +12,10 @@ import (
 // of env and timeout).
 const NoResult = 125
 
+// relayBlocked is the reason of a request that a blocked relay refused (ADR 0061). The relay
+// sends the code `forbidden` with a fixed text, so couldyou makes a reason of its own.
+const relayBlocked = "relay-blocked"
+
 // reasons maps the error codes of a runner to the text of `rejected (...)`.
 var reasons = map[string]string{
 	protocol.ErrOffline:        "environment offline",
@@ -23,6 +27,17 @@ var reasons = map[string]string{
 	protocol.ErrLoginExpired:   "login expired",
 	protocol.ErrBlocked:        "key blocked",
 	protocol.ErrUnknownKeyring: "unknown keyring",
+	relayBlocked:               "relay blocked",
+}
+
+// reason is the reason of an error that the other side sent. A blocked relay sends `forbidden`
+// with the text protocol.TextRequestsBlocked: couldyou compares the text and shows its own
+// words, never the text of the other side.
+func reason(we *wireError) string {
+	if we.Code == protocol.ErrForbidden && we.Text == protocol.TextRequestsBlocked {
+		return relayBlocked
+	}
+	return we.Code
 }
 
 func parens(s string) string {
