@@ -105,6 +105,10 @@ later.
    private details in this repository.
 6. An ADR may only refer to accepted ADRs. Proposed ADRs are not a
    reliable source because they still may change heavily.
+7. An ADR should not be accepted while it has open questions. Open
+   questions should either be decided in the ADR, or mentioned in the
+   notes as "Later" or "to reconsider". This rule applies to new ADRs only
+   (some old ADRs are unfortunately breaking it)
 
 
 Only the user moves an ADR from `proposed` to `accepted`.
