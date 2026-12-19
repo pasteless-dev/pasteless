@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
@@ -221,7 +222,7 @@ func TestTheBannerShowsTheNameAndTheID(t *testing.T) {
 	}
 }
 
-// reviewText is the text of a review, as the TUI shows it.
+// reviewText is the text of a review, as the TUI shows it, with no colors.
 func reviewText(r *Review, now time.Time) string {
-	return strings.Join(reviewLines(r, now, 200, ""), "\n")
+	return ansi.Strip(strings.Join(reviewLines(r, now, 200, ""), "\n"))
 }

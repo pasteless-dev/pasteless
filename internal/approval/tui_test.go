@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pasteless-dev/pasteless/internal/advisor"
 	"github.com/pasteless-dev/pasteless/internal/invite"
@@ -26,8 +26,6 @@ import (
 	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
-
-func init() { lipgloss.SetColorProfile(termenv.Ascii) } // the tests read the text, with no colors
 
 // tuiHarness is a model, with a connection to nobody: the frames that the UI sends
 // arrive in `sent`.
@@ -96,28 +94,30 @@ func (h *tuiHarness) update(msg tea.Msg) tea.Cmd {
 }
 
 // keyMsg makes the message of a key. Names: tab, shift+tab, enter, esc, backspace, up, down, pgup, pgdown, or a text.
-func keyMsg(k string) tea.KeyMsg {
+func keyMsg(k string) tea.KeyPressMsg {
 	switch k {
 	case "tab":
-		return tea.KeyMsg{Type: tea.KeyTab}
+		return tea.KeyPressMsg{Code: tea.KeyTab}
 	case "shift+tab":
-		return tea.KeyMsg{Type: tea.KeyShiftTab}
+		return tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 	case "enter":
-		return tea.KeyMsg{Type: tea.KeyEnter}
+		return tea.KeyPressMsg{Code: tea.KeyEnter}
 	case "esc":
-		return tea.KeyMsg{Type: tea.KeyEsc}
+		return tea.KeyPressMsg{Code: tea.KeyEscape}
 	case "backspace":
-		return tea.KeyMsg{Type: tea.KeyBackspace}
+		return tea.KeyPressMsg{Code: tea.KeyBackspace}
 	case "up":
-		return tea.KeyMsg{Type: tea.KeyUp}
+		return tea.KeyPressMsg{Code: tea.KeyUp}
 	case "down":
-		return tea.KeyMsg{Type: tea.KeyDown}
+		return tea.KeyPressMsg{Code: tea.KeyDown}
 	case "pgup":
-		return tea.KeyMsg{Type: tea.KeyPgUp}
+		return tea.KeyPressMsg{Code: tea.KeyPgUp}
 	case "pgdown":
-		return tea.KeyMsg{Type: tea.KeyPgDown}
+		return tea.KeyPressMsg{Code: tea.KeyPgDown}
+	case "home":
+		return tea.KeyPressMsg{Code: tea.KeyHome}
 	}
-	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+	return tea.KeyPressMsg{Code: []rune(k)[0], Text: k}
 }
 
 // key presses a key.
@@ -128,7 +128,7 @@ func (h *tuiHarness) key(k string) tea.Cmd {
 
 func (h *tuiHarness) typeText(s string) {
 	for _, r := range s {
-		h.update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		h.update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 }
 
@@ -153,7 +153,7 @@ func adviceOf(rec, strength string) func(*protocol.Review) {
 	}
 }
 
-func (h *tuiHarness) view() string { return h.m.View() }
+func (h *tuiHarness) view() string { return ansi.Strip(h.m.screen()) } // the text, with no colors
 
 func (h *tuiHarness) mustContain(what ...string) {
 	h.t.Helper()
@@ -526,17 +526,17 @@ func TestTUIInviteAsksWhichRunnerWhenThereAreMany(t *testing.T) {
 
 func TestTUIQuitAndTheRelayClosing(t *testing.T) {
 	h := newTUIHarness(t)
-	if quit, _ := h.m.onKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}); !quit {
+	if quit, _ := h.m.onKey(tea.KeyPressMsg{Code: 'q', Text: "q"}); !quit {
 		t.Error("q did not quit")
 	}
-	if quit, _ := h.m.onKey(tea.KeyMsg{Type: tea.KeyCtrlC}); !quit {
+	if quit, _ := h.m.onKey(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); !quit {
 		t.Error("ctrl+c did not quit")
 	}
 	// q in the invite prompt is a letter, not a quit.
 	h.addSecondRunner(t)
 	h.key("i")
 	h.key("r")
-	if quit, _ := h.m.onKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")}); quit {
+	if quit, _ := h.m.onKey(tea.KeyPressMsg{Code: 'q', Text: "q"}); quit {
 		t.Error("q quit in a text prompt")
 	}
 	h.mustContain("> q")
@@ -701,11 +701,11 @@ func TestTheQuestionAddsARunnerOrNot(t *testing.T) {
 	h := newTUIHarness(t)
 	one, two := newPublic(t), newPublic(t)
 	h.m.asks = []ask{{p: one, name: "one"}, {p: two, name: "two"}}
-	if s := h.m.View(); !strings.Contains(s, `Add the runner "one (`+string(one.Signing.ID())) || !strings.Contains(s, "y yes   n no") {
+	if s := ansi.Strip(h.m.screen()); !strings.Contains(s, `Add the runner "one (`+string(one.Signing.ID())) || !strings.Contains(s, "y yes   n no") {
 		t.Errorf("the question is not on the screen:\n%s", s)
 	}
 	h.key("n") // the first runner stays out of the keyring
-	if _, ok := h.w.id.Org.Latest().RunnerKey(one.Signing.ID()); ok || !strings.Contains(h.m.View(), `"two (`) {
+	if _, ok := h.w.id.Org.Latest().RunnerKey(one.Signing.ID()); ok || !strings.Contains(ansi.Strip(h.m.screen()), `"two (`) {
 		t.Fatal("n added the runner, or did not show the next question")
 	}
 	h.key("x") // another key does not answer
@@ -716,8 +716,8 @@ func TestTheQuestionAddsARunnerOrNot(t *testing.T) {
 	if r, ok := h.w.id.Org.Latest().RunnerKey(two.Signing.ID()); !ok || r.Name != "two" || len(h.m.asks) != 0 {
 		t.Fatal("y did not add the runner with its name")
 	}
-	if !strings.Contains(h.m.View(), "Added the runner") {
-		t.Errorf("no notice:\n%s", h.m.View())
+	if !strings.Contains(ansi.Strip(h.m.screen()), "Added the runner") {
+		t.Errorf("no notice:\n%s", ansi.Strip(h.m.screen()))
 	}
 }
 
@@ -959,6 +959,99 @@ func TestTheAdminConfirmsTheNameOfAJoiningRunner(t *testing.T) {
 	r, ok := h.w.id.Org.Latest().RunnerKey(k.KeyID())
 	if !ok || r.Name != "web-2" {
 		t.Fatalf("%+v %v", r, ok)
+	}
+}
+
+// The view is the screen, on the alternate screen. The tests read the screen with no colors.
+func TestTheViewIsTheScreenOnTheAlternateScreen(t *testing.T) {
+	h := newTUIHarness(t)
+	h.review(nil)
+	v := h.m.View()
+	if !v.AltScreen || v.Content != h.m.screen() || !strings.Contains(ansi.Strip(v.Content), "ON "+strings.ToUpper(h.w.dev)) {
+		t.Errorf("alternate screen %v, content:\n%s", v.AltScreen, v.Content)
+	}
+}
+
+// Bubble Tea sends a paste in a message of its own. It is text for the field that is open, in the
+// order of onKey: the name of a runner that the admin adds, the name of a joiner, and the name of
+// the environment in an invite.
+func TestAPasteGoesToTheOpenField(t *testing.T) {
+	h := newTUIHarness(t)
+	h.m.asks = []ask{{p: newPublic(t), name: "w"}}
+	h.key("e")
+	h.update(tea.PasteMsg{Content: "eb-3"})
+	if got := h.m.asks[0].name; got != "web-3" {
+		t.Errorf("the name of the runner: %q", got)
+	}
+
+	h = newTUIHarness(t)
+	pub, x := h.secondRunner(t).PublicKeys()
+	acc := &invite.Accepted{Invite: &invite.Invite{Kind: invite.KindRunner},
+		Join: &invite.Join{Kind: invite.KindRunner, Key: protocol.NewSigKey(pub), Enc: protocol.NewEncKey(x), Name: "web"}, Key: protocol.NewSigKey(pub)}
+	h.m.namings = []*naming{{acc: acc, input: "web", err: "a runner has the name \"web\" already"}}
+	h.update(tea.PasteMsg{Content: "-2"})
+	if n := h.m.namings[0]; n.input != "web-2" || n.err != "" {
+		t.Errorf("the name of the joiner: %q, error %q", n.input, n.err)
+	}
+	// The question about a runner comes before the question about a joiner, as in onKey.
+	h.m.asks = []ask{{p: newPublic(t), name: "w", editing: true}}
+	h.update(tea.PasteMsg{Content: "x"})
+	if got, n := h.m.asks[0].name, h.m.namings[0]; got != "wx" || n.input != "web-2" {
+		t.Errorf("two open fields: the runner %q, the joiner %q", got, n.input)
+	}
+
+	h = newTUIHarness(t)
+	h.addSecondRunner(t)
+	h.key("i")
+	h.key("r")
+	h.mustContain("Environment of the requester (")
+	h.update(tea.PasteMsg{Content: "prod"})
+	if got := h.m.inv.input; got != "prod" {
+		t.Errorf("the name in the invite: %q", got)
+	}
+}
+
+// A paste is text and never a key. With no field open, the letters of a paste do not decide a
+// review or answer a question, and the paste does not quit.
+func TestAPasteIsNeverAKey(t *testing.T) {
+	h := newTUIHarness(t)
+	h.review(nil)
+	h.frames()
+	if cmd := h.update(tea.PasteMsg{Content: "a\r\nq"}); cmd != nil {
+		t.Errorf("a paste returned a command")
+	}
+	if fs := h.frames(); len(fs) != 0 {
+		t.Errorf("a paste decided the review: %+v", fs)
+	}
+	h.mustContain("ON " + strings.ToUpper(h.w.dev))
+
+	p := newPublic(t)
+	h.m.asks = []ask{{p: p, name: "n"}}
+	h.update(tea.PasteMsg{Content: "y\r\n"})
+	if len(h.m.asks) != 1 || h.m.asks[0].name != "n" {
+		t.Errorf("a paste answered the question: %+v", h.m.asks)
+	}
+	if _, ok := h.w.id.Org.Latest().RunnerKey(p.Signing.ID()); ok {
+		t.Error("a paste added the runner")
+	}
+
+	// The invite takes a paste only when it asks for a name, and not when it asks for a kind.
+	h.m.asks = nil
+	h.key("i")
+	h.update(tea.PasteMsg{Content: "x"})
+	if h.m.inv.input != "" {
+		t.Errorf("a paste in the choice of the kind: %q", h.m.inv.input)
+	}
+}
+
+// A paste shows that the user is here, as a key does: the UI does not approve a review by itself
+// after it (ADR 0027).
+func TestAPasteStopsTheApprovalByTheUI(t *testing.T) {
+	h := newTUIHarness(t)
+	h.m.pending["id"] = h.now.Add(time.Hour)
+	h.update(tea.PasteMsg{Content: "x"})
+	if len(h.m.pending) != 0 || !h.m.manual["id"] {
+		t.Errorf("pending %v, manual %v", h.m.pending, h.m.manual)
 	}
 }
 

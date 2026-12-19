@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
@@ -171,14 +171,14 @@ type naming struct {
 
 // editInput changes the text of a one-line input with a key. It returns false for a key that
 // does not edit.
-func editInput(s *string, k tea.KeyMsg) bool {
-	switch k.Type {
-	case tea.KeyBackspace:
+func editInput(s *string, k tea.KeyPressMsg) bool {
+	switch {
+	case k.Code == tea.KeyBackspace:
 		if r := []rune(*s); len(r) > 0 {
 			*s = string(r[:len(r)-1])
 		}
-	case tea.KeyRunes, tea.KeySpace:
-		*s += string(k.Runes)
+	case k.Text != "":
+		*s += k.Text
 	default:
 		return false
 	}
@@ -187,14 +187,14 @@ func editInput(s *string, k tea.KeyMsg) bool {
 
 // nameKey handles the keys of the question about a name. enter adds the joiner with the
 // name, and esc does not add it.
-func (m *tuiModel) nameKey(k tea.KeyMsg) {
+func (m *tuiModel) nameKey(k tea.KeyPressMsg) {
 	n := m.namings[0]
-	switch k.Type {
-	case tea.KeyEsc:
+	switch k.String() {
+	case "esc":
 		m.namings = m.namings[1:]
 		who, _ := nameWords(n.acc.Invite.Kind)
 		m.setNotice("I did not add the " + who + ".")
-	case tea.KeyEnter:
+	case "enter":
 		name := strings.TrimSpace(n.input)
 		if name == "" {
 			name = n.acc.Join.Name
@@ -269,13 +269,13 @@ func (m *tuiModel) askToAdd() error {
 
 // answer handles the keys of the first question. The user adds the runner with
 // y, and skips it with n or esc.
-func (m *tuiModel) answer(k tea.KeyMsg) {
+func (m *tuiModel) answer(k tea.KeyPressMsg) {
 	a := &m.asks[0]
 	if a.editing {
-		switch k.Type {
-		case tea.KeyEsc:
+		switch k.String() {
+		case "esc":
 			a.editing, a.err = false, ""
-		case tea.KeyEnter:
+		case "enter":
 			if err := m.u.runnerNameError(a.name); err != nil {
 				a.err = err.Error()
 				return
@@ -764,7 +764,9 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.onStarted(msg)
 	case modelsMsg:
 		m.onModels(msg)
-	case tea.KeyMsg:
+	case tea.PasteMsg:
+		m.paste(msg.Content)
+	case tea.KeyPressMsg:
 		var quit bool
 		quit, cmd = m.onKey(msg)
 		if quit {
@@ -782,7 +784,24 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m *tuiModel) onKey(k tea.KeyMsg) (quit bool, cmd tea.Cmd) {
+// paste adds the text of a paste to the field that is open, in the order of onKey. A paste is
+// text and never a key: with no open field it does nothing, so it cannot press y or enter.
+func (m *tuiModel) paste(text string) {
+	m.cancelPending() // as for a key: the user is here
+	switch {
+	case len(m.asks) > 0:
+		if a := &m.asks[0]; a.editing {
+			a.name += text
+		}
+	case len(m.namings) > 0:
+		n := m.namings[0]
+		n.input, n.err = n.input+text, ""
+	case m.overlay == overlayInvite && m.inv.stage == invName:
+		m.inv.input += text
+	}
+}
+
+func (m *tuiModel) onKey(k tea.KeyPressMsg) (quit bool, cmd tea.Cmd) {
 	key := k.String()
 	if key == "ctrl+c" {
 		return true, nil
@@ -1045,7 +1064,7 @@ func (m *tuiModel) onStarted(msg startedMsg) {
 
 // ---- the invite ----
 
-func (m *tuiModel) inviteKey(k tea.KeyMsg) tea.Cmd {
+func (m *tuiModel) inviteKey(k tea.KeyPressMsg) tea.Cmd {
 	key := k.String()
 	switch m.inv.stage {
 	case invPick:
@@ -1067,10 +1086,10 @@ func (m *tuiModel) inviteKey(k tea.KeyMsg) tea.Cmd {
 			m.makeInvite("") // the runner proposes its name, and the admin confirms it at the join (ADR 0048)
 		}
 	case invName:
-		switch k.Type {
-		case tea.KeyEsc:
+		switch k.String() {
+		case "esc":
 			m.inv.stage, m.inv.input, m.inv.err = invPick, "", ""
-		case tea.KeyEnter:
+		case "enter":
 			m.makeInvite(strings.TrimSpace(m.inv.input))
 		default:
 			editInput(&m.inv.input, k)
@@ -1633,7 +1652,14 @@ func (m *tuiModel) keysLine() string {
 	return " " + strings.Join(k, "   ")
 }
 
-func (m *tuiModel) View() string {
+func (m *tuiModel) View() tea.View {
+	v := tea.NewView(m.screen())
+	v.AltScreen = true
+	return v
+}
+
+// screen is the text of the screen.
+func (m *tuiModel) screen() string {
 	w, bh := m.width, m.bodyHeight()
 	lines := m.bodyLines()
 	start := min(m.scroll, max(0, len(lines)-bh))
@@ -1680,7 +1706,7 @@ func (u *UI) runTUI(ctx context.Context) error {
 	if name, existing, err := u.runnerToStart(); err == nil && existing {
 		m.offer = name
 	}
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithInput(u.o.In), tea.WithOutput(realOut), tea.WithContext(ctx))
+	p := tea.NewProgram(m, tea.WithInput(u.o.In), tea.WithOutput(realOut), tea.WithContext(ctx))
 	if _, err := p.Run(); err != nil && ctx.Err() == nil {
 		return err
 	}

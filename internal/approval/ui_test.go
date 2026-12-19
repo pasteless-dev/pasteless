@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/pasteless-dev/pasteless/internal/couldyou"
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
@@ -112,7 +113,7 @@ func (d *tuiDriver) send(msg tea.Msg) {
 func (d *tuiDriver) screen() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.m.View()
+	return ansi.Strip(d.m.screen())
 }
 
 func newLab(t *testing.T) *lab {
