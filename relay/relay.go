@@ -13,8 +13,10 @@
 //   - A flood cannot make the relay run out of memory: it bounds the bytes of
 //     the chains that it keeps, and what a connection with no proven key can
 //     send (ADR 0051). It does not limit the connections of one address: the
-//     caller of Accept does that. A relay that is not on loopback must also set
-//     Config.AllowPin, or anyone can fill it and make it refuse new clients.
+//     caller of Accept does that. A relay that other users or other machines can
+//     reach must also set Config.AllowPin, or anyone can fill it and make it refuse
+//     new clients. A proxy or a tunnel on the same host makes a relay on loopback
+//     reachable.
 //   - A server that holds accounts sets Config.AllowMembers and Config.Routes
 //     (ADR 0059). AllowMembers checks the members of an organization chain. The
 //     relay calls it for the newest version of each `keyrings` frame, after its

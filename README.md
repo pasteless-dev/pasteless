@@ -177,7 +177,9 @@ systemctl --user enable --now pasteless-runner@ID
   it.
 - **The relay unit** keeps your keyring and your personal organization. It refuses
   the keyrings of other users and organizations. For them, run `pasteless relay`
-  with `--allow-pin PIN` for each keyring, or with no list to keep all.
+  with `--allow-pin PIN` for each keyring. The relay logs the pin of each keyring
+  that it refuses. `pasteless relay` needs `--allow-pin` or `--personal`, and it
+  stops with an error when it has neither.
 - **`ID` is the full key ID of the runner.** `pasteless` shows it in the list of
   the runners (key `w`).
 - **On a server,** run `loginctl enable-linger USER`, so that the units run with

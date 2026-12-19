@@ -4,11 +4,15 @@ import (
 	"net"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/parent"
 )
+
+// noPin is a pin that no keyring has. A relay needs a list of pins, and these tests keep no keyring.
+var noPin = "sha256:" + strings.Repeat("0", 64)
 
 // The relay that a program starts stops with that program (design 7.23). A relay
 // that nobody started with a pipe runs until a signal. It builds the real program.
@@ -41,7 +45,7 @@ func TestRelayStopsWithItsStarter(t *testing.T) {
 
 	// With the pipe: it stops when the starter closes the pipe.
 	addr := free()
-	cmd := exec.Command(bin, "relay", "--listen", addr)
+	cmd := exec.Command(bin, "relay", "--listen", addr, "--allow-pin", noPin)
 	pipe, err := parent.Start(cmd)
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +65,7 @@ func TestRelayStopsWithItsStarter(t *testing.T) {
 
 	// With no pipe: it runs on, with no input at all.
 	addr = free()
-	cmd = exec.Command(bin, "relay", "--listen", addr)
+	cmd = exec.Command(bin, "relay", "--listen", addr, "--allow-pin", noPin)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

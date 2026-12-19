@@ -80,9 +80,12 @@ func runRelay(args []string) {
 	fs := flag.NewFlagSet("relay", flag.ExitOnError)
 	addr := fs.String("listen", relaynet.DefaultAddr, "the address to listen on")
 	hosts := fs.String("host", "", "other host names that clients use for this relay, separated by commas")
-	allow := fs.String("allow-pin", "", "keep only the keyrings with these pins, separated by commas (the default keeps every keyring)")
+	allow := fs.String("allow-pin", "", "keep only the keyrings with these pins, separated by commas")
 	personal := fs.Bool("personal", false, "keep the keyrings of the user of the data directory: the user keyring and the personal organization (PASTELESS_DATA_DIR sets the directory)")
 	fs.Parse(args)
+	if *allow == "" && !*personal {
+		log.Fatal("pasteless: relay: say which keyrings to keep, with --personal or --allow-pin PIN[,PIN]")
+	}
 	cfg := relay.Config{Logf: log.Printf}
 	if *hosts != "" {
 		cfg.Hosts = strings.Split(*hosts, ",")
@@ -102,9 +105,7 @@ func runRelay(args []string) {
 			pins[h] = true
 		}
 	}
-	if len(pins) > 0 {
-		cfg.AllowPin = func(pin protocol.Hash) bool { return pins[pin] }
-	}
+	cfg.AllowPin = func(pin protocol.Hash) bool { return pins[pin] } // pins has at least one pin here
 	r, err := relaynet.Listen(*addr, cfg)
 	if err != nil {
 		if errors.Is(err, relaynet.ErrAlreadyRunning) {
