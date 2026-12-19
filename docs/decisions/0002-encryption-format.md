@@ -106,3 +106,5 @@ Docs updated: none yet (`design.md` 4.3 and 7.1 should point to this ADR
 once it is accepted).
 
 Note (2026-12-04): ADR 0042 changes the suite: the KEM is MLKEM768-X25519 (0x647a). An entry of a recipient has 1168 bytes (`enc` of 1120 bytes, and 48 bytes of the wrapped key). The text of a recipient in `to` and in the context is the id of its key: `mlkem768x25519:` and the 64 hex digits of the SHA-256 hash of the key. An envelope has at most 64 recipients, in a line of at most 256 KiB. The rest of this ADR is valid.
+
+Note (2026-12-20): Python `cryptography` 48.0.0 and newer has HPKE with the KEM of ADR 0042. The text above that says it has no HPKE is out of date. This answers the open question about Python `cryptography`. The Skill for web chats uses version 48.0.0 or newer. A private key in the test vectors is a seed of 32 bytes. The KEM expands it as X-Wing does (draft-connolly-cfrg-xwing-kem). SHAKE256 of the seed gives 96 bytes: the ML-KEM seed (64 bytes) and the X25519 secret key (32 bytes).

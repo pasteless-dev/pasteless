@@ -121,8 +121,7 @@ Other costs:
   ML-DSA. This is less common than X25519 and Ed25519. Python: `cryptography` has
   ML-KEM and ML-DSA since version 48.0.0 (2026-05-04). iOS: CryptoKit has ML-KEM-768
   and ML-KEM-1024, and ML-DSA-65 and ML-DSA-87, since iOS 26. It does not list
-  ML-DSA-44 (checked 2026-12-15). `[unverified: the hybrid KEM in Python, and
-  Android, checked 2026-12-15]`.
+  ML-DSA-44 (checked 2026-12-15).
 
 Rejected:
 
@@ -141,3 +140,5 @@ Rejected:
 
 Docs updated: `design.md` (4.2, 4.3, 4.4, 5 and 7.1). Notes in ADR 0002, 0003, 0005, 0006,
 0007, 0008, 0009, 0010, 0011, 0012 and 0028.
+
+Note (2026-12-20): Python and Android can run the hybrid KEM and ML-DSA-44. The test vectors confirm it. Each library opens every sealed vector and verifies every signature vector. Go opens what each library seals and verifies what each library signs. Python: `cryptography` 48.0.0 and newer has HPKE with the KEM `MLKEM768_X25519`. Version 47.0.0 has the HPKE API, but it has no ML-KEM. Android: Bouncy Castle 1.86 and newer has HPKE with the KEM 0x647a, and ML-DSA-44. The Android Keystore has no ML-KEM. Its ML-DSA (API level 37) has ML-DSA-65 and ML-DSA-87 only.

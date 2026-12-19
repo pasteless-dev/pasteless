@@ -2139,9 +2139,10 @@ The format must encrypt one message for several recipients. It is decided: ADR 0
 - **Recommendation:** HPKE (RFC 9180), one encapsulation for each
   recipient, with one content key. Go has a maintained library.
 - Later, for web chats: the Skill must open the format with the
-  libraries of the chat. Verify that Python `cryptography` in the chats
-  has what HPKE needs. Signatures in chats were tested; encryption
-  was not. This does not block version 1.
+  libraries of the chat. It uses Python `cryptography` 48.0.0 or newer,
+  which has HPKE with the KEM of ADR 0042. Verify that the chats have
+  this version. Signatures in chats were tested; encryption was not.
+  This does not block version 1.
 
 ### 7.2 The envelope library
 
