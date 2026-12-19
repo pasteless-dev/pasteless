@@ -238,6 +238,17 @@ jobs:
             ldd "$p" 2>&1 | grep -q "not a dynamic executable" || { echo "$p is not static"; ldd "$p"; exit 1; }
           done
 
+  # `couldyou` runs on macOS (ADR 0028). This job runs the tests of the program and of the
+  # packages that it imports. The runner and its sandbox (`bwrap`) are for Linux only.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test -race -count=1 $(go list -deps ./cmd/couldyou | grep '^github.com/pasteless-dev/pasteless')
+
   # A short run of every fuzz target. Longer runs are for a person to do.
   fuzz:
     runs-on: ubuntu-latest
