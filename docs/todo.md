@@ -40,8 +40,9 @@ programs.
 | The layer that `read` mode discards, what is left: a limit on the size of the layer, the paths that get a layer (`~/.cache`), the verb rules for a write under `read` | [ADR 0032](decisions/0032-read-mode-overlay.md) (Open questions) | later |
 | Output scanner, open questions: the rules that need a file name, false positives and a file of allowed values | [ADR 0031](decisions/0031-output-scanner.md) (Open questions) | later |
 | Secret files, open questions: the secrets of the process environment, hex and other encodings, a file that changes during the run, the limits of the scan and of the check | [ADR 0029](decisions/0029-secrets-exposure-and-output-check.md) (Open questions) | later |
-| Runner hardening, the rest: more facts, the `after_record` rule that ignores commands that cannot change the state | [design 6](design.md#6-the-review), ADR 0012, ADR 0013 | v0 |
+| The `after_record` rule that ignores commands that cannot change the state | [design 6.2](design.md#62-order-one-queue-for-each-user), ADR 0012 | later |
 | Canaries: a false credential that only a thief can know. There is no safe default place for the decoy (the host home, the sandbox and the environment all have a cost) | [design 6.6](design.md#66-facts) | later |
+| Facts that the runner does not compute yet: the history of commands and secrets, whether it checked the output for exact values, and facts about the system (kube context) | [design 6.6](design.md#66-facts) | later |
 | The history for the advice command (design 6.9): which records, how many, what form, other environments. Version 0 gives it none | [ADR 0023](decisions/0023-no-history-for-the-advice-command-in-version-0.md) | later |
 | The diff (design 6.5): the snapshot store, the input of the advice command and the review. Version 0 has none | [ADR 0022](decisions/0022-no-diff-in-version-0.md) | later |
 | Follow strong advice, open questions: a kept level (when users ask), the length of the pause as a setting of the user, the place of the line "Auto:" | [ADR 0027](decisions/0027-follow-strong-advice.md) (Open questions) | later |
