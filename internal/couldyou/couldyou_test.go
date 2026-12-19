@@ -176,6 +176,37 @@ func (w *world) relay2() string {
 	if err := relaynet.Start(nc, r.Addr(), protocol.RoleDevice, w.id.Device.Signer(), up); err != nil {
 		w.t.Fatal(err)
 	}
+
+	// Start returns when it has written the frames, not when the relay has stored them. The
+	// relay handles the frames of one connection in order, so it has stored the keyrings when
+	// it answers a question. A requester that connects before that is not known: it gets EOF.
+	_, x := w.id.Device.PublicKeys()
+	ref := uint64(1)
+	for _, f := range []*protocol.Frame{
+		{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
+			Keys: []protocol.EncID{protocol.NewEncID(x)}, Keyrings: []protocol.KeyringRef{}}},
+		{Ref: &ref, Environments: &protocol.Empty{}},
+	} {
+		line, err := f.Line()
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		if err := protocol.WriteLine(nc, line); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	br := bufio.NewReader(nc)
+	nc.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for {
+		line, err := protocol.ReadLine(br)
+		if err != nil {
+			w.t.Fatalf("the second relay: no answer: %v", err)
+		}
+		if f, err := protocol.ParseFrame(line); err == nil && f.Online != nil && f.Ref != nil && *f.Ref == ref {
+			break
+		}
+	}
+	nc.SetReadDeadline(time.Time{})
 	return r.Addr()
 }
 
