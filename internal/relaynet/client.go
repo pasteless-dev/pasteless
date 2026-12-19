@@ -31,7 +31,7 @@ func dialTCP(addr string) (net.Conn, string, error) {
 		nc, err = d.Dial("tcp", host)
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("cannot connect to the relay at %s (start pasteless, or run pasteless relay): %w", addr, err)
+		return nil, "", fmt.Errorf("cannot connect to the relay at %s (start pasteless, or run pasteless relay --personal): %w", addr, err)
 	}
 	return nc, host, nil
 }

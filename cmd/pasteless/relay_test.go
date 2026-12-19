@@ -2,10 +2,12 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,14 +100,33 @@ func TestRelayAllowPin(t *testing.T) {
 		}
 	}
 	check("--allow-pin", start(nil, "--allow-pin", string(pins[0])+","+string(pins[1])))
+	check("--allow-pin, one pin", start(nil, "--allow-pin", string(pins[0])))
 	check("--personal", start([]string{"PASTELESS_DATA_DIR=" + alice.Store.Dir()}, "--personal"))
 
-	// A bad pin, or a data directory with no keyring, stops the relay with a message.
-	for _, args := range [][]string{{"--allow-pin", "nonsense"}, {"--personal"}} {
-		bad := exec.Command(bin, append([]string{"relay", "--listen", "127.0.0.1:0"}, args...)...)
-		bad.Env = append(os.Environ(), "PASTELESS_DATA_DIR="+t.TempDir())
-		if out, err := bad.CombinedOutput(); err == nil || len(out) == 0 {
-			t.Fatalf("%v must stop the relay with a message: %v %s", args, err, out)
+	// A bad pin, a data directory with no keyring, and a relay with no list stop the relay with a
+	// message. The relay has no mode that keeps every keyring (design 2.4). The timeout makes a
+	// relay that starts by mistake fail the test, and not block it. The data directory exists, has the
+	// mode 0700 and has no keyring.
+	empty := filepath.Join(t.TempDir(), "empty")
+	if err := os.Mkdir(empty, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--allow-pin", "nonsense"}, "not a pin"},
+		{[]string{"--personal"}, "no keyring"},
+		{nil, "--personal or --allow-pin"},
+		{[]string{"--allow-pin", ""}, "--personal or --allow-pin"},
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		bad := exec.CommandContext(ctx, bin, append([]string{"relay", "--listen", "127.0.0.1:0"}, c.args...)...)
+		bad.Env = append(os.Environ(), "PASTELESS_DATA_DIR="+empty)
+		out, err := bad.CombinedOutput()
+		cancel()
+		if err == nil || !strings.Contains(string(out), c.want) {
+			t.Fatalf("%v must stop the relay with %q: %v %s", c.args, c.want, err, out)
 		}
 	}
 }

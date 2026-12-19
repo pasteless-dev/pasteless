@@ -361,9 +361,10 @@ machines: it forwards messages that it cannot read, make or change.
   long wait stays under the 128 frames. When the relay closes a connection
   for this reason, `couldyou` says only that the connection closed, not the
   reason that the relay sent (open). A flood then makes the relay refuse
-  clients, and it cannot make the relay run out of memory. With `--allow-pin PIN[,PIN]` the relay keeps
-  only the keyrings with these pins. A relay that is not on loopback needs it.
-  A limit by source address is for the proxy.
+  clients, and it cannot make the relay run out of memory. `pasteless relay` needs
+  `--allow-pin PIN[,PIN]` or `--personal`, and it keeps only these keyrings. It has
+  no mode that keeps every keyring: a proxy or a tunnel on the same host makes a
+  relay on loopback reachable by others. A limit by source address is for the proxy.
 - **A server can check the members and stop a user (ADR 0059).** A server that
   holds accounts sets two hooks. `AllowMembers` gets the number and the members
   of the newest version of each organization chain that a `keyrings` frame
@@ -417,7 +418,8 @@ machines: it forwards messages that it cannot read, make or change.
     a runner or an advisor with no UI, another organization, a second unix user
     on the same host, and a relay on a LAN. The admin starts `pasteless relay`
     with the launcher of the host (systemd), with `--allow-pin` for the pins to
-    keep or with no list, and the programs connect to it. The automatic relay
+    keep, or with `--personal` for the keyrings of one user, and the programs
+    connect to it. The automatic relay
     answers `forbidden` ("this relay does not keep this keyring") to the
     keyrings that it refuses, and
     `unknown-key` to the key that is in no keyring that it keeps, so the
