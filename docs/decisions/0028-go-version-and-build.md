@@ -52,3 +52,5 @@ updated the dependencies, not a decision. Four facts decide the question:
 Docs updated: none. `docs/design.md` says nothing about the language. ADR 0001 has a note.
 
 Note (2026-12-04): ADR 0042 raises the minimum to Go 1.27.0 (`go 1.27.0` in `go.mod`, with `toolchain go1.27.4`), because `crypto/mldsa` is new in Go 1.27. The job `minimum` of CI uses 1.27.0.
+
+Note (2026-12-19): the job `macos` of CI runs the tests of `couldyou` and of the packages that it imports, on macOS with arm64. It passes. Two tests skip there: they trust the certificate of a TLS server through `SSL_CERT_FILE`, which only Linux reads. The tests do not run the binary, and `darwin/amd64` has no test at run time. The approval UI and the runner stay unchecked on macOS, so the tag `[unverified]` of the decision stays for them.

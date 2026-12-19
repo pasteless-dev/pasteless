@@ -137,7 +137,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | `couldyou` shows the reason that the relay sends when it closes a connection (now: only "the connection closed") | [Design 2.4](design.md) | later |
 | Contributions: write and publish the contributor agreement, then accept pull requests | [CONTRIBUTING.md](../CONTRIBUTING.md) | later |
 | License: reconsider FSL-1.1-ALv2 if it blocks the success of the software | [Design 2.1](design.md) | later |
-| `couldyou` on npm and PyPI: check that the programs run on macOS (ADR 0028) `[unverified: the programs run on macOS, not tested, checked 2026-12-15]`. | [ADR 0028](decisions/0028-go-version-and-build.md) | v0 |
+| The tests of `couldyou` that use a TLS relay skip on macOS: the client needs a way to take the trusted roots from a test, because `SSL_CERT_FILE` works on Linux only | [ADR 0028](decisions/0028-go-version-and-build.md) (Note of 2026-12-19) | later |
 | More than 64 approvers for one environment (roles in the signed review, or several envelopes) | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | later |
 | Other approval UIs (the TUI is the only one now, and a screen reader works badly with it): which UIs, and in which form | [ADR 0025](decisions/0025-the-tui.md) (Note of 2026-12-03) | later |
 | Signals in mode `read`: a seccomp filter | [ADR 0013](decisions/0013-exposures.md) | v1 |
@@ -160,7 +160,7 @@ when the fact is checked.
 |---|---|---|
 | Support for HPKE with the KEM of ADR 0042 in other languages (the Python package `cryptography` has no HPKE, and three other packages have it, checked 2026-12-15) | [ADR 0002](decisions/0002-encryption-format.md), [ADR 0042](decisions/0042-post-quantum-algorithms.md) | check |
 | The hybrid KEM `MLKEM768X25519` in Python, and ML-KEM and ML-DSA on Android | [ADR 0042](decisions/0042-post-quantum-algorithms.md) (Consequences) | check |
-| The programs on macOS: do they run, and should the runner refuse to start with no sandbox? | [ADR 0028](decisions/0028-go-version-and-build.md) (Open questions) | check |
+| The approval UI and the runner on macOS: do they run, and should the runner refuse to start with no sandbox? CI tests `couldyou` there | [ADR 0028](decisions/0028-go-version-and-build.md) (Open questions) | check |
 | Unprivileged `bwrap` on Debian 11 and 12 with the default settings of the kernel (it works on Debian 13, checked 2026-12-15) | [ADR 0033](decisions/0033-distribution-deb.md) (Open questions) | check |
 | The sockets of containerd and of rootless Docker in the default list of hidden files: test with a connection (the paths are the defaults, checked 2026-12-15) | [design 6.4](design.md#64-secrets) | check |
 | Terms of the subscription providers other than Anthropic for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |
