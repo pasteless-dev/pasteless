@@ -1887,21 +1887,38 @@ always `null`. This section is the plan for a later version.
 ### 6.6 Facts
 
 The runner computes the facts with code. The facts are in the signed
-review.
+review. Each fact has a group, a name and a value. The review has the
+request in fields of its own, not as facts: the requester, its user and
+roles, the environment, the mode and the reason (section 6.1).
 
-| Group | Facts |
-|---|---|
-| The request | The requester key and its name. Its user, and the roles of the user. The environment. The mode. The secret files that it names. |
-| The location | The host, the unix user and the working directory of the runner. |
-| Enforcement | File system read-only: yes or no. Remote writes: enforced or not. Secrets exposed, and the others hidden. Network, host processes and devices exposed. Output checked for exact values: yes or no. |
-| Rules | The command is on the always-ask list. Its verbs read, write, or make irreversible changes. The declared mode matches the verbs. The command cannot be classified (`eval`, `base64 -d | sh`, variables that make the command). ADR 0014 has the exact facts. |
-| Text of the command | A canary value matched: a false credential that only a thief can know (later). |
-| Policy | The policy version. The number of approvals that this mode needs. |
-| History | How many times this exact command ran, was approved or was declined recently. How many recent requests exposed the same secret, and how many of them were almost the same. |
+| Group | Fact | Value |
+|---|---|---|
+| `location` | `host`, `user`, `directory` | The host, the unix user and the working directory of the runner. |
+| `enforcement` | `file system` | `writable`, `read-only`, or `read-only; writes to the working directory are discarded` (section 6.3). |
+| | `remote writes` | Always `not enforced`. The runner cannot enforce `read` on a remote system (section 3.4). |
+| | `host processes` | `hidden`, or `visible` when the request exposes the processes. |
+| | `devices` | `none`, or the devices that the request exposes. |
+| | `network` | `none`, or `exposed`. |
+| | `secret files` | The secret files that the command can see. The runner hides the others (section 6.4). |
+| | `secret scan` | Present only when the scan of the project stops at its limit: a secret file that the scan did not see is not hidden. |
+| `policy` | `version`, `approvals needed` | The version of the policy, and the number of approvals that the mode needs (`none` when the runner has no signed policy yet). |
+| `rules` | `verbs` | `read`, or the highest class that the verb rules find (`write` or `irreversible`), with up to three findings of that class. |
+| | `classified` | `yes`, or `no` with the reason that the rules cannot classify the command (ADR 0014). |
+| | `declared mode matches the verbs` | `yes`, `no`, or `unknown` when the command cannot be classified. |
+| | `always-ask` | `none`, or the programs of the command that are on the always-ask list. |
 
-Later: facts about the system (kube context, replica count, kernel
-version), from read-only commands that the owner of the runner
-configures. The agent never chooses these commands.
+**Later.** The runner does not compute these facts yet:
+
+- The history: how many times this exact command ran, was approved or was
+  declined recently. Also how many recent requests exposed the same secret,
+  and how many of them were almost the same. It needs the records of
+  section 6.9.
+- Whether the runner checked the output for exact values (section 6.4).
+- A canary value matched in the text of the command: a false credential that
+  only a thief can know.
+- Facts about the system (kube context, replica count, kernel version),
+  from read-only commands that the owner of the runner configures. The agent
+  never chooses these commands.
 
 ### 6.7 The advice
 
