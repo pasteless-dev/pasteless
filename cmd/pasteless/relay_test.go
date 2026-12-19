@@ -103,6 +103,25 @@ func TestRelayAllowPin(t *testing.T) {
 	check("--allow-pin, one pin", start(nil, "--allow-pin", string(pins[0])))
 	check("--personal", start([]string{"PASTELESS_DATA_DIR=" + alice.Store.Dir()}, "--personal"))
 
+	// `pasteless pins` writes a list that `--allow-pin` takes as it is, and `--long` writes the
+	// pins in its first column.
+	dataDir := "--data-dir=" + alice.Store.Dir()
+	short, err := exec.Command(bin, "pins", dataDir).Output()
+	if err != nil {
+		t.Fatalf("pasteless pins: %v", err)
+	}
+	if want := string(pins[0]) + "," + string(pins[1]) + "\n"; string(short) != want {
+		t.Fatalf("pasteless pins wrote %q, want %q", short, want)
+	}
+	check("the output of pasteless pins", start(nil, "--allow-pin", string(short)))
+	long, err := exec.Command(bin, "pins", "--long", dataDir).Output()
+	if err != nil {
+		t.Fatalf("pasteless pins --long: %v", err)
+	}
+	if want := string(pins[0]) + "\tuser\talice\n" + string(pins[1]) + "\torg\tpersonal\n"; string(long) != want {
+		t.Fatalf("pasteless pins --long wrote %q, want %q", long, want)
+	}
+
 	// A bad pin, a data directory with no keyring, and a relay with no list stop the relay with a
 	// message. The relay has no mode that keeps every keyring (design 2.4). The timeout makes a
 	// relay that starts by mistake fail the test, and not block it. The data directory exists, has the
@@ -127,6 +146,35 @@ func TestRelayAllowPin(t *testing.T) {
 		cancel()
 		if err == nil || !strings.Contains(string(out), c.want) {
 			t.Fatalf("%v must stop the relay with %q: %v %s", c.args, c.want, err, out)
+		}
+	}
+}
+
+// `pasteless pins` stops with a message when the data directory has no keyring, and when it gets
+// an argument.
+func TestPinsStops(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the program")
+	}
+	bin := filepath.Join(t.TempDir(), "pasteless")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	empty := filepath.Join(t.TempDir(), "empty")
+	if err := os.Mkdir(empty, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--data-dir=" + empty}, "no keyring"},
+		{[]string{"--data-dir=" + empty, "--long"}, "no keyring"},
+		{[]string{"--data-dir=" + empty, "extra"}, "usage: pasteless pins"},
+	} {
+		out, err := exec.Command(bin, append([]string{"pins"}, c.args...)...).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), c.want) {
+			t.Errorf("%v must stop with %q: %v %s", c.args, c.want, err, out)
 		}
 	}
 }

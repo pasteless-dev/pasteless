@@ -238,6 +238,37 @@ func (s *Store) PersonalPins() ([]protocol.Hash, error) {
 	return []protocol.Hash{self.User, self.PersonalOrg}, nil
 }
 
+// KeyringInfo is a keyring that the user of the store trusts: its pin, its kind ("user" or "org")
+// and its name. The name is text for people, with no authority (ADR 0038).
+type KeyringInfo struct {
+	Pin  protocol.Hash
+	Kind string
+	Name string
+}
+
+// TrustedKeyrings returns the user keyring of the store and the organizations that this keyring
+// lists, with their names. A relay for this user keeps these keyrings (ADR 0051). With no first
+// start it returns nil.
+func (s *Store) TrustedKeyrings() ([]KeyringInfo, error) {
+	self, err := s.LoadSelf()
+	if errors.Is(err, ErrNoSelf) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	user, err := s.LoadUserChain(self.User)
+	if err != nil {
+		return nil, err
+	}
+	latest := user.Latest()
+	out := []KeyringInfo{{Pin: self.User, Kind: "user", Name: latest.Name}}
+	for _, o := range latest.Orgs {
+		out = append(out, KeyringInfo{Pin: o.Pin, Kind: "org", Name: o.Name})
+	}
+	return out, nil
+}
+
 // SaveSelf writes self.json. It never replaces an existing file.
 func (s *Store) SaveSelf(self Self) error {
 	if !self.User.Valid() || !self.PersonalOrg.Valid() {

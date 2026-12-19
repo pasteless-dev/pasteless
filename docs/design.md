@@ -419,7 +419,9 @@ machines: it forwards messages that it cannot read, make or change.
     on the same host, and a relay on a LAN. The admin starts `pasteless relay`
     with the launcher of the host (systemd), with `--allow-pin` for the pins to
     keep, or with `--personal` for the keyrings of one user, and the programs
-    connect to it. The automatic relay
+    connect to it. `pasteless pins` writes the pins of the keyrings of a machine
+    on one line, for `--allow-pin` on another host. `--long` writes one line for
+    each keyring, with the kind and the name. The automatic relay
     answers `forbidden` ("this relay does not keep this keyring") to the
     keyrings that it refuses, and
     `unknown-key` to the key that is in no keyring that it keeps, so the
