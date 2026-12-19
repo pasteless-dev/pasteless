@@ -149,7 +149,6 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Challenge and login: a minimum for the limits of the server | ADR 0046 (Open questions) | v1 |
 | The text of the client for `unknown-key` after `auth`: it offers the join first (ADR 0047) and never the reset first. Build it with the connection to a server | design 5.10 | v1 |
 | Let the person who runs a personal relay read the count of requests and block or unblock the relay, for example with a command | [ADR 0061](decisions/0061-count-and-block-requests.md) (Consequences, "Later") | later |
-| Decide whether to move the approval UI to Bubble Tea v2 and Lip Gloss v2: the v1 modules are deprecated | [dependabot.yml](../.github/dependabot.yml) (comment) | later |
 
 ## Facts to check
 

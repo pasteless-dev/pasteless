@@ -8,9 +8,3 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    ignore:
-      # Dependabot bumps x/ansi alone. The build then fails, because Bubble Tea v1
-      # requires an x/cellbuf that does not fit x/ansi 0.12. Bubble Tea v1 and
-      # Lip Gloss v1 are deprecated. Remove this entry when the approval UI
-      # moves to v2 (docs/todo.md).
-      - dependency-name: github.com/charmbracelet/x/ansi
