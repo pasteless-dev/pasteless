@@ -34,6 +34,8 @@ func main() {
 	switch os.Args[1] {
 	case "relay":
 		runRelay(os.Args[2:])
+	case "pins":
+		runPins(os.Args[2:])
 	case "serve":
 		runServe(os.Args[2:])
 	case "invite":
@@ -69,6 +71,7 @@ Commands (pasteless COMMAND --help lists the flags of a command):
   advise   an advice command that asks a model through the OpenAI chat API, for pasteless advisor
   name    set the name of a runner, or remove it
   relay    run the relay that connects the programs of this machine
+  pins     write the pins of your keyrings, for pasteless relay --allow-pin on another host
 `
 
 func usage() {

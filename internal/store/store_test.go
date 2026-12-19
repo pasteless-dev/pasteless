@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -309,6 +310,48 @@ func TestFirstStartAndReload(t *testing.T) {
 	}
 	if _, _, err := e.Verify("t", lookup); err != nil {
 		t.Errorf("a message of the device does not verify with the keyring: %v", err)
+	}
+}
+
+// TrustedKeyrings gives the user keyring first, then the organizations that it lists with their
+// names. With no first start it gives nothing.
+func TestTrustedKeyrings(t *testing.T) {
+	s := newStore(t)
+	if got, err := s.TrustedKeyrings(); err != nil || got != nil {
+		t.Fatalf("before the first start: %v, %v", got, err)
+	}
+	id, err := FirstStart(s, "alice", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acme := protocol.Hash("sha256:" + strings.Repeat("ab", 32))
+	v3, err := id.User.Propose(id.Device.Signer(), keyring.UserChange{Add: "org", Pin: acme, Name: "acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := id.User.Append(v3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveUserChain(id.User); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.TrustedKeyrings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []KeyringInfo{{Pin: id.User.Pin(), Kind: "user", Name: "alice"}}
+	for _, o := range id.User.Latest().Orgs {
+		want = append(want, KeyringInfo{Pin: o.Pin, Kind: "org", Name: o.Name})
+	}
+	if len(want) != 3 || !slices.Equal(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	names := map[protocol.Hash]string{}
+	for _, k := range got {
+		names[k.Pin] = k.Name
+	}
+	if names[acme] != "acme" || names[id.Org.Pin()] != PersonalOrgName {
+		t.Fatalf("the names of the organizations: %v", names)
 	}
 }
 

@@ -87,3 +87,5 @@ Docs updated: the index of the ADRs, `docs/todo.md`, `docs/design.md` 2.4 and
 the package comment of `relay`.
 
 Note (2026-12-19): `pasteless relay` needs `--allow-pin` or `--personal`, and it has no mode that keeps every keyring. Decision 2 said that only a relay that is not on loopback needs the list. A proxy or a tunnel on the same host makes a relay on loopback reachable by others. A rogue agent on the host is a client on loopback. The package `relay` does not change: with `AllowPin` nil it keeps every chain.
+
+Note (2026-12-19): `pasteless pins` writes the pins of the user keyring and of the organizations that it lists, in the form of `--allow-pin`. It does not list the members of a shared organization.
