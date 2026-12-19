@@ -183,9 +183,10 @@ systemctl --user enable --now pasteless-runner@ID
   on your machine. It writes the pins on one line, separated by commas, as
   `--allow-pin` takes them. On the host of the relay, run
   `pasteless relay --allow-pin PINS`. `pasteless pins --long` writes one line for
-  each keyring, with the pin, the kind and the name, separated by tabs. It does
-  not list the members of a shared organization. The relay logs the pin of each
-  keyring that it refuses.
+  each keyring, with the pin, the kind and the name, separated by tabs. The relay
+  is made for the keyrings of one person, so `pasteless pins` does not list the
+  members of a shared organization. The relay logs the pin of each keyring that it
+  refuses.
 - **`ID` is the full key ID of the runner.** `pasteless` shows it in the list of
   the runners (key `w`).
 - **On a server,** run `loginctl enable-linger USER`, so that the units run with

@@ -415,8 +415,8 @@ machines: it forwards messages that it cannot read, make or change.
     (`systemctl --user edit`). On a server, `loginctl enable-linger USER` starts
     the units with no login.
   - **Everything else needs a relay that the admin runs.** This is the case for
-    a runner or an advisor with no UI, another organization, a second unix user
-    on the same host, and a relay on a LAN. The admin starts `pasteless relay`
+    a runner or an advisor with no UI, a second unix user on the same host, and
+    a relay on a LAN. The admin starts `pasteless relay`
     with the launcher of the host (systemd), with `--allow-pin` for the pins to
     keep, or with `--personal` for the keyrings of one user, and the programs
     connect to it. `pasteless pins` writes the pins of the keyrings of a machine
@@ -426,8 +426,9 @@ machines: it forwards messages that it cannot read, make or change.
     keyrings that it refuses, and
     `unknown-key` to the key that is in no keyring that it keeps, so the
     connection fails. The relay logs the pin that it refuses.
-  - **Why.** The relay that Pasteless starts is made for the personal
-    organization of one user. A team or a company runs its own relay.
+  - **Why.** `pasteless relay` is made for the keyrings of one person.
+    `pasteless pins` writes the pins of these keyrings. It does not list the
+    members of a shared organization. A team or a company runs its own relay.
 - **A program stops the processes that it started.** This is one rule for the
   relay, the runner and the advisor, and for any program that starts one. The
   approval UI starts the relay, the runner and the advisor. When the starter
