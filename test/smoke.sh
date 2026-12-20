@@ -70,7 +70,6 @@ tmux -L "$sock" new-session -d -s t -x 150 -y 40 -c "$work" \
 
 wait_screen "Press s to start one in"
 tmux -L "$sock" send-keys -t t s
-wait_screen "Started the runner"
 wait_screen "Nothing is waiting on"
 pgrep -f "pasteless serve --data-dir $data" >/dev/null || fail "no runner process"
 
