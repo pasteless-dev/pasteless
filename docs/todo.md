@@ -35,7 +35,7 @@ programs.
 | Item | Where | When |
 |---|---|---|
 | Stale local runners (the directory is gone, or the runner is not used): offer to remove them from the keyring | [design 5.12](design.md#512-removal) | later |
-| Generated names: is a name with 6 hexadecimal digits easy to recognize in a review, or does it need a word list? | [ADR 0037](decisions/0037-generated-environment-names.md) (Consequences) | later |
+| Generated names: is a name like `user@host-3f9a1c2b` (8 hexadecimal digits) easy to recognize in a review, or does it need a word list? | [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md) | later |
 | Audit log, open questions: other steps, secrets in the command, the length of a line with rsyslog (not tested) | [ADR 0030](decisions/0030-audit-log.md) (Open questions) | later |
 | The layer that `read` mode discards, what is left: a limit on the size of the layer, the paths that get a layer (`~/.cache`), the verb rules for a write under `read` | [ADR 0032](decisions/0032-read-mode-overlay.md) (Open questions) | later |
 | Output scanner, open questions: the rules that need a file name, false positives and a file of allowed values | [ADR 0031](decisions/0031-output-scanner.md) (Open questions) | later |
@@ -58,7 +58,6 @@ programs.
 | Build ADR 0053 in the approval UI: one connection for each organization. The UI has one for the personal organization on each entry. A shared organization needs its chain, the check of its reviews and its keyring uploads | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
 | Confine a requester to one organization: a policy does not limit one requester of a user | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) (Consequences) | later |
 | Build ADR 0053 in `couldyou`: `--on` finds the organization of an environment in the kept keyrings, and a miss fetches all organizations. A connection to a server names the pin of the invite now | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
-| `pasteless login` and the transport to pasteless.dev | [design 5.10](design.md#510-pasteless-login), [design 4.9](design.md#49-the-links) | later |
 
 ## Decisions to make
 
@@ -94,7 +93,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 |---|---|---|
 | `golang.org/x/crypto` or AES-256-GCM; a way to change suites later | [ADR 0002](decisions/0002-encryption-format.md) | later |
 | Use a library for DSSE | [ADR 0003](decisions/0003-dsse-envelope.md) | later |
-| A closed list of groups and names for `facts`; the schema as a table in the design | [ADR 0005](decisions/0005-message-schema-details.md) | later |
+| A closed list of groups and names for `facts`: design 6.6 lists them, but the protocol accepts any name; the schema as a table in the design | [ADR 0005](decisions/0005-message-schema-details.md), [design 6.6](design.md#66-facts) | later |
 | `set roles` with an empty list; rotation as a change kind | [ADR 0006](decisions/0006-keyring-format.md) | later |
 | Is `watch` necessary; can a requester upload its keyring; check that only the relay sets `conn` | [ADR 0007](decisions/0007-wire-frames.md) | v1 |
 | `watch` gives the reviews once: new reviews reach devices through the routing of the relay, not through `watch` | [ADR 0007](decisions/0007-wire-frames.md) | v1 |
@@ -117,13 +116,12 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | The approval UI cannot remove a requester (a requester key does not expire) | [ADR 0045](decisions/0045-requester-keys-do-not-expire.md) | v1 |
 | Records go only to the connected devices of the users that decided. Send them to the other readers, and to a device that connects later | [ADR 0057](decisions/0057-approvers-read-the-output.md) (Consequences), ADR 0012 | v1 |
 | Rate limit in the relay for the frames of each device | [ADR 0058](decisions/0058-live-output.md) (Consequences) | v1 |
-| Plain text approval UI: a review that the runner replaces while the user types an answer gets that answer | [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | A review that nobody decides stays until a decision arrives: no timer makes a new one after 60 minutes | [ADR 0004](decisions/0004-review-expiry.md), [ADR 0012](decisions/0012-couldyou-and-runner.md) | later |
 | One organization for each runner: say it in the design | ADR 0012 | v1 |
 | Verb rules: add the programs that the first table leaves out (`podman`, `aws`, `gcloud`, `az`, `apt`, `dnf`, `pacman`, `npm`, `pip`, `ip`) and grow the corpus | [ADR 0014](decisions/0014-verb-rules.md) | v1 |
 | Nicknames of runners are postponed: decide who has the authority to name a runner (the inviter, the owner of the host, or an admin) | [ADR 0015](decisions/0015-join-device-and-runner.md) | later |
 | Join: names of devices that are the same, and telling the runners about a new device at once | ADR 0015 | later |
-| Verb rules, open questions: the dependency `mvdan.cc/sh/v3`, removing `BASH_ENV` and `ENV`, the version of the rules in the review, the list of irreversible deletes (`rm` stays irreversible for now: revisit with the history, for example for files in `/tmp`), `xargs` and `find -exec` with `{}` | ADR 0014 | v1 |
+| Verb rules, open questions: the version of the rules in the review, the list of irreversible deletes (`rm` stays irreversible for now: revisit with the history, for example for files in `/tmp`), `xargs` and `find -exec` with `{}` | ADR 0014 | v1 |
 | Auto-accept covers only commands that the rules know, so scripts, `python`, `ssh` and `make` always need a person: revisit how to grow the coverage without weakening it | [ADR 0014](decisions/0014-verb-rules.md), [design 6.11](design.md#611-follow-strong-advice) | later |
 | Verb rules: scratch commands. A command that only touches files in `/tmp` or `/var/tmp` (`rm`, `touch`, `mkdir`, `cp`, `mv`) is a write at most, or no effect in mode `read`, as a redirection to `/tmp` is. In mode `write`, `/tmp` is the real `/tmp`: decide with the history | [ADR 0014](decisions/0014-verb-rules.md) | later |
 | Verb rules: stricter rules that the owner of a host adds, and a way to grow the table from the unclassified commands of the history | ADR 0014 | later |
@@ -145,7 +143,7 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Join replaces the keyring: a message from the server to the first device, and a QR code of the invite with the mobile app | design 5.10 | later |
 | Challenge and login: a way to end a link before it expires (`pasteless logout`) | ADR 0046 (Open questions) | later |
 | Challenge and login: a minimum for the limits of the server | ADR 0046 (Open questions) | v1 |
-| The text of the client for `unknown-key` after `auth`: it offers the join first (ADR 0047) and never the reset first. Build it with the connection to a server | design 5.10 | v1 |
+| The text of the client for `unknown-key` after `auth`: `pasteless login` has it, but the approval UI, the runner and `couldyou` do not. It offers the join first (ADR 0047) and never the reset first | design 5.10 | v1 |
 | Let the person who runs a personal relay read the count of requests and block or unblock the relay, for example with a command | [ADR 0061](decisions/0061-count-and-block-requests.md) (Consequences, "Later") | later |
 
 ## Facts to check
