@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"time"
 )
 
 // MaxLine is the largest envelope on the wire (design 4.4). Larger content
@@ -54,6 +55,25 @@ func WriteLine(w io.Writer, line []byte) error {
 	}
 	_, err := w.Write(append(line[:len(line):len(line)], '\n'))
 	return err
+}
+
+// WriteTimeout is how long WriteLineDeadline waits for a write.
+var WriteTimeout = 10 * time.Second
+
+// DeadlineWriter is a connection with a write deadline.
+type DeadlineWriter interface {
+	io.Writer
+	SetWriteDeadline(t time.Time) error
+}
+
+// WriteLineDeadline writes one line like WriteLine, and fails after
+// WriteTimeout. It clears the deadline when it returns. A WebSocket library
+// can write a pong inside a read, and a deadline that is still set makes that
+// write fail.
+func WriteLineDeadline(w DeadlineWriter, line []byte) error {
+	_ = w.SetWriteDeadline(time.Now().Add(WriteTimeout))
+	defer func() { _ = w.SetWriteDeadline(time.Time{}) }()
+	return WriteLine(w, line)
 }
 
 // Role is what a connection is. The key decides it at the relay

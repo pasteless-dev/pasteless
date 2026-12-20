@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"sync"
-	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
@@ -45,8 +44,7 @@ func (l *link) write(f *protocol.Frame) error {
 	if err != nil {
 		return err
 	}
-	_ = l.nc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	return protocol.WriteLine(l.nc, line)
+	return protocol.WriteLineDeadline(l.nc, line)
 }
 
 func (l *link) send(f *protocol.Frame) error {

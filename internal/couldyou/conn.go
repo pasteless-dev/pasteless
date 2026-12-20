@@ -60,8 +60,7 @@ func (c *conn) send(f *protocol.Frame) error {
 	if err != nil {
 		return err
 	}
-	c.nc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	if err := protocol.WriteLine(c.nc, line); err != nil {
+	if err := protocol.WriteLineDeadline(c.nc, line); err != nil {
 		return fmt.Errorf("%w: %v", errClosed, err)
 	}
 	return nil
