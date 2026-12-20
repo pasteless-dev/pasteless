@@ -73,8 +73,7 @@ func (c *conn) send(f *protocol.Frame) error {
 	if err != nil {
 		return err
 	}
-	c.nc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	return protocol.WriteLine(c.nc, line)
+	return protocol.WriteLineDeadline(c.nc, line)
 }
 
 func (c *conn) recv(deadline time.Time) (*protocol.Frame, error) {

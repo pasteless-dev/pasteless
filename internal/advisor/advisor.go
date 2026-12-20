@@ -154,8 +154,7 @@ func (s *session) send(f *protocol.Frame) error {
 	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	s.nc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	return protocol.WriteLine(s.nc, line)
+	return protocol.WriteLineDeadline(s.nc, line)
 }
 
 // read sends the jobs to jobs and the answers to a question to the asker. It returns on an error.

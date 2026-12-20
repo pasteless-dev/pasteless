@@ -116,8 +116,7 @@ func (s *session) send(f *protocol.Frame) error {
 	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	s.nc.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	return protocol.WriteLine(s.nc, line)
+	return protocol.WriteLineDeadline(s.nc, line)
 }
 
 // reply sends a frame as the answer to a frame that came with `ref` and `conn`.
