@@ -134,7 +134,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := s.check(); err != nil {
 		return err
 	}
-	fmt.Fprintf(o.Out, "Open this page, and sign in:\n\n  %s\n\nThe page must show:\n  code    %s\n  device  %s\n  key     %s\n\n"+
+	fmt.Fprintf(o.Out, "Open this page, and type the code:\n\n  %s\n\n  code    %s\n\nThe next page must show:\n  device  %s\n  key     %s\n\n"+
 		"Compare them with this text. Continue only if you started this login.\n",
 		s.URL, plain(s.Code), plain(name), strings.TrimPrefix(string(id.Device.KeyID()), "mldsa44:")[:16])
 	if err := c.poll(ctx, &s); err != nil {
