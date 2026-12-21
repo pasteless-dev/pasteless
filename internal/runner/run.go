@@ -108,7 +108,8 @@ func (c *Core) RunNext(ctx context.Context) (*Effects, bool, error) {
 	req := &it.V.Request
 	plan := c.secretPlan(req)
 	spec := sandbox.Spec{Command: req.Command, Writable: req.Mode != protocol.ModeRead,
-		Dir: c.Run.Dir, Env: c.Run.Env, Hide: plan.Hide, Expose: req.Expose, Timeout: c.Run.Timeout}
+		Dir: c.Run.Dir, Env: c.Run.Env, Hide: plan.Hide, Expose: req.Expose, Timeout: c.Run.Timeout,
+		Runtime: sandbox.RuntimeDirs(), RuntimeShow: plan.Exposed}
 	// The values are read after the unlock and before the command starts: the watcher runs later.
 	var values [][]byte
 	spec.Watch, spec.WatchEvery = c.watcher(it, &values), c.Run.WatchEvery

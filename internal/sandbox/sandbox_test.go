@@ -88,8 +88,14 @@ func TestArgs(t *testing.T) {
 	}
 
 	w := strings.Join(Args(Spec{Command: "ls", Writable: true}), " ")
-	if !strings.Contains(w, "--bind / /") || strings.Contains(w, "--ro-bind / /") || strings.Contains(w, "--tmpfs /tmp") {
+	if !strings.Contains(w, "--bind / /") || strings.Contains(w, "--ro-bind / /") || strings.Contains(w+" ", "--tmpfs /tmp ") {
 		t.Errorf("writable mode: %s", w)
+	}
+	// A runtime directory is a new tmpfs in every mode. A path of the runtime directory is hidden by it,
+	// and a shown path is bound back.
+	rt := Args(Spec{Command: "ls", Runtime: []string{"/run/user/1"}, Hide: []string{"/run/user/1/pasteless"}})
+	if line := strings.Join(rt, " "); !strings.Contains(line, "--tmpfs /run/user/1 ") || strings.Contains(line, "pasteless") {
+		t.Errorf("runtime directory: %s", line)
 	}
 	// The command is one argument, and cannot add a bwrap option.
 	a = Args(Spec{Command: "--bind /etc /x; ls"})
@@ -690,5 +696,121 @@ func TestWatchHasNoCallWithoutOutput(t *testing.T) {
 	run(t, b, Spec{Command: "true", Watch: func([]byte, []byte, bool) { called = true }})
 	if called {
 		t.Error("Watch was called")
+	}
+}
+
+// serveSocket makes a unix socket that answers "pong", and a command that connects to it.
+func serveSocket(t *testing.T, sock string) string {
+	t.Helper()
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("no python3")
+	}
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Skip(err) // the path is too long for a socket
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Write([]byte("pong"))
+			c.Close()
+		}
+	}()
+	return `python3 -c "import socket; s=socket.socket(socket.AF_UNIX); s.connect('` + sock + `'); print(s.recv(10).decode())"`
+}
+
+// A command in a network namespace still connects to a socket that is a file: the session bus
+// lets it start a process outside the sandbox. A runtime directory is an empty tmpfs, in every mode.
+func TestRuntimeDirectoryIsEmpty(t *testing.T) {
+	b := needBwrap(t)
+	rt := work(t)
+	connect := serveSocket(t, filepath.Join(rt, "bus"))
+	if r := run(t, b, Spec{Command: connect}); string(r.Stdout) != "pong\n" {
+		t.Fatalf("a command cannot reach the socket (the test is wrong): %q %q", r.Stdout, r.Stderr)
+	}
+	os.WriteFile(filepath.Join(rt, "file"), []byte("x"), 0o600)
+	for _, writable := range []bool{false, true} {
+		r := run(t, b, Spec{Command: connect, Writable: writable, Runtime: []string{rt}})
+		if r.Exit == 0 || strings.Contains(string(r.Stdout), "pong") {
+			t.Errorf("writable %v: the socket in the runtime directory answered: %q %q", writable, r.Stdout, r.Stderr)
+		}
+		r = run(t, b, Spec{Command: "ls -A " + rt + " | wc -l; touch " + rt + "/new && echo new", Writable: writable, Runtime: []string{rt}})
+		if string(r.Stdout) != "0\nnew\n" {
+			t.Errorf("writable %v: the runtime directory is not empty and new: %q %q", writable, r.Stdout, r.Stderr)
+		}
+		if _, err := os.Stat(filepath.Join(rt, "new")); err == nil {
+			t.Errorf("writable %v: a write in the runtime directory reached the host", writable)
+		}
+	}
+}
+
+// A request shows a socket in the runtime directory, for example `--unhide ssh-agent`. Only this one
+// stays, and only the hidden entries that it did not name are gone. The names of the hidden
+// paths in the runtime directory are not in the sandbox.
+func TestRuntimeDirectoryKeepsWhatTheRequestShows(t *testing.T) {
+	b := needBwrap(t)
+	rt := work(t)
+	agent := filepath.Join(rt, "agent")
+	connect := serveSocket(t, agent)
+	other := filepath.Join(rt, "other")
+	os.WriteFile(other, []byte("x"), 0o600)
+	r := run(t, b, Spec{Command: connect, Runtime: []string{rt}, RuntimeShow: []string{agent}, Hide: []string{other}})
+	if string(r.Stdout) != "pong\n" {
+		t.Fatalf("the shown socket does not answer: %q %q", r.Stdout, r.Stderr)
+	}
+	r = run(t, b, Spec{Command: "ls -A " + rt, Runtime: []string{rt}, RuntimeShow: []string{agent}, Hide: []string{other}})
+	if string(r.Stdout) != "agent\n" {
+		t.Errorf("the runtime directory has %q, want only the shown socket", r.Stdout)
+	}
+}
+
+// The tmux socket and the X server socket are in /tmp. In mode write the command sees the /tmp of the host.
+func TestWriteModeHidesTheSocketsOfTheTerminal(t *testing.T) {
+	b := needBwrap(t)
+	tmp := work(t)
+	dir := filepath.Join(tmp, fmt.Sprintf("tmux-%d", os.Getuid()))
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMUX_TMPDIR", tmp)
+	connect := serveSocket(t, filepath.Join(dir, "default"))
+	if r := run(t, b, Spec{Command: connect, Writable: true}); r.Exit == 0 || strings.Contains(string(r.Stdout), "pong") {
+		t.Errorf("the socket of tmux answered: %q %q", r.Stdout, r.Stderr)
+	}
+	if got := strings.Join(hideTmpSockets(), " "); !strings.Contains(got, "--tmpfs "+dir) {
+		t.Errorf("hideTmpSockets = %q, want a tmpfs over %s", got, dir)
+	}
+}
+
+func TestRuntimeDirs(t *testing.T) {
+	d := work(t)
+	link := d + "-link"
+	if err := os.Symlink(d, link); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(link)
+	t.Setenv("XDG_RUNTIME_DIR", link)
+	got := RuntimeDirs()
+	if len(got) == 0 || got[0] != d {
+		t.Errorf("RuntimeDirs = %v, want the real path %s first", got, d)
+	}
+	for i, x := range got {
+		if slices.Contains(got[i+1:], x) {
+			t.Errorf("%s twice in %v", x, got)
+		}
+	}
+	t.Setenv("XDG_RUNTIME_DIR", "/nonexistent")
+	for _, x := range RuntimeDirs() {
+		if x == "/nonexistent" {
+			t.Error("a directory that does not exist")
+		}
+	}
+	if !inAny([]string{"/run/user/1"}, "/run/user/1/bus") || inAny([]string{"/run/user/1"}, "/run/user/12/bus") ||
+		inAny([]string{"/run/user/1"}, "/run/user") {
+		t.Error("inAny")
 	}
 }
