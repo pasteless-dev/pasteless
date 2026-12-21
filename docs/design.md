@@ -616,6 +616,13 @@ In order of importance:
     runner has its access. Pasteless does not protect a host from its
     own administrator.
 
+17. **Other sockets that are files.** A command has no network, but it can
+    connect to a socket of the host that its unix user can open. The sandbox
+    hides the runtime directory, the sockets of the SSH agent and of the container
+    runtimes, and the sockets of tmux and of the X server. It does not hide the
+    others, for example the sockets of local services in `/run`. Such a service can
+    act for the user.
+
 ### 3.5 What Pasteless needs from the sandbox
 
 Pasteless does not prepare sandboxes. The user chooses the sandbox and
@@ -1690,6 +1697,15 @@ process list and a minimal `/dev`:
   so `smartctl` or `nvidia-smi` fail.
 - The groups of the unix user still count for file permissions, although
   `id` shows them as `nogroup`. `journalctl` and `/var/log` work.
+- `$XDG_RUNTIME_DIR` and `/run/user/UID` are empty. They hold only what the
+  request shows with `--unhide`, for example `ssh-agent`. A network namespace does
+  not stop a connection to a socket that is a file. With the session bus, a
+  command can start a process outside the sandbox. Thus `systemctl --user` and the
+  tools of the desktop fail `[tested 2026-12-21, Linux 6.12, bubblewrap 0.12.0]`.
+- In mode `write`, the command sees the `/tmp` of the host, except the sockets
+  of tmux and of the X server. `/tmp/tmux-UID` (or `tmux-UID` in `TMUX_TMPDIR`) and
+  `/tmp/.X11-unix` are empty. Else a command could type in the terminal of the
+  approval UI.
 
 **Exposures.** A request can ask for more with `--expose` (ADR 0013), as it
 asks for secret files. The review shows the exposure with the secrets.

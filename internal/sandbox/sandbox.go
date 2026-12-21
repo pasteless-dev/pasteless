@@ -41,6 +41,13 @@ type Spec struct {
 	Watch func(stdout, stderr []byte, done bool)
 	// WatchEvery is the time between two calls of Watch. 0: 2 seconds.
 	WatchEvery time.Duration
+	// Runtime lists the runtime directories of the user (RuntimeDirs). Each one is an empty tmpfs
+	// in the sandbox, with only the paths of RuntimeShow in it. A network namespace does not stop
+	// a connection to a socket that is a file: the session bus and the sockets of the desktop
+	// give a command the whole session.
+	Runtime []string
+	// RuntimeShow are the paths that the request shows: they stay in a runtime directory.
+	RuntimeShow []string
 }
 
 // NoticeText is what a command reads in place of a hidden file, and in the
@@ -207,6 +214,10 @@ func Args(s Spec) []string {
 	}
 	a = append(a, "--dev", "/dev")
 	a = append(a, deviceArgs(s.Expose)...)
+	a = append(a, runtimeArgs(s)...)
+	if s.Writable { // the real /tmp is there: the sockets of the terminal and of the display are not
+		a = append(a, hideTmpSockets()...)
+	}
 	notice := s.Notice
 	if notice == "" {
 		notice = "/dev/null"
@@ -214,8 +225,8 @@ func Args(s Spec) []string {
 	var done []string
 	for _, p := range s.Hide {
 		kind, real := hidePath(p)
-		if kind == "" || slices.Contains(done, real) {
-			continue
+		if kind == "" || slices.Contains(done, real) || inAny(s.Runtime, real) {
+			continue // a path in a runtime directory is hidden already: its name stays private
 		}
 		done = append(done, real)
 		if kind == "dir" {
@@ -231,6 +242,77 @@ func Args(s Spec) []string {
 		a = append(a, "--chdir", s.Dir)
 	}
 	return append(a, "--", "bash", "-c", s.Command)
+}
+
+// RuntimeDirs returns the runtime directories of the user that exist: $XDG_RUNTIME_DIR and
+// /run/user/UID, as real paths, each one once. The runner may have no variable (a unit of the
+// system), and the directory is there all the same.
+func RuntimeDirs() []string {
+	var dirs []string
+	for _, d := range []string{os.Getenv("XDG_RUNTIME_DIR"), fmt.Sprintf("/run/user/%d", os.Getuid())} {
+		if d == "" {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(d)
+		if err != nil || real == "/" {
+			continue
+		}
+		if fi, err := os.Stat(real); err == nil && fi.IsDir() && !slices.Contains(dirs, real) {
+			dirs = append(dirs, real)
+		}
+	}
+	return dirs
+}
+
+// inAny reports whether path is one of the directories, or is inside one.
+func inAny(dirs []string, path string) bool {
+	for _, d := range dirs {
+		if rel, err := filepath.Rel(d, path); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+			return true
+		}
+	}
+	return false
+}
+
+// runtimeArgs makes each runtime directory an empty tmpfs, and binds the paths that the request
+// shows back into it. Only a path that the command can use is bound: a socket that it cannot
+// write to is not (hidePath).
+func runtimeArgs(s Spec) []string {
+	var a []string
+	for _, rt := range s.Runtime {
+		a = append(a, "--tmpfs", rt)
+	}
+	var done []string
+	for _, p := range s.RuntimeShow {
+		kind, real := hidePath(p)
+		if kind == "" || !inAny(s.Runtime, real) || slices.Contains(done, real) {
+			continue
+		}
+		done = append(done, real)
+		a = append(a, "--bind", real, real)
+	}
+	return a
+}
+
+// hideTmpSockets makes empty the places in /tmp of the sockets that a command can use to type in the
+// terminal of the user or in a window: the socket of tmux, and the sockets of the X server. It
+// returns the arguments of bwrap. In mode write the command sees the /tmp of the host.
+// TMUX_TMPDIR moves the sockets of tmux.
+func hideTmpSockets() []string {
+	uid := os.Getuid()
+	dirs := []string{"/tmp/.X11-unix", fmt.Sprintf("/tmp/tmux-%d", uid)}
+	if t := os.Getenv("TMUX_TMPDIR"); t != "" {
+		dirs = append(dirs, filepath.Join(t, fmt.Sprintf("tmux-%d", uid)))
+	}
+	var a []string
+	var done []string
+	for _, d := range dirs {
+		if fi, err := os.Lstat(d); err == nil && fi.IsDir() && !slices.Contains(done, d) {
+			done = append(done, d)
+			a = append(a, "--tmpfs", d)
+		}
+	}
+	return a
 }
 
 // layerDir gives the real path of the directory that gets the layer: the working directory. It
