@@ -17,8 +17,10 @@ for example the removal of a requester or of a device from a user keyring. It us
 - **Intent:** a record of a server: "this change should happen to that keyring". The protocol
   does not define it. A server keeps it until it is settled.
 - **Proposal:** the intents of one keyring, applied to its current head, as a list of items.
-- **Item:** one or more changes of the keyring that must go together. For example, "replace
-  pin A with pin B" is one item with two changes: remove A and add B.
+- **Item:** one or more changes of the keyring that must go together. A server makes an item
+  only when the changes cannot apply alone. For example, an organization that has one admin
+  cannot remove the pin of this admin alone. Then "replace pin A with pin B" is one item with two
+  changes: add B and remove A.
 
 ## Decision
 
@@ -77,6 +79,26 @@ A skip does not hide an item from another signer.
 The client asks when the UI starts and when the user opens the view of the keyring. It does not
 ask in the background.
 
+### A user who lost every device
+No device is left to sign the user keyring, so no proposal can change it. The user makes a new
+user keyring with a new pin. The old keyring stays as it is, and the user loses the personal
+organization: the user was its only admin, and nobody can sign its next version. The runners of
+the personal organization must join a new one.
+
+The server can make proposals for each organization where the old pin is a member:
+- **One item that removes the old pin.** It only reduces authority. An admin can accept it at
+  once.
+- **One item that adds the new pin**, with the roles of the old pin. It gives authority. The
+  server knows only that the same account uploaded the new pin. An attacker who takes over the
+  account can make the server propose another pin. Thus the client shows the new pin and the
+  name that the server gave, and asks the signer to confirm. The default is skip.
+- **One item with both changes**, when the old pin is the only admin. The organization needs an
+  admin, so the removal cannot apply alone. The same confirmation holds.
+
+An organization where the old pin was the only admin has no signer. It cannot continue, and the
+proposal does not reach anybody. A user can prevent this with a device whose key stays offline,
+and an organization can prevent it with a second admin of this kind (see the todo).
+
 ### What a server does
 - It keeps one open proposal for each keyring, with the items of all its intents.
 - It makes each item so that it applies alone on `base`. If an item depends on another, they
@@ -92,8 +114,9 @@ ask in the background.
 - It gives no authority. A server that sends a false proposal can only ask. The signer signs
   what the client computed.
 - A server can hide proposals or send many. The signer can always sign a version directly.
-- The reset of a user keyring is not a proposal: no device is left to sign it. A proposal that
-  removes the last device of a user keyring does not apply, because the keyring rules refuse it.
+- A proposal that removes the last device of a user keyring does not apply, because the keyring
+  rules refuse it.
+- It does not tell the signer that two pins are the same person. Only the signer checks that.
 - The protocol says nothing about which events make intents. That is the choice of the server.
 - A signer who signs a version and does not upload it signs again. The version has no effect
   before the upload, and the proposal stays on the server.
@@ -110,6 +133,11 @@ ask in the background.
   authentication, and no route that is specific to one server.
 - Accepting needs no new frame. It is the upload of a version.
 - A server can only ask for changes that the keyring rules allow, and the client checks them.
+- A user who lost every device loses the personal organization. The old runners obey the old
+  keys until their owners stop them. The server has no authority to change that.
+- Rejected: to let a server restore the control of an organization that has no admin, with or
+  without a delay. It would give authority to the server, and an account that an attacker takes
+  over would be a way to take over the organization.
 - Rejected: an automation key that a server holds. The server would then have authority.
 - Rejected: a version that a server signs, or a proposal that carries a signed version. A server
   cannot sign.
