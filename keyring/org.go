@@ -437,6 +437,10 @@ func (w *orgWork) state() (*OrgState, error) {
 // ErrUnknownUser when it does not have that keyring or that version.
 type UserLookup func(pin protocol.Hash, version int) (*UserState, error)
 
+// UserLatest returns the latest state of the user keyring with this pin that the
+// caller knows. It returns ErrUnknownUser when it does not have that keyring.
+type UserLatest func(pin protocol.Hash) (*UserState, error)
+
 // OrgChain is a verified chain of versions of one organization keyring.
 type OrgChain struct {
 	envs    []protocol.Envelope
@@ -462,7 +466,7 @@ func ParseOrgVersion(env protocol.Envelope) (*OrgVersion, protocol.Hash, error) 
 	return &v, protocol.HashOf(env.PayloadType, payload), nil
 }
 
-func nextOrgState(prev *OrgChain, env protocol.Envelope, users UserLookup) (*OrgVersion, protocol.Hash, *OrgState, map[protocol.SigKey]bool, error) {
+func nextOrgState(prev *OrgChain, env protocol.Envelope, users UserLookup, latest UserLatest) (*OrgVersion, protocol.Hash, *OrgState, map[protocol.SigKey]bool, error) {
 	fail := func(err error) (*OrgVersion, protocol.Hash, *OrgState, map[protocol.SigKey]bool, error) {
 		return nil, "", nil, nil, err
 	}
@@ -528,15 +532,27 @@ func nextOrgState(prev *OrgChain, env protocol.Envelope, users UserLookup) (*Org
 		pub, err := d.Key.PublicKey()
 		return pub, err == nil
 	}
-	if _, _, err := env.Verify(TypeOrgKeyring, lookup); err != nil {
+	_, signers, err := env.Verify(TypeOrgKeyring, lookup)
+	if err != nil {
 		return fail(err)
+	}
+	if latest != nil { // a new version: its signer must not be removed since (ADR 0062)
+		ls, err := latest(v.Signer.Pin)
+		if err != nil {
+			return fail(err)
+		}
+		for _, id := range signers {
+			if _, ok := ls.Device(id); !ok {
+				return fail(errors.New("keyring: the device that signed was removed"))
+			}
+		}
 	}
 	return v, h, st, w.removed, nil
 }
 
 // NewOrgChain starts a chain with version 1.
 func NewOrgChain(first protocol.Envelope, users UserLookup) (*OrgChain, error) {
-	_, h, st, removed, err := nextOrgState(nil, first, users)
+	_, h, st, removed, err := nextOrgState(nil, first, users, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -564,7 +580,22 @@ func VerifyOrgChain(envs []protocol.Envelope, users UserLookup) (*OrgChain, erro
 // Append adds the next version. It returns ErrNotNewer for a version that
 // the chain already has or is older than it.
 func (c *OrgChain) Append(env protocol.Envelope, users UserLookup) error {
-	_, h, st, removed, err := nextOrgState(c, env, users)
+	return c.append(env, users, nil)
+}
+
+// AppendNew adds the next version, for a verifier that did not have it before
+// (ADR 0062). It does what Append does. It also needs each key that signed to be
+// a device in the latest user keyring of the signer, so that a device that the
+// user removed cannot sign a version that names an older user keyring.
+func (c *OrgChain) AppendNew(env protocol.Envelope, users UserLookup, latest UserLatest) error {
+	if latest == nil {
+		return errors.New("keyring: AppendNew needs the latest user keyrings")
+	}
+	return c.append(env, users, latest)
+}
+
+func (c *OrgChain) append(env protocol.Envelope, users UserLookup, latest UserLatest) error {
+	_, h, st, removed, err := nextOrgState(c, env, users, latest)
 	if err != nil {
 		return err
 	}

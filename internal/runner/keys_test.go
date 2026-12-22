@@ -5,6 +5,7 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/policy"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
@@ -144,5 +145,90 @@ func TestRulesAsksTheRelayForAPolicyThatCameLate(t *testing.T) {
 	})
 	if keys.Rules() == nil || keys.PolicyVersion() == 0 {
 		t.Error("the runner did not ask the relay for the policy")
+	}
+}
+
+// The relay gives the runner a version of the organization keyring that a device signed after the user
+// removed it, with the user keyring from before (ADR 0062). The runner keeps its chain. A version of the
+// device that is in the keyring is kept.
+func TestRefreshOrgRefusesAVersionOfARemovedDevice(t *testing.T) {
+	ui, err := store.Open(privateDir(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.FirstStart(ui, "alice", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := newKey(t)
+	pub, x := k.PublicKeys()
+	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(privateDir(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveUserChain(id.User); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveOrgChain(id.Org); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := NewChainKeys(st, id.Org.Pin(), string(k.KeyID()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The user adds a phone, and removes the laptop with it. The runner learns the new user keyring.
+	old := protocol.KeyringRef{Pin: id.User.Pin(), Version: id.User.Version()}
+	phone := newKey(t)
+	phonePub, phoneX := phone.PublicKeys()
+	for _, c := range []struct {
+		signer *store.KeyPair
+		change keyring.UserChange
+	}{
+		{id.Device, keyring.UserChange{Add: "device", Key: protocol.NewSigKey(phonePub), Enc: protocol.NewEncKey(phoneX), Name: "phone"}},
+		{phone, keyring.UserChange{Remove: "device", Key: id.Device.SigKey()}},
+	} {
+		v, err := id.User.Propose(c.signer.Signer(), c.change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := id.User.Append(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SaveUserChain(id.User); err != nil {
+		t.Fatal(err)
+	}
+	evil := newKey(t)
+	evilPub, evilX := evil.PublicKeys()
+	change := keyring.OrgChange{Add: "runner", Key: protocol.NewSigKey(evilPub), Enc: protocol.NewEncKey(evilX)}
+	forged, err := id.Org.Propose(id.Device.Signer(), old, change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good, err := id.Org.Propose(phone.Signer(), protocol.KeyringRef{Pin: id.User.Pin(), Version: id.User.Version()}, change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := keys.Org().Version()
+	for _, c := range []struct {
+		name string
+		env  protocol.Envelope
+		want bool
+	}{{"a removed device", forged, false}, {"a device of the keyring", good, true}} {
+		keys.SetFetch(func(pin protocol.Hash, after int) ([]protocol.Envelope, []protocol.PolicyFrame, error) {
+			if pin == id.User.Pin() { // the relay has the user keyring with the removal
+				return id.User.Envelopes()[after:], nil, nil
+			}
+			return []protocol.Envelope{c.env}, nil, nil
+		})
+		if grew := keys.RefreshOrg(); grew != c.want {
+			t.Errorf("%s: the chain grew: %v, want %v", c.name, grew, c.want)
+		}
+	}
+	if keys.Org().Version() != before+1 {
+		t.Errorf("the chain is at version %d, want %d", keys.Org().Version(), before+1)
 	}
 }

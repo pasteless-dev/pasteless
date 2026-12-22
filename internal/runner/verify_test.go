@@ -369,3 +369,23 @@ func (w *world) requestOf(m *member, mutate func(*protocol.Request)) *protocol.S
 		}
 	})
 }
+
+// The user removes the requester. A request that names the version of the user keyring from before the removal
+// is refused (ADR 0062).
+func TestCheckRefusesARemovedRequesterAtAnOldVersion(t *testing.T) {
+	w := newWorld(t)
+	old := w.id.User.Version()
+	v, err := w.id.User.Propose(w.id.Device.Signer(), keyring.UserChange{Remove: "requester", Key: w.req.SigKey()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.id.User.Append(v); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []int{w.id.User.Version(), old} {
+		_, ref := w.verifier().Check(w.request(func(r *protocol.Request) { r.User.Version = version }))
+		if ref == nil || ref.Code != protocol.ErrUnknownKey {
+			t.Errorf("a removed requester that names version %d: %v", version, ref)
+		}
+	}
+}

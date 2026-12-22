@@ -69,6 +69,15 @@ func (s *keyStore) lookup(pin protocol.Hash, version int) (*keyring.UserState, e
 	return st, nil
 }
 
+// latest gives the latest state of a user chain that the relay holds (ADR 0062).
+func (s *keyStore) latest(pin protocol.Hash) (*keyring.UserState, error) {
+	c, ok := s.users[pin]
+	if !ok {
+		return nil, keyring.ErrUnknownUser
+	}
+	return c.Latest(), nil
+}
+
 // add verifies the versions of a `keyrings` frame and keeps the valid ones. It
 // returns whether it kept a new version. A frame that does not continue the
 // chain that the relay has, or that has a version that is not valid, adds
@@ -83,6 +92,7 @@ func (s *keyStore) add(k *protocol.KeyringsFrame) (bool, error) {
 		return false, nil
 	}
 	user, org := s.users[k.Pin], s.orgs[k.Pin]
+	held := org != nil // the relay had this chain: its next versions are new to it (ADR 0062)
 	have := 0
 	switch {
 	case user != nil:
@@ -115,7 +125,9 @@ func (s *keyStore) add(k *protocol.KeyringsFrame) (bool, error) {
 		switch {
 		case user != nil:
 			err = user.Append(env)
-		case org != nil:
+		case org != nil && held:
+			err = org.AppendNew(env, s.lookup, s.latest)
+		case org != nil: // a chain that the relay builds from version 1 is history
 			err = org.Append(env, s.lookup)
 		case i != 0: // version 1 of a new chain
 			err = errNoChain

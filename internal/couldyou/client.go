@@ -248,6 +248,18 @@ func (c *Client) userLookup(pin protocol.Hash, version int) (*keyring.UserState,
 	return nil, keyring.ErrUnknownUser
 }
 
+// userLatest gives the latest state of a user keyring. It asks the relay once in a run.
+func (c *Client) userLatest(pin protocol.Hash) (*keyring.UserState, error) {
+	ch := c.users[pin]
+	if ch == nil || !c.fresh[pin] {
+		var err error
+		if ch, err = c.refreshUser(pin); err != nil {
+			return nil, err
+		}
+	}
+	return ch.Latest(), nil
+}
+
 func (c *Client) refreshOrg(pin protocol.Hash) (*keyring.OrgChain, error) {
 	ch, err := c.cache.LoadOrgChain(pin, c.userLookup)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -275,6 +287,7 @@ func (c *Client) refreshOrg(pin protocol.Hash) (*keyring.OrgChain, error) {
 	case err != nil:
 		return nil, err
 	}
+	held := ch != nil // the chain is in the cache: the versions that the relay adds are new (ADR 0062)
 	for _, e := range envs {
 		if ch == nil {
 			if ch, err = keyring.NewOrgChain(e, c.userLookup); err != nil {
@@ -285,7 +298,11 @@ func (c *Client) refreshOrg(pin protocol.Hash) (*keyring.OrgChain, error) {
 			}
 			continue
 		}
-		if err := ch.Append(e, c.userLookup); err != nil {
+		add := func() error { return ch.Append(e, c.userLookup) }
+		if held {
+			add = func() error { return ch.AppendNew(e, c.userLookup, c.userLatest) }
+		}
+		if err := add(); err != nil {
 			return nil, fail("the relay sent a keyring version that does not extend the chain: %v", err)
 		}
 	}

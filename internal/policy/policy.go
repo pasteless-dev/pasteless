@@ -458,28 +458,34 @@ var (
 // sign with a device that its user keyring had at the version that the
 // policy names.
 func Verify(env protocol.Envelope, org *keyring.OrgChain, users keyring.UserLookup) (*Policy, error) {
+	p, _, err := verify(env, org, users)
+	return p, err
+}
+
+// verify is Verify. It also returns the keys that signed.
+func verify(env protocol.Envelope, org *keyring.OrgChain, users keyring.UserLookup) (*Policy, []protocol.KeyID, error) {
 	var p Policy
 	payload, err := rawPayload(env)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := protocol.Unmarshal(payload, &p); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if p.Org.Pin != org.Pin() {
-		return nil, errors.New("policy: this is a policy of another organization")
+		return nil, nil, errors.New("policy: this is a policy of another organization")
 	}
 	if p.Org.Version > org.Version() {
-		return nil, ErrNeedOrg
+		return nil, nil, ErrNeedOrg
 	}
 	state := org.State(p.Org.Version)
 	m, ok := state.Member(p.Signer.Pin)
 	if !ok || !m.HasRole(keyring.RoleAdmin) {
-		return nil, errors.New("policy: the signer is not an admin")
+		return nil, nil, errors.New("policy: the signer is not an admin")
 	}
 	us, err := users(p.Signer.Pin, p.Signer.Version)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	lookup := func(id protocol.KeyID) (*mldsa.PublicKey, bool) {
 		d, ok := us.Device(id)
@@ -489,10 +495,11 @@ func Verify(env protocol.Envelope, org *keyring.OrgChain, users keyring.UserLook
 		pub, err := d.Key.PublicKey()
 		return pub, err == nil
 	}
-	if _, _, err := env.Verify(TypePolicy, lookup); err != nil {
-		return nil, err
+	_, signers, err := env.Verify(TypePolicy, lookup)
+	if err != nil {
+		return nil, nil, err
 	}
-	return &p, nil
+	return &p, signers, nil
 }
 
 func rawPayload(env protocol.Envelope) ([]byte, error) {
@@ -508,13 +515,43 @@ type Holder struct{ m map[string]*Policy }
 // NewHolder makes an empty holder.
 func NewHolder() *Holder { return &Holder{m: map[string]*Policy{}} }
 
-// Accept verifies a policy and keeps it when it is newer than the policy
-// that the holder has for the same environment.
-func (h *Holder) Accept(env protocol.Envelope, org *keyring.OrgChain, users keyring.UserLookup) (*Policy, error) {
+// Accept verifies a policy that comes new to the holder, and keeps it when it is
+// newer than the policy that the holder has for the same environment. The signer
+// must also be an admin in the latest organization keyring, with a device in the
+// latest user keyring (ADR 0062): an admin that the organization removed, or a
+// device that the user removed, cannot sign a newer policy.
+func (h *Holder) Accept(env protocol.Envelope, org *keyring.OrgChain, users keyring.UserLookup, latest keyring.UserLatest) (*Policy, error) {
+	p, signers, err := verify(env, org, users)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := org.Latest().Member(p.Signer.Pin)
+	if !ok || !m.HasRole(keyring.RoleAdmin) {
+		return nil, errors.New("policy: the signer is no longer an admin")
+	}
+	ls, err := latest(p.Signer.Pin)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range signers {
+		if _, ok := ls.Device(id); !ok || !m.KeyAllowed(id) {
+			return nil, errors.New("policy: the device that signed was removed")
+		}
+	}
+	return h.keep(p)
+}
+
+// Load verifies a policy that the runner stored, and keeps it like Accept. It does not
+// look at the latest keyrings: the policy was valid when it came (ADR 0062).
+func (h *Holder) Load(env protocol.Envelope, org *keyring.OrgChain, users keyring.UserLookup) (*Policy, error) {
 	p, err := Verify(env, org, users)
 	if err != nil {
 		return nil, err
 	}
+	return h.keep(p)
+}
+
+func (h *Holder) keep(p *Policy) (*Policy, error) {
 	if old, ok := h.m[p.Env]; ok && p.Version <= old.Version {
 		return old, ErrNotNewer
 	}
