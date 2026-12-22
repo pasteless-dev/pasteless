@@ -1,16 +1,17 @@
-# 0063. Proposals: a server suggests changes of an organization keyring
+# 0063. Proposals: a server suggests changes of a keyring
 Status: proposed
 Date: 2026-12-22
 
 ## Context
-A change of a keyring is a signed version. A device of an admin makes it. A server cannot sign.
-But a server learns facts that matter to an organization keyring: an account was reset or
-deleted, an identity provider removed a person, an organization offers an advisor. Today a
-person must notice such a fact and sign the change by hand.
+A change of a keyring is a signed version. A device of the signer makes it: an admin for an
+organization keyring, a device of the user for a user keyring. A server cannot sign. But a
+server learns facts that matter to keyrings: a requester or a device is compromised or no longer
+used, an identity provider removed a person, an organization offers an advisor. Today a person
+must notice such a fact and sign the change by hand.
 
 A server must not hold a key that the runners trust. A server can still write down what it
-wants, and let the signer decide. This ADR defines that mechanism for any change of an
-organization keyring. It uses the relay protocol, so that it works the same on every relay.
+wants, and let the signer decide. This ADR defines that mechanism for any change of a keyring,
+for example the removal of a requester or of a device from a user keyring. It uses the relay protocol, so that it works the same on every relay.
 
 ## Terms
 - **Intent:** a record of a server: "this change should happen to that keyring". The protocol
@@ -31,13 +32,13 @@ A proposal is one JSON object:
 The proposal is at most 64 KB. A client refuses a larger one, and says so.
 
 ### The frames
-A device asks with a `proposal` question that names the pin of the organization. The relay
+A device asks with a `proposal` question that names the pin of a keyring, an organization or a user. The relay
 answers with a `proposal` frame. The frame holds the pin and the proposal, or `null` when the
 relay has none. The pattern is the one of the `keyring` question and the `keyrings` frame
 (ADR 0053).
 
-- The relay answers only a device of an admin of the organization, in the head of its keyring.
-  It refuses any other device, as it refuses a question about a keyring that the device may not read.
+- The relay answers only a device that may sign the keyring in its head: a device of an admin for
+  an organization keyring, a device of the user for a user keyring. It refuses any other device.
 - A relay that does not know the question answers with an `error` frame. The client treats it
   as "no proposals". A local relay and a private relay have none.
 - The host of the relay core gives the proposal to the core with `SetProposal(pin, text)`. The
@@ -46,18 +47,19 @@ relay has none. The pattern is the one of the `keyring` question and the `keyrin
 
 ### What the client does
 The text of a proposal is not trusted. The client uses only the changes.
-1. The client holds a chain that it verified. If `base` is not its head, it refreshes the
+1. The client holds a chain of the keyring that it verified. If `base` is not its head, it refreshes the
    chain once. If `base` still differs, it stops and says that the proposal is out of date.
 2. For each item, the client applies the changes to its own state, with no signature. This
    needs a function `Preview` in `keyring`. An item that does not apply is shown as invalid
    and cannot be chosen.
 3. The client shows the difference between the state and the new state, computed by itself.
    It shows the `reason` apart, in safe text, as a text that the server wrote. It marks each
-   change that gives authority: a new admin, a runner, an advisor.
+   change that gives authority: a new admin, a runner, an advisor, a device, a requester. It
+   marks a change that removes the device of the signer.
 4. The signer chooses for each item: **accept**, **reject** or **skip**. The default is skip.
 5. The client builds one version with the changes of the accepted items, in the order of the
-   list, and signs it with a device of the signer. The device must be in the latest user
-   keyring, as ADR 0062 says. The client uploads the version as it uploads any version. It
+   list, and signs it with a device of the signer. For an organization keyring, the device must
+   be in the latest user keyring, as ADR 0062 says. The client uploads the version as it uploads any version. It
    refuses to sign when the accepted items do not apply together.
 6. After the upload succeeds, the client sends a `reject` frame for the rejected items. The
    frame holds a message that a device of the signer signed. The message has the type
@@ -90,13 +92,14 @@ ask in the background.
 - It gives no authority. A server that sends a false proposal can only ask. The signer signs
   what the client computed.
 - A server can hide proposals or send many. The signer can always sign a version directly.
-- The reset of a user keyring is not a proposal: no device is left to sign it.
+- The reset of a user keyring is not a proposal: no device is left to sign it. A proposal that
+  removes the last device of a user keyring does not apply, because the keyring rules refuse it.
 - The protocol says nothing about which events make intents. That is the choice of the server.
 - A signer who signs a version and does not upload it signs again. The version has no effect
   before the upload, and the proposal stays on the server.
 
 ## Consequences
-- **Cost in the client:** a function `Preview` in `keyring`, one question and two frames, one
+- **Cost in the client:** a function `Preview` in `keyring`, for both kinds of keyring, one question and two frames, one
   command for the signer, and tests with vectors for the frames and the message.
 - **Cost in the relay core:** the `proposal` question, the check of the asker, the `reject`
   frame with its check, `SetProposal`, and a callback to the host for a rejection. The core
@@ -107,7 +110,6 @@ ask in the background.
   authentication, and no route that is specific to one server.
 - Accepting needs no new frame. It is the upload of a version.
 - A server can only ask for changes that the keyring rules allow, and the client checks them.
-- A proposal for a user keyring is not part of this ADR. No event needs it now.
 - Rejected: an automation key that a server holds. The server would then have authority.
 - Rejected: a version that a server signs, or a proposal that carries a signed version. A server
   cannot sign.
