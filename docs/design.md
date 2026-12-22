@@ -1602,6 +1602,31 @@ the runner: a denial of service.
 - If bwrap does not work on the host, or if it cannot make a network namespace, the runner
   does not start.
 
+### 5.15 Proposals
+
+A server can suggest changes of a keyring. It cannot sign them. The signer decides.
+
+The client asks the relay for the proposal of a keyring when the UI starts and when the
+user opens the view of the keyring. It does not ask in the background.
+
+For each item the UI shows:
+
+- the difference between the keyring and the keyring with the changes, that the client
+  computed;
+- the `reason` that the server wrote, apart and marked as a text of the server. The client
+  removes the control characters and the format characters from the `reason` before it shows it;
+- a mark on each change that gives authority: a new admin, a runner, an advisor, a device, a
+  requester. It marks a change that removes the device that signs.
+
+An item that does not apply to the keyring is shown as invalid and cannot be chosen. The signer
+chooses **accept**, **reject** or **skip** for each item. The default is skip. A skipped item
+sends nothing, so it comes again in the next proposal. A skip does not hide an item from
+another signer. One decision settles the whole proposal.
+
+The client signs one version with the accepted items, in the order of the list. It refuses to
+sign when they do not apply together. If the signer signs a version and the upload fails, the
+signer signs again. The proposal stays on the server.
+
 ## 6. The review
 
 ### 6.1 What the user sees
