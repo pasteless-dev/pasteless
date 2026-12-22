@@ -73,3 +73,4 @@ wins.
 | [0061](0061-count-and-block-requests.md) | The relay counts requests and can be blocked | accepted |
 | [0062](0062-removed-keys-have-no-authority.md) | A removed key has no authority | accepted |
 | [0063](0063-proposals-for-keyring-changes.md) | Proposals: a server suggests changes of a keyring | proposed |
+| [0064](0064-recovery-of-a-user-who-lost-every-device.md) | Recovery of a user who lost every device | proposed |
