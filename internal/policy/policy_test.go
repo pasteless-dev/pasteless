@@ -53,6 +53,14 @@ func (w *world) lookup(pin protocol.Hash, version int) (*keyring.UserState, erro
 	return c.State(version), nil
 }
 
+func (w *world) latest(pin protocol.Hash) (*keyring.UserState, error) {
+	c, ok := w.users[pin]
+	if !ok {
+		return nil, keyring.ErrUnknownUser
+	}
+	return c.Latest(), nil
+}
+
 func ref(c *keyring.UserChain) protocol.KeyringRef {
 	return protocol.KeyringRef{Pin: c.Pin(), Version: c.Version()}
 }
@@ -351,11 +359,11 @@ func TestHolderKeepsTheNewest(t *testing.T) {
 	e3 := must(Sign(w.policy(3), ed("alice-laptop")))
 	e2 := must(Sign(w.policy(2), ed("alice-laptop")))
 	e3b := must(Sign(func() *Policy { p := w.policy(3); p.AlwaysAsk = []string{"other"}; return p }(), ed("alice-laptop")))
-	if _, err := h.Accept(e3, w.org, w.lookup); err != nil {
+	if _, err := h.Accept(e3, w.org, w.lookup, w.latest); err != nil {
 		t.Fatal(err)
 	}
 	for name, e := range map[string]protocol.Envelope{"older": e2, "same version, other content": e3b, "same again": e3} {
-		if _, err := h.Accept(e, w.org, w.lookup); !errors.Is(err, ErrNotNewer) {
+		if _, err := h.Accept(e, w.org, w.lookup, w.latest); !errors.Is(err, ErrNotNewer) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -363,7 +371,7 @@ func TestHolderKeepsTheNewest(t *testing.T) {
 	if p.Version != 3 || !slices.Equal(p.AlwaysAsk, []string{"terraform apply"}) {
 		t.Errorf("%+v", p)
 	}
-	if _, err := h.Accept(must(Sign(w.policy(4), ed("alice-laptop"))), w.org, w.lookup); err != nil {
+	if _, err := h.Accept(must(Sign(w.policy(4), ed("alice-laptop"))), w.org, w.lookup, w.latest); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := h.Get("staging"); ok {
@@ -608,5 +616,46 @@ func TestOldAdvisorFieldIsRefused(t *testing.T) {
 		`"advisor":{"services":["*"]}}`
 	if _, err := ParseLocal([]byte(old)); err == nil {
 		t.Error("the field advisor is accepted")
+	}
+}
+
+// An admin that the organization removed signs a newer policy that names the version where the
+// admin was still an admin (ADR 0062). The runner refuses it. A policy that the admin signed before
+// stays valid when the runner loads it again.
+func TestHolderRefusesAPolicyOfARemovedAdmin(t *testing.T) {
+	w := newWorld(t)
+	alice := deterministic{ed("alice-laptop")}
+	must0(w.org.Append(must(w.org.Propose(alice, ref(w.alice),
+		keyring.OrgChange{Set: "roles", User: w.bob.Pin(), Roles: []string{"admin", "sre"}})), w.lookup))
+	bobIsAdmin := w.orgRef()
+	bob := Sign
+	old := w.policy(1)
+	old.Signer, old.Org = ref(w.bob), bobIsAdmin
+	e1 := must(bob(old, deterministic{ed("bob-laptop")}))
+	must0(w.org.Append(must(w.org.Propose(alice, ref(w.alice), keyring.OrgChange{Remove: "member", User: w.bob.Pin()})), w.lookup))
+
+	h := NewHolder()
+	if _, err := h.Accept(e1, w.org, w.lookup, w.latest); err == nil {
+		t.Error("a new policy of an admin that was removed was accepted")
+	}
+	if _, err := NewHolder().Load(e1, w.org, w.lookup); err != nil {
+		t.Errorf("a policy that was valid when it came must load again: %v", err)
+	}
+	// Alice still can.
+	if _, err := h.Accept(must(Sign(w.policy(1), alice)), w.org, w.lookup, w.latest); err != nil {
+		t.Errorf("an admin: %v", err)
+	}
+}
+
+// A device that the user removed signs a newer policy that names the user keyring from before.
+func TestHolderRefusesAPolicyOfARemovedDevice(t *testing.T) {
+	w := newWorld(t)
+	old := w.policy(1) // names the user keyring with the laptop only
+	must0(w.alice.Append(must(w.alice.Propose(deterministic{ed("alice-laptop")},
+		keyring.UserChange{Add: "device", Key: protocol.NewSigKey(ed("alice-phone").PublicKey()), Enc: protocol.NewEncKey(x("alice-phone")), Name: "phone"}))))
+	must0(w.alice.Append(must(w.alice.Propose(deterministic{ed("alice-phone")},
+		keyring.UserChange{Remove: "device", Key: protocol.NewSigKey(ed("alice-laptop").PublicKey())}))))
+	if _, err := NewHolder().Accept(must(Sign(old, deterministic{ed("alice-laptop")})), w.org, w.lookup, w.latest); err == nil {
+		t.Error("a new policy of a device that the user removed was accepted")
 	}
 }

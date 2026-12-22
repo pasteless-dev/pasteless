@@ -109,6 +109,15 @@ func (v *Verifier) Check(s *protocol.Sealed) (*Verified, *Refusal) {
 	case err != nil || !member.KeyAllowed(key):
 		return nil, refuse(protocol.ErrUnknownKey, "the key is not in the keyring")
 	}
+	// The key must also be in the latest user keyring that the runner knows: the user
+	// can have removed it after the version that the request names (ADR 0062).
+	latest, err := v.Keys.UserLatest(req.User.Pin)
+	if err != nil {
+		return nil, refuse(protocol.ErrUnknownKey, "the user keyring is not known")
+	}
+	if _, err := latest.Requester(key); err != nil {
+		return nil, refuse(protocol.ErrUnknownKey, "the key was removed from the keyring")
+	}
 	pub, err := rq.Key.PublicKey()
 	if err != nil {
 		return nil, refuse(protocol.ErrBadSignature, "bad key")

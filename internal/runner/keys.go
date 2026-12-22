@@ -176,7 +176,7 @@ func (k *ChainKeys) RefreshOrg() bool {
 	}
 	grew := false
 	if len(more) > 0 {
-		next, err := keyring.VerifyOrgChain(append(cur.Envelopes(), more...), k.lookup)
+		next, err := k.extend(cur, more)
 		if err == nil && next.Pin() == cur.Pin() && next.Version() > cur.Version() {
 			k.mu.Lock()
 			k.org = next
@@ -187,6 +187,18 @@ func (k *ChainKeys) RefreshOrg() bool {
 	}
 	k.AcceptPolicies(pols)
 	return grew
+}
+
+// extend adds the versions that came from the relay to a copy of the chain. Each one
+// is new to the runner: its signer must not be removed since (ADR 0062).
+func (k *ChainKeys) extend(cur *keyring.OrgChain, more []protocol.Envelope) (*keyring.OrgChain, error) {
+	next := cur.Clone()
+	for _, e := range more {
+		if err := next.AppendNew(e, k.lookup, k.UserLatest); err != nil {
+			return nil, err
+		}
+	}
+	return next, nil
 }
 
 // AcceptPolicies verifies policies for this environment, and keeps the newest.
@@ -200,7 +212,7 @@ func (k *ChainKeys) AcceptPolicies(frames []protocol.PolicyFrame) {
 			continue
 		}
 		k.polMu.Lock()
-		p, err := k.holder.Accept(pf.Envelope, org, k.lookup)
+		p, err := k.holder.Accept(pf.Envelope, org, k.lookup, k.UserLatest)
 		k.polMu.Unlock()
 		if err == nil {
 			_ = k.st.SavePolicy(org.Pin(), k.env, p.Version, pf.Envelope) // a newer file only
@@ -216,7 +228,7 @@ func (k *ChainKeys) loadPolicy() {
 	}
 	org := k.Org()
 	k.polMu.Lock()
-	_, _ = k.holder.Accept(env, org, k.lookup)
+	_, _ = k.holder.Load(env, org, k.lookup)
 	k.polMu.Unlock()
 }
 

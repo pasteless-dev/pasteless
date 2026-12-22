@@ -746,3 +746,61 @@ func TestSlowClientIsClosed(t *testing.T) {
 func keyringRemoveRequester(k *store.KeyPair) keyring.UserChange {
 	return keyring.UserChange{Remove: "requester", Key: k.SigKey()}
 }
+
+// A device that the user removed signs a version of the organization keyring that names the user keyring
+// from before the removal. The relay does not keep it (ADR 0062). A version that the other device signs is kept.
+func TestRelayRefusesAnOrganizationVersionOfARemovedDevice(t *testing.T) {
+	r, addr := start(t)
+	w := newWorld(t, addr, "alice")
+	old := protocol.KeyringRef{Pin: w.id.User.Pin(), Version: w.id.User.Version()}
+	phone := newKeys(t)
+	w.addDevice(phone, "phone")
+	v, err := w.id.User.Propose(phone.Signer(), keyring.UserChange{Remove: "device", Key: w.id.Device.SigKey()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.id.User.Append(v); err != nil {
+		t.Fatal(err)
+	}
+	c := dialRaw(t, addr)
+	c.challenge()
+	for _, f := range w.upload() {
+		c.send(f)
+	}
+	settle()
+	evil := newKeys(t)
+	orgVersion := func() int {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.keys.orgs[w.id.Org.Pin()].Version()
+	}
+	// The relay holds nothing yet: it builds the chain from version 1, with the versions that the
+	// device signed before its removal.
+	base := w.id.Org.Version()
+	if orgVersion() != base {
+		t.Fatalf("the relay has version %d of the organization keyring, want %d", orgVersion(), base)
+	}
+	forged, err := w.id.Org.Propose(w.id.Device.Signer(), old, keyring.OrgChange{Add: "runner", Key: evil.SigKey(), Enc: evil.EncKey()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range protocol.ChainFrames(w.id.Org.Pin(), base+1, []protocol.Envelope{forged}) {
+		c.send(f)
+	}
+	settle()
+	if n := orgVersion(); n != base {
+		t.Fatalf("the relay kept a version that a removed device signed: version %d", n)
+	}
+	good, err := w.id.Org.Propose(phone.Signer(), protocol.KeyringRef{Pin: w.id.User.Pin(), Version: w.id.User.Version()},
+		keyring.OrgChange{Add: "runner", Key: evil.SigKey(), Enc: evil.EncKey()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range protocol.ChainFrames(w.id.Org.Pin(), base+1, []protocol.Envelope{good}) {
+		c.send(f)
+	}
+	settle()
+	if n := orgVersion(); n != base+1 {
+		t.Fatalf("the relay did not keep the version of the device that is in the keyring: version %d", n)
+	}
+}

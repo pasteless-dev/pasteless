@@ -352,3 +352,34 @@ func TestAdvisors(t *testing.T) {
 		t.Error("a removed key came back")
 	}
 }
+
+// A device that the user removed signs a version of the organization keyring that names the user keyring
+// from before the removal. Append, for the versions of a chain, accepts it. AppendNew refuses it (ADR 0062).
+func TestAppendNewRefusesARemovedDevice(t *testing.T) {
+	w, org, alice, _ := setup(t)
+	old := ref(alice)
+	must0(alice.Append(must(alice.Propose(ed("alice-laptop"), UserChange{Add: "device", Key: kid("alice-phone"), Enc: xid("alice-phone"), Name: "phone"}))))
+	must0(alice.Append(must(alice.Propose(ed("alice-phone"), UserChange{Remove: "device", Key: kid("alice-laptop")}))))
+	latest := func(pin protocol.Hash) (*UserState, error) {
+		if c, ok := w.users[pin]; ok {
+			return c.Latest(), nil
+		}
+		return nil, ErrUnknownUser
+	}
+	forged := must(org.Propose(ed("alice-laptop"), old, OrgChange{Add: "runner", Key: kid("evil-runner"), Enc: xid("evil-runner")}))
+	if err := org.Clone().AppendNew(forged, w.lookup, latest); err == nil {
+		t.Error("AppendNew accepted a version that a removed device signed")
+	}
+	if err := org.Clone().AppendNew(forged, w.lookup, nil); err == nil {
+		t.Error("AppendNew with no latest lookup must fail")
+	}
+	// The version was valid when it was signed: a chain that is checked from version 1 keeps it.
+	if err := org.Clone().Append(forged, w.lookup); err != nil {
+		t.Errorf("Append: %v", err)
+	}
+	// A version that the other device signs, and names the latest keyring, passes.
+	good := must(org.Propose(ed("alice-phone"), ref(alice), OrgChange{Add: "runner", Key: kid("good-runner"), Enc: xid("good-runner")}))
+	if err := org.Clone().AppendNew(good, w.lookup, latest); err != nil {
+		t.Errorf("AppendNew: %v", err)
+	}
+}

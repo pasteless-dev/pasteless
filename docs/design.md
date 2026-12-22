@@ -1307,9 +1307,19 @@ When a request or a decision comes:
    pasteless.dev or through the relay. It verifies the chain from the pin,
    and keeps it.
 4. The key must be in the user keyring, and must not be in `excluded`.
-5. The roles of the member decide what the key may do (section 6.10).
+5. The key must also be in the latest version of the user keyring that the runner
+   knows. A user can remove it after the version that the message names (ADR 0062).
+6. The roles of the member decide what the key may do (section 6.10).
 
 Thus a runner keeps only the user keyrings of the users who use it.
+
+The same check holds for each new version of an organization keyring and each new
+policy. The device that signed must be in the latest user keyring of the signer. The
+signer of a policy must also be an admin in the latest organization keyring.
+
+A chain that a verifier checks from version 1 keeps the versions that were valid when
+they were signed. A verifier that has no earlier copy of a chain cannot tell a version
+that a device signed before its removal from one that it signed after.
 
 ### 5.7 How `couldyou` and the approval UI verify a runner key
 

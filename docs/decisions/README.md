@@ -71,3 +71,4 @@ wins.
 | [0059](0059-relay-hooks-for-a-server.md) | Hooks of the relay for a server | accepted |
 | [0060](0060-claim-an-organization-on-a-server.md) | Claim an organization on a server | accepted |
 | [0061](0061-count-and-block-requests.md) | The relay counts requests and can be blocked | accepted |
+| [0062](0062-removed-keys-have-no-authority.md) | A removed key has no authority | accepted |
