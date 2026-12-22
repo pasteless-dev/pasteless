@@ -72,3 +72,4 @@ wins.
 | [0060](0060-claim-an-organization-on-a-server.md) | Claim an organization on a server | accepted |
 | [0061](0061-count-and-block-requests.md) | The relay counts requests and can be blocked | accepted |
 | [0062](0062-removed-keys-have-no-authority.md) | A removed key has no authority | accepted |
+| [0063](0063-proposals-for-keyring-changes.md) | Proposals: a server suggests changes of a keyring | proposed |

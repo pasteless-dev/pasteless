@@ -145,6 +145,10 @@ Design 7.1, 7.2 and 7.3 are decided (ADR 0002, 0003, 0004).
 | Challenge and login: a minimum for the limits of the server | ADR 0046 (Open questions) | v1 |
 | The text of the client for `unknown-key` after `auth`: `pasteless login` has it, but the approval UI, the runner and `couldyou` do not. It offers the join first (ADR 0047) and never the reset first | design 5.10 | v1 |
 | Let the person who runs a personal relay read the count of requests and block or unblock the relay, for example with a command | [ADR 0061](decisions/0061-count-and-block-requests.md) (Consequences, "Later") | later |
+| Proposals: the type of the signed message of the request and of a rejection, in the shape of the claim | [ADR 0063](decisions/0063-proposals-for-keyring-changes.md) (Open questions) | next |
+| Proposals: when the client asks for proposals, and how often | [ADR 0063](decisions/0063-proposals-for-keyring-changes.md) (Open questions) | v1 |
+| Proposals: the limits (items, size of a reason, time to live of an intent) | [ADR 0063](decisions/0063-proposals-for-keyring-changes.md) (Open questions) | v1 |
+| Proposals: a version that is signed and not uploaded. Is a new signature enough? | [ADR 0063](decisions/0063-proposals-for-keyring-changes.md) (Open questions) | later |
 
 ## Facts to check
 
@@ -161,3 +165,4 @@ when the fact is checked.
 | The sockets of containerd and of rootless Docker in the default list of hidden files: test with a connection (the paths are the defaults, checked 2026-12-15) | [design 6.4](design.md#64-secrets) | check |
 | Terms of the subscription providers other than Anthropic for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |
 | How the user names an organization in `--on ORG/NAME`: the `name` in the user keyring, or the pin prefix | [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md) (Open questions) | v1 |
+| Proposals: the route of a user keyring. Check how a server addresses a user keyring | [ADR 0063](decisions/0063-proposals-for-keyring-changes.md) (Open questions) | next |
