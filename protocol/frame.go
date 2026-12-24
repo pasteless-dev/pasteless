@@ -23,6 +23,8 @@ type Frame struct {
 	Get          *GetFrame        `json:"get,omitempty"`
 	Keyring      *KeyringQuestion `json:"keyring,omitempty"`
 	Watch        *WatchFrame      `json:"watch,omitempty"`
+	Proposal     *ProposalFrame   `json:"proposal,omitempty"`
+	Reject       *RejectFrame     `json:"reject,omitempty"`
 	Environments *Empty           `json:"environments,omitempty"`
 	Online       *OnlineFrame     `json:"online,omitempty"`
 	Ready        *Empty           `json:"ready,omitempty"`
@@ -161,6 +163,8 @@ const (
 	KindGet          = "get"
 	KindKeyring      = "keyring"
 	KindWatch        = "watch"
+	KindProposal     = "proposal"
+	KindReject       = "reject"
 	KindEnvironments = "environments"
 	KindOnline       = "online"
 	KindReady        = "ready"
@@ -177,7 +181,8 @@ func (f *Frame) Kind() string {
 		{KindChallenge, f.Challenge != nil}, {KindAuth, f.Auth != nil}, {KindHello, f.Hello != nil}, {KindSealed, f.Sealed != nil}, {KindDecision, f.Decision != nil},
 		{KindJoin, f.Join != nil}, {KindPolicy, f.Policy != nil}, {KindKeyrings, f.Keyrings != nil},
 		{KindWait, f.Wait != nil}, {KindGet, f.Get != nil}, {KindKeyring, f.Keyring != nil},
-		{KindWatch, f.Watch != nil}, {KindEnvironments, f.Environments != nil},
+		{KindWatch, f.Watch != nil}, {KindProposal, f.Proposal != nil}, {KindReject, f.Reject != nil},
+		{KindEnvironments, f.Environments != nil},
 		{KindOnline, f.Online != nil}, {KindReady, f.Ready != nil}, {KindError, f.Error != nil},
 	} {
 		if b.set {
@@ -244,6 +249,15 @@ func (f *Frame) Validate() error {
 		}
 	case KindWatch:
 		return checkName("watch: env", f.Watch.Env, MaxEnv)
+	case KindProposal:
+		if !f.Proposal.Pin.valid() || len(f.Proposal.Proposal) > MaxProposal {
+			return errors.New("proposal: bad pin or too large")
+		}
+	case KindReject:
+		if !f.Reject.Pin.valid() {
+			return errors.New("reject: bad pin")
+		}
+		return checkEnvelope(&f.Reject.Envelope)
 	case KindOnline:
 		if len(f.Online.Envs) > 4096 {
 			return errors.New("online: too many")
@@ -365,7 +379,7 @@ func (f *Frame) MaySend(role Role) bool {
 		RoleRunner:    {KindKeyrings, KindPolicy, KindKeyring, KindError},
 		RoleAdvisor:   {KindReady, KindKeyring, KindError},
 		RoleDevice: {KindDecision, KindJoin, KindKeyrings, KindPolicy, KindWait, KindGet,
-			KindKeyring, KindWatch, KindEnvironments},
+			KindKeyring, KindWatch, KindEnvironments, KindProposal, KindReject},
 	}
 	return oneOf(kind, allowed[role]...)
 }

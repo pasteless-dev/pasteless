@@ -36,6 +36,8 @@ programs.
 |---|---|---|
 | A guide for a break-glass admin: a second admin, or a device of the user, whose key stays offline, so that the loss of every device does not end an organization | [ADR 0064](decisions/0064-recovery-of-a-user-who-lost-every-device.md) (How to prevent the loss) | later |
 | A notice in the client and in the server when an organization has one admin | [ADR 0064](decisions/0064-recovery-of-a-user-who-lost-every-device.md) (How to prevent the loss) | later |
+| Proposals in the approval UI: a notice when a relay has a proposal, and the keyring view. Now only `pasteless proposals` asks | [design 5.15](design.md#515-proposals) | later |
+| Proposals for the keyrings of other organizations that this device is an admin of. Now `pasteless proposals` covers the user keyring and the personal organization | [design 5.15](design.md#515-proposals) | later |
 | Stale local runners (the directory is gone, or the runner is not used): offer to remove them from the keyring | [design 5.12](design.md#512-removal) | later |
 | Generated names: is a name like `user@host-3f9a1c2b` (8 hexadecimal digits) easy to recognize in a review, or does it need a word list? | [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md) | later |
 | Audit log, open questions: other steps, secrets in the command, the length of a line with rsyslog (not tested) | [ADR 0030](decisions/0030-audit-log.md) (Open questions) | later |

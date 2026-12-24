@@ -97,3 +97,21 @@ func runName(args []string) {
 		log.Fatalf("pasteless: %v", err)
 	}
 }
+
+// runProposals is `pasteless proposals`: the signer reads what a relay suggests for the user keyring
+// and the personal organization keyring, and decides on each item (ADR 0063).
+func runProposals(args []string) {
+	fs := flag.NewFlagSet("proposals", flag.ExitOnError)
+	dataDir := fs.String("data-dir", "", "the data directory")
+	fs.Parse(args)
+	if fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "usage: pasteless proposals [--data-dir DIR]")
+		os.Exit(2)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	o := approval.Options{DataDir: *dataDir, Relays: relays(), In: os.Stdin, Out: os.Stdout}
+	if err := approval.RunProposals(ctx, o); err != nil {
+		log.Fatalf("pasteless: %v", err)
+	}
+}

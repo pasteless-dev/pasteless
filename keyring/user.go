@@ -473,6 +473,9 @@ func (c *UserChain) State(v int) *UserState {
 }
 
 // Latest is the state after the latest version.
+// Head is the hash of the latest version (ADR 0063: the base of a proposal).
+func (c *UserChain) Head() protocol.Hash { return c.hashes[len(c.hashes)-1] }
+
 func (c *UserChain) Latest() *UserState { return c.states[len(c.states)-1] }
 
 // Envelopes returns the chain, to send or to store.
@@ -515,21 +518,36 @@ func NewUserKeyring(signer crypto.Signer, x hpke.PublicKey, userName, deviceName
 func (c *UserChain) Propose(signer crypto.Signer, changes ...UserChange) (protocol.Envelope, error) {
 	prev, first := c.hashes[len(c.hashes)-1], c.Pin()
 	v := UserVersion{Version: c.Version() + 1, Previous: &prev, First: &first, Changes: changes}
-	w := newUserWork(c.Latest(), c.removed)
-	for i := range v.Changes {
-		if err := v.Changes[i].validate(); err != nil {
-			return protocol.Envelope{}, err
-		}
-		if err := w.apply(&v.Changes[i]); err != nil {
-			return protocol.Envelope{}, err
-		}
-	}
-	st, err := w.state()
+	st, err := c.Preview(changes...)
 	if err != nil {
 		return protocol.Envelope{}, err
 	}
 	v.State = st.Hash()
 	return signVersion(&v, signer)
+}
+
+// Preview returns the state that these changes would make on the latest state. It signs
+// nothing and changes nothing. A client uses it to show a proposal (ADR 0063).
+func (c *UserChain) Preview(changes ...UserChange) (*UserState, error) {
+	w := newUserWork(c.Latest(), c.removed)
+	for i := range changes {
+		if err := changes[i].validate(); err != nil {
+			return nil, err
+		}
+		if err := w.apply(&changes[i]); err != nil {
+			return nil, err
+		}
+	}
+	return w.state()
+}
+
+// ParseUserChanges reads the changes of a proposal item, in the encoding of a version.
+func ParseUserChanges(raw []byte) ([]UserChange, error) {
+	var l []UserChange
+	if err := protocol.Decode(raw, &l); err != nil {
+		return nil, err
+	}
+	return l, nil
 }
 
 func signVersion(m protocol.Message, signer crypto.Signer) (protocol.Envelope, error) {

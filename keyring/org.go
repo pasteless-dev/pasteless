@@ -631,6 +631,9 @@ func (c *OrgChain) State(v int) *OrgState {
 }
 
 // Latest is the state after the latest version.
+// Head is the hash of the latest version (ADR 0063: the base of a proposal).
+func (c *OrgChain) Head() protocol.Hash { return c.hashes[len(c.hashes)-1] }
+
 func (c *OrgChain) Latest() *OrgState { return c.states[len(c.states)-1] }
 
 // Envelopes returns the chain, to send or to store.
@@ -669,19 +672,34 @@ func NewOrgKeyring(signer crypto.Signer, user protocol.KeyringRef, orgName, memb
 func (c *OrgChain) Propose(signer crypto.Signer, user protocol.KeyringRef, changes ...OrgChange) (protocol.Envelope, error) {
 	prev, first := c.hashes[len(c.hashes)-1], c.Pin()
 	v := OrgVersion{Version: c.Version() + 1, Previous: &prev, First: &first, Signer: user, Changes: changes}
-	w := newOrgWork(c.Latest(), c.removed)
-	for i := range v.Changes {
-		if err := v.Changes[i].validate(); err != nil {
-			return protocol.Envelope{}, err
-		}
-		if err := w.apply(&v.Changes[i]); err != nil {
-			return protocol.Envelope{}, err
-		}
-	}
-	st, err := w.state()
+	st, err := c.Preview(changes...)
 	if err != nil {
 		return protocol.Envelope{}, err
 	}
 	v.State = st.Hash()
 	return signVersion(&v, signer)
+}
+
+// Preview returns the state that these changes would make on the latest state. It signs
+// nothing and changes nothing. A client uses it to show a proposal (ADR 0063).
+func (c *OrgChain) Preview(changes ...OrgChange) (*OrgState, error) {
+	w := newOrgWork(c.Latest(), c.removed)
+	for i := range changes {
+		if err := changes[i].validate(); err != nil {
+			return nil, err
+		}
+		if err := w.apply(&changes[i]); err != nil {
+			return nil, err
+		}
+	}
+	return w.state()
+}
+
+// ParseOrgChanges reads the changes of a proposal item, in the encoding of a version.
+func ParseOrgChanges(raw []byte) ([]OrgChange, error) {
+	var l []OrgChange
+	if err := protocol.Decode(raw, &l); err != nil {
+		return nil, err
+	}
+	return l, nil
 }

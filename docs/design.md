@@ -751,6 +751,7 @@ recipients:
 | `org-keyring` | A device of an admin | Not encrypted | "This is version N of the organization keyring." |
 | `policy` | A device of an admin | Not encrypted | "These are the rules of environment E." |
 | `join` | The new key, with the invite secret | Not encrypted | "Add me to this keyring." |
+| `proposal-reject` | A device that may sign the keyring | Not encrypted | "I reject these items of the proposal of this keyring." It has no effect on the keyring (section 5.15). |
 
 Keyrings, policies and decisions are not encrypted. They contain keys,
 rules and hashes, not content.
@@ -766,6 +767,7 @@ make a command run.
 | `wait` | "Send me the `status` of request ID when there is one, or after N seconds." |
 | `get` | "Send me the blob with this hash." |
 | `keyring` | "Send me the versions of the keyring with this pin, after version N." For an organization, the answer also has the newest policy of each of its environments. |
+| `proposal` | "Send me the proposal of the keyring with this pin." The pin is the organization of the connection, or the user keyring of the device. Only a device that may sign the keyring gets the answer: the text of the proposal, or nothing (section 5.15). |
 | `watch` | "Send me the reviews of this runner." Only an approval UI may ask it: the relay and pasteless.dev refuse it from a requester. |
 | `environments` | "Which environments can I use?" The answer is `online`: the IDs of the runners that are connected. |
 | `error` | "I refused your message for this reason." |
@@ -1604,28 +1606,46 @@ the runner: a denial of service.
 
 ### 5.15 Proposals
 
-A server can suggest changes of a keyring. It cannot sign them. The signer decides.
+A server can suggest changes of a keyring. It cannot sign them. The signer decides (ADR 0063).
 
-The client asks the relay for the proposal of a keyring when the UI starts and when the
-user opens the view of the keyring. It does not ask in the background.
+**The format.** A proposal is a JSON object with `base` (the version and the hash of the head
+that the server used), `items` and `expires`. Each item has an `id`, the `changes` in the
+encoding of a version, and a `reason`. The limits are 50 items, 500 bytes for a reason and
+64 KB for the proposal.
 
-For each item the UI shows:
+**The relay.** The host of the relay gives the text of the proposal to the relay core with
+`SetProposal`. A device asks with the `proposal` question, and the relay answers with a
+`proposal` frame. The relay answers only a device that may sign the keyring: a device of the
+user for a user keyring, a device of an admin for an organization keyring. After a decision,
+the device sends a `reject` frame with the signed message `proposal-reject`. The relay checks
+the signature and the signer, and gives the ids to its host. A relay that does not know the
+question answers with an error, and the client takes it as "no proposals".
+
+**The command.** `pasteless proposals` asks each relay for the proposal of the user keyring
+and of the personal organization keyring of this device. It does nothing else: the approval
+UI does not ask for proposals yet, and the keyrings of other organizations are not covered.
+
+For each item the command shows:
 
 - the difference between the keyring and the keyring with the changes, that the client
   computed;
-- the `reason` that the server wrote, apart and marked as a text of the server. The client
-  removes the control characters and the format characters from the `reason` before it shows it;
-- a mark on each change that gives authority: a new admin, a runner, an advisor, a device, a
-  requester. It marks a change that removes the device that signs.
+- the `reason` that the server wrote, apart and marked as a text of the server. A control
+  character or a format character is written as `\u{XXXX}`;
+- a mark on each change that gives authority: a new device, requester, member, runner,
+  advisor or admin role. A change that removes the device that signs has its own mark.
 
-An item that does not apply to the keyring is shown as invalid and cannot be chosen. The signer
-chooses **accept**, **reject** or **skip** for each item. The default is skip. A skipped item
-sends nothing, so it comes again in the next proposal. A skip does not hide an item from
-another signer. One decision settles the whole proposal.
+An item that does not apply to the keyring, or that has a reason of more than 500 bytes, is
+shown as not valid and cannot be chosen. A proposal that ended is ignored. A proposal for
+another head than the one of the keyring is out of date, and the command says so.
 
-The client signs one version with the accepted items, in the order of the list. It refuses to
-sign when they do not apply together. If the signer signs a version and the upload fails, the
-signer signs again. The proposal stays on the server.
+The signer types `accept`, `reject` or `skip` for each item. The default is skip. A skipped
+item sends nothing, so it comes again in the next proposal. A skip does not hide an item from
+another signer. If the input ends, the command skips the other items.
+
+The command signs one version with the accepted items, in the order of the list, and sends it
+to the relays. It refuses to sign when the items do not apply together. It sends the `reject`
+frame after the version is signed, or at once when no item is accepted. If the signature
+fails, it sends nothing, and the signer starts again. The proposal stays on the server.
 
 ## 6. The review
 

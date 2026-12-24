@@ -299,3 +299,32 @@ func (s *keyStore) inGroup(k protocol.KeyID, pin protocol.Hash) bool {
 	x := s.keys[k]
 	return x != nil && x.groups[pin]
 }
+
+// mayWrite reports whether a key may sign the keyring with this pin in its head (ADR 0063): a
+// device of the user for a user keyring, and a device of an admin for an organization
+// keyring. The key must route.
+func (s *keyStore) mayWrite(k protocol.KeyID, pin protocol.Hash) bool {
+	x := s.keys[k]
+	if x == nil || x.role != protocol.RoleDevice || !x.groups[pin] {
+		return false
+	}
+	if _, ok := s.users[pin]; ok {
+		return true
+	}
+	org := s.orgs[pin]
+	if org == nil {
+		return false
+	}
+	for _, m := range org.Latest().Members {
+		u := s.users[m.User]
+		if u == nil || !m.HasRole(keyring.RoleAdmin) || !m.KeyAllowed(k) {
+			continue
+		}
+		for _, d := range u.Latest().Devices {
+			if d.Key.ID() == k {
+				return true
+			}
+		}
+	}
+	return false
+}

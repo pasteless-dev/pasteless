@@ -47,12 +47,12 @@ func seedHex(name string) string {
 
 func makeMessageVectors(t *testing.T) messageVectors {
 	v := messageVectors{
-		Comment: "Signed messages of the advisor pool (ADR 0017, ADR 0044), of the login (ADR 0046) and of the claim of an organization (ADR 0060). `job` is signed by a runner, `advice` by an advisor, `auth`, `login` and `claim` by a device. " +
+		Comment: "Signed messages of the advisor pool (ADR 0017, ADR 0044), of the login (ADR 0046) of the claim of an organization (ADR 0060) and of the rejection of proposal items (ADR 0063). `job` is signed by a runner, `advice` by an advisor, `auth`, `login`, `claim` and `proposal-reject` by a device. " +
 			"A reader opens `envelope` with `public_key` and the payload type `type`. It must accept the cases `ok` " +
 			"and refuse the cases `refused`: a bad signature, a bad payload type, or a payload that is not valid. " +
 			"A reader works in three steps: `signature` (the envelope: payload type, encoding, signature by a known key), `payload` (the message is valid) and `binding` (the message matches the signer or the job, as the next sentences say). " +
 			"A refused case has the `stage` that must refuse it, and a `why`. A reader must refuse at this stage. It does not check `why`. " +
-			"For `advice`, the reader also checks that `advice.job` is `job_hash`. For `auth`, the reader also checks that `key` is the id of the signer. For `login`, the reader also checks that the id of the key in `sign` is the id of the signer. A `claim` has no binding step: the server finds the key of the signer through the link of the device. Keys come from the seeds (ML-DSA-44). The signatures are deterministic, so that this file does not change when a test makes it again. A signer in production adds fresh random bytes (ADR 0042), and a reader only verifies a signature.",
+			"For `advice`, the reader also checks that `advice.job` is `job_hash`. For `auth`, the reader also checks that `key` is the id of the signer. For `login`, the reader also checks that the id of the key in `sign` is the id of the signer. A `claim` has no binding step: the server finds the key of the signer through the link of the device. A `proposal-reject` has no binding step in this file: a relay also checks that the pin in the message is the pin in the frame, and that the signer may sign that keyring. Keys come from the seeds (ML-DSA-44). The signatures are deterministic, so that this file does not change when a test makes it again. A signer in production adds fresh random bytes (ADR 0042), and a reader only verifies a signature.",
 		Seeds: map[string]string{"runner": seedHex("vector runner"), "advisor": seedHex("vector advisor"), "device": seedHex("vector device"), "requester": seedHex("vector requester")},
 	}
 	runner, advisor := testKey("vector runner"), testKey("vector advisor")
@@ -207,6 +207,21 @@ func makeMessageVectors(t *testing.T) messageVectors {
 	refuseAll(TypeClaim, device, dpub, goodClaim, "", append(common("a claim"), []change{
 		{"a claim with a pin that is not a hash", "the pin is not a hash", replace(`"pin":"sha256:`, `"pin":"sha256:zz`)},
 	}...))
+	// The rejection of items of a proposal (ADR 0063).
+	rb, err := Marshal(&ProposalReject{Pin: HashOf(TypeJob, []byte("a keyring")), IDs: []string{"item-1", "item-2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	goodReject := string(rb)
+	add("a rejection of proposal items", TypeProposalReject, device, dpub, goodReject, "")
+	refuse("a rejection signed by another key", TypeProposalReject, other, dpub, goodReject, stageSignature, "the signer is not the key that the reader expects", "")
+	refuseAs("a claim, read as a rejection", TypeProposalReject, TypeClaim, device, dpub, goodClaim, stageSignature, "the payload type is not the type that the reader expects", "")
+	refuseAll(TypeProposalReject, device, dpub, goodReject, "", []change{
+		{"a rejection with an unknown field", "a field that the format does not have", replace(`{"pin"`, `{"extra":1,"pin"`)},
+		{"a rejection with a pin that is not a hash", "the pin is not a hash", replace(`"pin":"sha256:`, `"pin":"sha256:zz`)},
+		{"a rejection with no id", "the list of ids is empty", replace(`["item-1","item-2"]`, `[]`)},
+		{"a rejection with an empty id", "an id is empty", replace(`"item-1"`, `""`)},
+	})
 	return v
 }
 
@@ -246,6 +261,8 @@ func TestMessageVectors(t *testing.T) {
 			m = &Login{}
 		case TypeClaim:
 			m = &Claim{}
+		case TypeProposalReject:
+			m = &ProposalReject{}
 		default:
 			t.Fatalf("%s: type %q", c.Name, c.Type)
 		}
