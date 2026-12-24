@@ -128,6 +128,11 @@ type tuiModel struct {
 	// first one is on the screen.
 	namings []*naming
 
+	// The questions `proposal` that the UI asked at its start, by ref (ADR 0063). proposals is
+	// the relays that have a proposal that has not ended, in the order of the list.
+	proposalAsked map[uint64]proposalQuestion
+	proposals     map[*link]bool
+
 	notice   string
 	noticeAt time.Time
 	err      error // the reason why the UI stops, if it is not the user
@@ -340,6 +345,7 @@ func (m *tuiModel) askOnline() {
 
 func (m *tuiModel) Init() tea.Cmd {
 	m.askOnline()
+	m.proposalAsked = m.u.sendProposalQuestions()
 	return tea.Batch(m.waitFrame(), tick())
 }
 
@@ -370,6 +376,7 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 		case m.u.addJoined(acc) && m.overlay == overlayInvite:
 			m.overlay = overlayNone
 		}
+	case f.Ref != nil && m.onProposalAnswer(f):
 	case f.Error != nil && f.Ref != nil && m.failFetch(*f.Ref, f.Error):
 	case f.Error != nil:
 		m.setNotice(fmt.Sprintf("The relay said %s: %s", f.Error.Code, f.Error.Text))
@@ -394,6 +401,25 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 	case f.Sealed != nil && f.Sealed.Type == protocol.SealedBlob && f.Ref != nil:
 		m.gotOutput(*f.Ref, f.Sealed)
 	}
+}
+
+// onProposalAnswer takes the answer to a question `proposal` that the UI asked at its start. It
+// returns false for any other frame. The header tells the user that a proposal waits.
+func (m *tuiModel) onProposalAnswer(f *protocol.Frame) bool {
+	if _, ok := m.proposalAsked[*f.Ref]; !ok || (f.Proposal == nil && f.Error == nil) {
+		return false
+	}
+	q := m.proposalAsked[*f.Ref]
+	delete(m.proposalAsked, *f.Ref)
+	if f.Proposal != nil && f.Proposal.Proposal != "" {
+		if p, err := protocol.ParseProposal(f.Proposal.Proposal); err == nil && !p.Expired(m.now()) {
+			if m.proposals == nil {
+				m.proposals = map[*link]bool{}
+			}
+			m.proposals[q.l] = true
+		}
+	}
+	return true
 }
 
 // addProgress shows the output of a running command (ADR 0058). A snapshot that is not newer than
@@ -1498,6 +1524,9 @@ func (m *tuiModel) header() string {
 		name = m.u.id.User.Latest().Name
 	}
 	left := " pasteless · " + safe(name)
+	if names := m.proposalRelays(); len(names) > 0 {
+		left += " · proposals for your keyrings at " + strings.Join(names, ", ") + ": run `pasteless proposals`"
+	}
 	right, warn := m.headerRight()
 	warnWidth := 0
 	if warn != "" {
@@ -1517,6 +1546,17 @@ func (m *tuiModel) header() string {
 		out += styleIrrev.Render(warn)
 	}
 	return out
+}
+
+// proposalRelays gives the relays that have a proposal, in the order of the list.
+func (m *tuiModel) proposalRelays() []string {
+	var names []string
+	for _, l := range m.u.links {
+		if m.proposals[l] {
+			names = append(names, l.e.String())
+		}
+	}
+	return names
 }
 
 // titleOf is how the TUI shows a runner: the name and the ID, or the ID alone

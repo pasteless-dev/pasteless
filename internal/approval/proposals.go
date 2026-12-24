@@ -36,23 +36,30 @@ type proposalAnswer struct {
 	text string
 }
 
-// askProposals sends the question for each keyring to each link, and collects the answers that come
-// in time. A relay that does not know the question or that refuses it has no proposal.
-func (u *UI) askProposals(ctx context.Context) []proposalAnswer {
-	type question struct {
-		l   *link
-		pin protocol.Hash
-	}
-	asked := map[uint64]question{}
+type proposalQuestion struct {
+	l   *link
+	pin protocol.Hash
+}
+
+// sendProposalQuestions sends the question for each keyring to each link that is up. It returns the
+// questions by their ref. A relay that refuses the question has no proposal for this device.
+func (u *UI) sendProposalQuestions() map[uint64]proposalQuestion {
+	asked := map[uint64]proposalQuestion{}
 	for _, l := range u.links {
 		for _, pin := range []protocol.Hash{u.id.User.Pin(), u.id.Org.Pin()} {
 			u.nextRef++
 			ref := u.nextRef
 			if l.send(&protocol.Frame{Ref: &ref, Proposal: &protocol.ProposalFrame{Pin: pin}}) == nil {
-				asked[ref] = question{l, pin}
+				asked[ref] = proposalQuestion{l, pin}
 			}
 		}
 	}
+	return asked
+}
+
+// askProposals asks the relays, and collects the answers that come in time.
+func (u *UI) askProposals(ctx context.Context) []proposalAnswer {
+	asked := u.sendProposalQuestions()
 	var out []proposalAnswer
 	timeout := time.After(proposalWait)
 	for len(asked) > 0 {

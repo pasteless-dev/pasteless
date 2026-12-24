@@ -270,3 +270,44 @@ func TestProposalsShowTheChangesOfMembers(t *testing.T) {
 		t.Errorf("the organization keyring changed: version %d", v)
 	}
 }
+
+// The TUI asks each relay for the proposals when it starts. A proposal that has not ended makes the header say so
+// (ADR 0063). An answer with no proposal, an error and a proposal that ended do not.
+func TestTUITellsThatAProposalWaits(t *testing.T) {
+	h := newTUIHarness(t)
+	h.link.e = relaynet.MustParseList("127.0.0.1:7777")[0]
+	h.m.Init()
+	var refs []uint64
+	for _, f := range h.frames() {
+		if f.Proposal != nil && f.Ref != nil {
+			refs = append(refs, *f.Ref)
+		}
+	}
+	if len(refs) != 2 {
+		t.Fatalf("the UI asked %d questions, want 2 (the user keyring and the organization)", len(refs))
+	}
+	text := func(expires time.Time) string {
+		p := protocol.Proposal{Base: protocol.ProposalBase{Version: 1, Hash: h.w.id.User.Head()}, Expires: expires,
+			Items: []protocol.ProposalItem{{ID: "a", Changes: json.RawMessage(`[]`)}}}
+		b, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	pin := h.w.id.User.Pin()
+	answer := func(ref uint64, p *protocol.ProposalFrame, e *protocol.ErrorFrame) {
+		h.update(h.frame(&protocol.Frame{Ref: &ref, Proposal: p, Error: e}))
+	}
+	answer(refs[0], &protocol.ProposalFrame{Pin: pin}, nil)
+	h.mustNotContain("pasteless proposals")
+	h.m.proposalAsked[refs[1]] = proposalQuestion{h.link, pin}
+	answer(refs[1], nil, &protocol.ErrorFrame{Code: protocol.ErrForbidden, Text: "no"})
+	h.mustNotContain("pasteless proposals", "The relay said")
+	h.m.proposalAsked[7] = proposalQuestion{h.link, pin}
+	answer(7, &protocol.ProposalFrame{Pin: pin, Proposal: text(h.now.Add(-time.Second))}, nil)
+	h.mustNotContain("pasteless proposals")
+	h.m.proposalAsked[8] = proposalQuestion{h.link, pin}
+	answer(8, &protocol.ProposalFrame{Pin: pin, Proposal: text(h.now.Add(time.Hour))}, nil)
+	h.mustContain("proposals for your keyrings at 127.0.0.1:7777: run `pasteless proposals`")
+}

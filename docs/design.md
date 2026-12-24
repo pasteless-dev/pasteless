@@ -1618,12 +1618,13 @@ encoding of a version, and a `reason`. The limits are 50 items, 500 bytes for a 
 `proposal` frame. The relay answers only a device that may sign the keyring: a device of the
 user for a user keyring, a device of an admin for an organization keyring. After a decision,
 the device sends a `reject` frame with the signed message `proposal-reject`. The relay checks
-the signature and the signer, and gives the ids to its host. A relay that does not know the
-question answers with an error, and the client takes it as "no proposals".
+the signature and the signer, and gives the ids to its host.
 
 **The command.** `pasteless proposals` asks each relay for the proposal of the user keyring
-and of the personal organization keyring of this device. It does nothing else: the approval
-UI does not ask for proposals yet, and the keyrings of other organizations are not covered.
+and of the personal organization keyring of this device. The keyrings of other
+organizations are not covered. The approval UI asks the same question when it starts. If a
+relay has a proposal that has not ended, the header names the relay: "proposals for your
+keyrings at RELAY: run `pasteless proposals`". The UI does not show the items itself.
 
 For each item the command shows:
 
@@ -1636,7 +1637,9 @@ For each item the command shows:
 
 An item that does not apply to the keyring, or that has a reason of more than 500 bytes, is
 shown as not valid and cannot be chosen. A proposal that ended is ignored. A proposal for
-another head than the one of the keyring is out of date, and the command says so.
+another head than the one of the keyring is out of date, and the command says so. Before it
+says so, the command reloads the keyring from the data directory once, because another program
+can have signed a version.
 
 The signer types `accept`, `reject` or `skip` for each item. The default is skip. A skipped
 item sends nothing, so it comes again in the next proposal. A skip does not hide an item from

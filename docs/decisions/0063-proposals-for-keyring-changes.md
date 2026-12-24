@@ -1,6 +1,10 @@
 # 0063. Proposals: a server suggests changes of a keyring
 Status: accepted
 Date: 2026-12-22
+Note (2026-12-24): a relay that does not know the question closes the connection, and the client
+does not handle it. The test users of the older versions update. If `base` is not the head,
+the client reloads its chain from its store, and does not ask the relay. There is no vector
+file for frames.
 
 ## Context
 A change of a keyring is a signed version. A device of the signer makes it: an admin for an
@@ -42,8 +46,7 @@ is the one of the `keyring` question and the `keyrings` frame (ADR 0053).
   refuses any other pin.
 - The relay answers only a device that may sign the keyring in its head: a device of an admin
   for an organization keyring, a device of the user for a user keyring.
-- A relay that does not know the question answers with an `error` frame. The client treats it
-  as "no proposals". A local relay and a private relay have none.
+- A local relay and a private relay have no proposal, so they answer with none.
 - The host of the relay core gives the proposal to the core with `SetProposal(pin, text)`. The
   core refuses a pin whose chain it does not hold. It keeps the text, at most 64 KB for each
   pin, and does not read it.
@@ -53,7 +56,7 @@ The text of a proposal is not trusted. The client ignores a proposal after `expi
 clock. It uses only the changes, and applies them to its own verified chain with a function
 `Preview` in `keyring`, with no signature. It shows the difference that it computed, and the
 `reason` apart. An item that does not apply to the head is invalid. If `base` is not the head,
-the client refreshes the chain once, and then drops the proposal as out of date.
+the client reloads its chain from its store once, and then drops the proposal as out of date.
 
 The signer accepts, rejects or skips each item. The client builds one version with the
 accepted items and signs it with a device of the signer. For an organization keyring, the
@@ -81,7 +84,7 @@ does not know.
 
 ## Consequences
 - **Cost in the client:** `Preview` in `keyring`, one question and two frames, one command for
-  the signer, and tests with vectors for the frames and the message.
+  the signer, and tests for the frames, and vectors for the message.
 - **Cost in the relay core:** the question, the check of the asker, the `reject` frame,
   `SetProposal` and `Config.OnReject`.
 - **Cost in a server:** a store of intents, the derivation of a proposal, and the call to
