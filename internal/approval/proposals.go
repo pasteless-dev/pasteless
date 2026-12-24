@@ -1,34 +1,13 @@
 package approval
 
 import (
-	"bufio"
-	"context"
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
-
-// proposalWait is how long `pasteless proposals` waits for the answers of the relays.
-const proposalWait = 5 * time.Second
-
-// RunProposals is `pasteless proposals`: it asks the relays for the proposals of the user keyring
-// and of the personal organization keyring, and lets the signer accept, reject or skip each item
-// (ADR 0063, design 5.15).
-func RunProposals(ctx context.Context, o Options) error {
-	u, ctx, done, err := open(ctx, o, false)
-	if err != nil {
-		return err
-	}
-	defer done()
-	if u.in == nil {
-		u.in = bufio.NewReader(u.o.In)
-	}
-	return u.proposals(ctx)
-}
 
 type proposalAnswer struct {
 	l    *link
@@ -55,48 +34,6 @@ func (u *UI) sendProposalQuestions() map[uint64]proposalQuestion {
 		}
 	}
 	return asked
-}
-
-// askProposals asks the relays, and collects the answers that come in time.
-func (u *UI) askProposals(ctx context.Context) []proposalAnswer {
-	asked := u.sendProposalQuestions()
-	var out []proposalAnswer
-	timeout := time.After(proposalWait)
-	for len(asked) > 0 {
-		select {
-		case m, ok := <-u.frames:
-			if !ok || m.f.Ref == nil {
-				continue
-			}
-			q, ok := asked[*m.f.Ref]
-			if !ok || q.l != m.from {
-				continue
-			}
-			delete(asked, *m.f.Ref)
-			if m.f.Proposal != nil && m.f.Proposal.Proposal != "" {
-				out = append(out, proposalAnswer{q.l, q.pin, m.f.Proposal.Proposal})
-			}
-		case <-timeout:
-			return out
-		case <-ctx.Done():
-			return out
-		}
-	}
-	return out
-}
-
-func (u *UI) proposals(ctx context.Context) error {
-	answers := u.askProposals(ctx)
-	if len(answers) == 0 {
-		u.printf("No relay has a proposal for your keyrings.\n")
-		return nil
-	}
-	for _, a := range answers {
-		if err := u.decideProposal(a); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // change is one line of the difference between a keyring and the keyring with an item.
@@ -126,16 +63,19 @@ type item struct {
 	invalid    string // why the item cannot be chosen
 }
 
-func (u *UI) decideProposal(a proposalAnswer) error {
+// loadProposal reads the proposal of an answer and computes the difference of each item. It
+// returns why when the proposal cannot be shown: it is not valid, it ended, or it is for another
+// head than the one of the keyring. Another program can have signed a version, so it reads the
+// keyring from the data directory once before it says that (ADR 0063).
+func (u *UI) loadProposal(a proposalAnswer) (items []*item, isUser bool, why string) {
 	p, err := protocol.ParseProposal(a.text)
 	if err != nil {
-		u.printf("The relay %s sent a proposal that is not valid: %v\n", a.l.e, err)
-		return nil
+		return nil, false, fmt.Sprintf("the relay %s sent a proposal that is not valid: %v", a.l.e, err)
 	}
 	if p.Expired(u.now()) {
-		return nil
+		return nil, false, fmt.Sprintf("the proposal of %s ended", a.l.e)
 	}
-	isUser := a.pin == u.id.User.Pin()
+	isUser = a.pin == u.id.User.Pin()
 	head := func() (int, protocol.Hash) {
 		if isUser {
 			return u.id.User.Version(), u.id.User.Head()
@@ -143,73 +83,17 @@ func (u *UI) decideProposal(a proposalAnswer) error {
 		return u.id.Org.Version(), u.id.Org.Head()
 	}
 	if v, h := head(); v != p.Base.Version || h != p.Base.Hash {
-		u.reload() // another program can have signed a version
+		u.reload()
 		if v, h = head(); v != p.Base.Version || h != p.Base.Hash {
-			u.printf("The proposal of %s is out of date: it is for version %d of the keyring, and you have version %d.\n",
+			return nil, false, fmt.Sprintf("the proposal of %s is out of date: it is for version %d of the keyring, and you have version %d",
 				a.l.e, p.Base.Version, v)
-			return nil
 		}
 	}
-	items := make([]*item, len(p.Items))
+	items = make([]*item, len(p.Items))
 	for i := range p.Items {
 		items[i] = u.preview(isUser, &p.Items[i])
 	}
-	what := "your personal organization keyring"
-	if isUser {
-		what = "your user keyring"
-	}
-	v, _ := head()
-	u.printf("\nThe relay %s proposes %d changes of %s (version %d).\n", a.l.e, len(items), what, v)
-	u.printf("The reasons are what the server wrote. The changes are what I computed.\n")
-	var accepted, rejected []*item
-	for n, it := range items {
-		u.printf("\nItem %d of %d [%s]\n  Reason (from the server): %s\n", n+1, len(items), safe(it.id), safe(it.reason))
-		if it.invalid != "" {
-			u.printf("  This item is not valid: %s\n", it.invalid)
-			continue
-		}
-		for _, c := range it.diff {
-			u.printf("%s\n", c.line())
-		}
-		ans, err := u.askItem()
-		if err != nil {
-			u.printf("\nNo answer: I skip the other items.\n")
-			break
-		}
-		switch ans {
-		case "accept":
-			accepted = append(accepted, it)
-		case "reject":
-			rejected = append(rejected, it)
-		}
-	}
-	uploaded := true
-	if len(accepted) > 0 {
-		uploaded = u.signAccepted(isUser, accepted) == nil
-	}
-	if uploaded && len(rejected) > 0 {
-		u.sendReject(a, rejected)
-	}
-	return nil
-}
-
-// askItem asks what to do with an item. The default is skip.
-func (u *UI) askItem() (string, error) {
-	for {
-		u.printf("  accept, reject or skip? [skip] ")
-		line, err := u.in.ReadString('\n')
-		if line == "" && err != nil {
-			return "", err
-		}
-		switch strings.ToLower(strings.TrimSpace(line)) {
-		case "a", "accept":
-			return "accept", nil
-		case "r", "reject":
-			return "reject", nil
-		case "", "s", "skip":
-			return "skip", nil
-		}
-	}
+	return items, isUser, ""
 }
 
 // preview computes the difference that the changes of an item make, with no signature.

@@ -1,11 +1,8 @@
 package approval
 
 import (
-	"context"
+	"crypto/mldsa"
 	"encoding/json"
-	"net"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -13,301 +10,262 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
-	"github.com/pasteless-dev/pasteless/relay"
 )
 
-var proposalNow = time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
-
-// proposalLab is a relay with a host that gives proposals, and the data directory of a user who has
-// a second device.
-type proposalLab struct {
-	t       *testing.T
-	relay   *relay.Relay
-	addr    string
-	dataDir string
-	id      *store.Identity
-	phone   *store.KeyPair
-
-	mu      sync.Mutex
-	rejects [][]string
+// proposalHarness is a TUI that has asked the relay for proposals, and a second device in its user keyring.
+type proposalHarness struct {
+	*tuiHarness
+	phone *store.KeyPair
+	refs  map[protocol.Hash]uint64 // the ref of the question for each keyring, in the last round
 }
 
-func newProposalLab(t *testing.T) *proposalLab {
+func newProposalHarness(t *testing.T) *proposalHarness {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
+	h := &proposalHarness{tuiHarness: newTUIHarness(t)}
+	h.link.e = relaynet.MustParseList("127.0.0.1:7777")[0]
+	var err error
+	if h.phone, err = store.NewKeyPair(); err != nil {
 		t.Fatal(err)
 	}
-	pl := &proposalLab{t: t, addr: l.Addr().String(), dataDir: privateDir(t)}
-	pl.relay, err = relay.New(relay.Config{Hosts: []string{pl.addr}, Logf: t.Logf, OnReject: func(pin protocol.Hash, ids []string) {
-		pl.mu.Lock()
-		defer pl.mu.Unlock()
-		pl.rejects = append(pl.rejects, append([]string{string(pin)}, ids...))
-	}})
-	if err != nil {
+	if err := h.id().ApplyUser([]keyring.UserChange{{Add: "device", Key: h.phone.SigKey(), Enc: h.phone.EncKey(), Name: "phone"}}); err != nil {
 		t.Fatal(err)
 	}
-	go func() {
-		for {
-			nc, err := l.Accept()
-			if err != nil {
-				return
-			}
-			pl.relay.Accept(nc)
+	h.m.Init()
+	h.round()
+	return h
+}
+
+// round reads the questions that the UI sent in the last round.
+func (h *proposalHarness) round() {
+	h.t.Helper()
+	h.refs = map[protocol.Hash]uint64{}
+	for _, f := range h.frames() {
+		if f.Proposal != nil && f.Ref != nil {
+			h.refs[f.Proposal.Pin] = *f.Ref
 		}
-	}()
-	t.Cleanup(func() { l.Close(); pl.relay.Close() })
-	st, err := store.Open(pl.dataDir, true)
-	if err != nil {
-		t.Fatal(err)
 	}
-	if pl.id, err = store.FirstStart(st, "alice", "laptop"); err != nil {
-		t.Fatal(err)
+	if len(h.refs) != 2 {
+		h.t.Fatalf("the UI asked %d questions, want 2 (the user keyring and the organization)", len(h.refs))
 	}
-	if pl.phone, err = store.NewKeyPair(); err != nil {
-		t.Fatal(err)
-	}
-	if err := pl.id.ApplyUser([]keyring.UserChange{{Add: "device", Key: pl.phone.SigKey(), Enc: pl.phone.EncKey(), Name: "phone"}}); err != nil {
-		t.Fatal(err)
-	}
-	// The first run makes the relay hold the chains. It has no proposal yet.
-	if out := pl.run(""); !strings.Contains(out, "No relay has a proposal") {
-		t.Fatalf("the first run printed %q", out)
-	}
-	return pl
 }
 
-// run runs `pasteless proposals` with this input, and returns what it printed.
-func (pl *proposalLab) run(in string) string {
-	pl.t.Helper()
-	out := &syncBuf{}
-	o := Options{DataDir: pl.dataDir, Relays: relaynet.MustParseList(pl.addr), In: strings.NewReader(in), Out: out,
-		Now: func() time.Time { return proposalNow }}
-	if err := RunProposals(context.Background(), o); err != nil {
-		pl.t.Fatal(err)
-	}
-	return out.String()
+// answer gives the answer of the relay for a keyring: a proposal text, or "" for none.
+func (h *proposalHarness) answer(pin protocol.Hash, text string) {
+	ref := h.refs[pin]
+	h.m.proposalAsked[ref] = proposalQuestion{h.link, pin} // a relay answers each question once: this is a new round
+	h.update(h.frame(&protocol.Frame{Ref: &ref, Proposal: &protocol.ProposalFrame{Pin: pin, Proposal: text}}))
 }
 
-// give makes a proposal for the user keyring from its head, and gives it to the relay.
-func (pl *proposalLab) give(base int, hash protocol.Hash, expires time.Time, items ...protocol.ProposalItem) {
-	pl.t.Helper()
+func (h *proposalHarness) proposal(base int, hash protocol.Hash, expires time.Time, items ...protocol.ProposalItem) string {
 	p := protocol.Proposal{Base: protocol.ProposalBase{Version: base, Hash: hash}, Items: items, Expires: expires}
 	b, err := json.Marshal(p)
 	if err != nil {
-		pl.t.Fatal(err)
+		h.t.Fatal(err)
 	}
-	if err := pl.relay.SetProposal(pl.id.User.Pin(), string(b)); err != nil {
-		pl.t.Fatal(err)
-	}
+	return string(b)
 }
 
-func (pl *proposalLab) item(id, reason string, changes ...keyring.UserChange) protocol.ProposalItem {
+func (h *proposalHarness) userProposal(expires time.Time, items ...protocol.ProposalItem) string {
+	id := h.id()
+	return h.proposal(id.User.Version(), id.User.Head(), expires, items...)
+}
+
+func (h *proposalHarness) userItem(id, reason string, changes ...keyring.UserChange) protocol.ProposalItem {
+	return h.item(id, reason, changes)
+}
+
+func (h *proposalHarness) item(id, reason string, changes any) protocol.ProposalItem {
 	b, err := json.Marshal(changes)
 	if err != nil {
-		pl.t.Fatal(err)
+		h.t.Fatal(err)
 	}
 	return protocol.ProposalItem{ID: id, Changes: b, Reason: reason}
 }
 
-func (pl *proposalLab) reload() *store.Identity {
-	st, err := store.Open(pl.dataDir, true)
-	if err != nil {
-		pl.t.Fatal(err)
+// id is the identity that the UI has now: the UI reads the keys again from the disk when it opens the proposals.
+func (h *proposalHarness) id() *store.Identity { return h.m.u.id }
+
+// keys presses each key in turn.
+func (h *proposalHarness) keys(k ...string) {
+	for _, x := range k {
+		h.key(x)
 	}
-	id, err := store.LoadIdentity(st)
-	if err != nil {
-		pl.t.Fatal(err)
-	}
-	return id
 }
 
-// The signer accepts one item, rejects another and skips the third. The client signs one version with the
-// accepted item, and the host gets the rejection (ADR 0063).
+var proposalFar = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// The header names the relay that has a proposal. The signer accepts one item, rejects another and skips the
+// third. The UI signs one version with the accepted item, and tells the relay about the rejected one (ADR 0063).
 func TestProposalsAcceptRejectSkip(t *testing.T) {
-	pl := newProposalLab(t)
+	h := newProposalHarness(t)
 	evil, err := store.NewKeyPair()
 	if err != nil {
 		t.Fatal(err)
 	}
-	pl.give(pl.id.User.Version(), pl.id.User.Head(), proposalNow.Add(time.Hour),
-		pl.item("1", "the phone is stolen \x1b[31m", keyring.UserChange{Remove: "device", Key: pl.phone.SigKey()}),
-		pl.item("2", "a new requester", keyring.UserChange{Add: "requester", Key: evil.SigKey(), Enc: evil.EncKey(), Name: "evil"}),
-		pl.item("3", "nothing", keyring.UserChange{Remove: "device", Key: evil.SigKey()}),
-		pl.item("4", "the last one", keyring.UserChange{Add: "requester", Key: evil.SigKey(), Enc: evil.EncKey(), Name: "agent"}))
-	out := pl.run("a\nr\n\ns\n")
-	for _, want := range []string{
-		"remove device phone", `\u{001B}[31m`, "add requester", "[gives authority]", "This item is not valid", "I signed version 4 with 1 accepted items", "I told the relay about 1 rejected items"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the output has no %q:\n%s", want, out)
-		}
+	h.mustNotContain("proposals for your keyrings")
+	user := h.id().User
+	v0 := user.Version()
+	h.answer(user.Pin(), h.userProposal(proposalFar,
+		h.userItem("1", "the phone is stolen \x1b[31m", keyring.UserChange{Remove: "device", Key: h.phone.SigKey()}),
+		h.userItem("2", "a new requester", keyring.UserChange{Add: "requester", Key: evil.SigKey(), Enc: evil.EncKey(), Name: "evil"}),
+		h.userItem("3", "nothing", keyring.UserChange{Remove: "device", Key: evil.SigKey()}),
+		h.userItem("4", "the last one", keyring.UserChange{Add: "requester", Key: evil.SigKey(), Enc: evil.EncKey(), Name: "agent"})))
+	h.mustContain("proposals for your keyrings at 127.0.0.1:7777: press c")
+	h.key("c")
+	h.mustContain("proposes 4 changes of your user keyring", "Item 1 of 4 [1]", "remove device phone", `\u{001B}[31m`)
+	h.key("a")
+	h.mustContain("Item 2 of 4 [2]", "add requester evil", "[gives authority]")
+	h.key("r")
+	h.mustContain("Item 3 of 4 [3]", "This item is not valid")
+	h.key("a") // an item that is not valid cannot be accepted
+	h.mustContain("Item 3 of 4 [3]")
+	h.key("s")
+	h.mustContain("Item 4 of 4 [4]", "add requester agent")
+	h.key("s")
+	h.mustNotContain("Item 4 of 4")
+	if got := h.id().User.Version(); got != v0+1 {
+		t.Fatalf("the user keyring has version %d, want %d", got, v0+1)
 	}
-	id := pl.reload()
-	if id.User.Version() != 4 {
-		t.Fatalf("the user keyring has version %d, want 4", id.User.Version())
-	}
-	for _, d := range id.User.Latest().Devices {
+	for _, d := range h.id().User.Latest().Devices {
 		if d.Name == "phone" {
 			t.Error("the phone is still a device")
 		}
 	}
-	if len(id.User.Latest().Requesters) != 0 {
-		t.Errorf("a requester was added: %+v", id.User.Latest().Requesters)
+	if len(h.id().User.Latest().Requesters) != 0 {
+		t.Errorf("a requester was added: %+v", h.id().User.Latest().Requesters)
 	}
-	waitFor(t, "the rejection", func() bool { pl.mu.Lock(); defer pl.mu.Unlock(); return len(pl.rejects) == 1 })
-	if r := pl.rejects[0]; len(r) != 2 || r[0] != string(pl.id.User.Pin()) || r[1] != "2" {
-		t.Errorf("the host got %v", r)
+	var sent, rejected bool
+	for _, f := range h.frames() {
+		switch {
+		case f.Keyrings != nil && f.Keyrings.Pin == user.Pin() && f.Keyrings.From == v0+1:
+			sent = true
+		case f.Reject != nil:
+			var m protocol.ProposalReject
+			pub, _ := h.id().Device.SigKey().PublicKey()
+			if _, err := f.Reject.Envelope.Open(&m, func(k protocol.KeyID) (*mldsa.PublicKey, bool) { return pub, k == h.id().Device.KeyID() }); err != nil {
+				t.Fatal(err)
+			}
+			rejected = len(m.IDs) == 1 && m.IDs[0] == "2" && m.Pin == user.Pin()
+		}
 	}
-}
-
-// The client marks a change that removes the device that signs. A proposal that ended, and a proposal for another
-// head, change nothing.
-func TestProposalsOwnDeviceExpiredAndOutOfDate(t *testing.T) {
-	pl := newProposalLab(t)
-	own := pl.item("1", "r", keyring.UserChange{Remove: "device", Key: pl.id.Device.SigKey()})
-	pl.give(pl.id.User.Version(), pl.id.User.Head(), proposalNow.Add(time.Hour), own)
-	if out := pl.run("s\n"); !strings.Contains(out, "[removes THIS device]") {
-		t.Errorf("no mark on the own device:\n%s", out)
-	}
-	pl.give(pl.id.User.Version(), pl.id.User.Head(), proposalNow.Add(-time.Second), own)
-	if out := pl.run("a\n"); out != "" {
-		t.Errorf("an expired proposal:\n%s", out)
-	}
-	pl.give(pl.id.User.Version()-1, pl.id.User.Head(), proposalNow.Add(time.Hour), own)
-	if out := pl.run("a\n"); !strings.Contains(out, "out of date") {
-		t.Errorf("a proposal for another head:\n%s", out)
-	}
-	if v := pl.reload().User.Version(); v != 3 {
-		t.Errorf("the keyring changed: version %d", v)
+	if !sent || !rejected {
+		t.Errorf("the UI sent the new version: %v, and the rejection of item 2: %v", sent, rejected)
 	}
 }
 
-// Accepted items that do not apply together make no version, and the client sends no rejection after a failed signature.
+// The UI marks a change that removes the device that signs. esc ends the proposal: the items that were decided count, the
+// others are skipped.
+func TestProposalsOwnDeviceAndEsc(t *testing.T) {
+	h := newProposalHarness(t)
+	user := h.id().User
+	h.answer(user.Pin(), h.userProposal(proposalFar,
+		h.userItem("1", "r", keyring.UserChange{Remove: "device", Key: h.phone.SigKey()}),
+		h.userItem("2", "r", keyring.UserChange{Remove: "device", Key: h.id().Device.SigKey()}),
+		h.userItem("3", "r", keyring.UserChange{Add: "requester", Key: h.phone.SigKey(), Enc: h.phone.EncKey(), Name: "x"})))
+	h.key("c")
+	h.key("a")
+	h.mustContain("[removes THIS device]")
+	h.key("esc")
+	h.mustNotContain("Item")
+	devices := h.id().User.Latest().Devices
+	if len(devices) != 1 || devices[0].Name == "phone" || len(h.id().User.Latest().Requesters) != 0 {
+		t.Errorf("devices: %d, requesters: %d", len(devices), len(h.id().User.Latest().Requesters))
+	}
+}
+
+// A proposal that ended does not show in the header. A proposal for another head is out of date. The signer decides
+// nothing, and the keyring does not change.
+func TestProposalsEndedAndOutOfDate(t *testing.T) {
+	h := newProposalHarness(t)
+	user := h.id().User
+	rm := h.userItem("1", "r", keyring.UserChange{Remove: "device", Key: h.phone.SigKey()})
+	h.answer(user.Pin(), h.userProposal(h.now.Add(-time.Second), rm))
+	h.mustNotContain("proposals for your keyrings")
+	h.key("c")
+	h.mustContain("ended")
+	h.answer(user.Pin(), h.proposal(user.Version()-1, user.Head(), proposalFar, rm))
+	h.mustContain("proposals for your keyrings")
+	h.key("c")
+	h.mustContain("is out of date")
+	if h.m.overlay != overlayNone {
+		t.Error("the overlay is open")
+	}
+	if got := h.id().User.Latest().Devices; len(got) != 2 {
+		t.Errorf("the keyring changed: %d devices", len(got))
+	}
+}
+
+// Accepted items that do not apply together make no version, and the UI tells the relay nothing about the others.
 func TestProposalsAcceptedItemsThatDoNotApplyTogether(t *testing.T) {
-	pl := newProposalLab(t)
-	rm := keyring.UserChange{Remove: "device", Key: pl.phone.SigKey()}
-	pl.give(pl.id.User.Version(), pl.id.User.Head(), proposalNow.Add(time.Hour),
-		pl.item("1", "a", rm), pl.item("2", "b", rm), pl.item("3", "c", keyring.UserChange{Remove: "device", Key: pl.id.Device.SigKey()}))
-	out := pl.run("a\na\nr\n")
-	if !strings.Contains(out, "I did not sign the accepted items") {
-		t.Errorf("the client signed:\n%s", out)
+	h := newProposalHarness(t)
+	user := h.id().User
+	v0 := user.Version()
+	rm := keyring.UserChange{Remove: "device", Key: h.phone.SigKey()}
+	h.answer(user.Pin(), h.userProposal(proposalFar,
+		h.userItem("1", "a", rm), h.userItem("2", "b", rm), h.userItem("3", "c", keyring.UserChange{Remove: "device", Key: h.id().Device.SigKey()})))
+	h.key("c")
+	h.keys("a", "a", "r")
+	if got := h.id().User.Version(); got != v0 {
+		t.Errorf("the keyring changed: version %d", got)
 	}
-	if v := pl.reload().User.Version(); v != 3 {
-		t.Errorf("the keyring changed: version %d", v)
-	}
-	settle := time.After(300 * time.Millisecond)
-	<-settle
-	pl.mu.Lock()
-	defer pl.mu.Unlock()
-	if len(pl.rejects) != 0 {
-		t.Errorf("the host got %v after a failed signature", pl.rejects)
+	for _, f := range h.frames() {
+		if f.Reject != nil {
+			t.Error("the UI sent a rejection after a failed signature")
+		}
 	}
 }
 
-// A proposal for the personal organization keyring: the signer accepts an advisor, and the version reaches the relay.
+// A proposal for the personal organization keyring: the signer accepts an advisor, and the version goes to the relay. The
+// changes of the members are shown, and skipped.
 func TestProposalsForTheOrganization(t *testing.T) {
-	pl := newProposalLab(t)
+	h := newProposalHarness(t)
+	org := h.id().Org
+	v0 := org.Version()
 	adv, err := store.NewKeyPair()
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := json.Marshal([]keyring.OrgChange{{Add: "advisor", Key: adv.SigKey(), Enc: adv.EncKey(), Name: "helper"}})
-	if err != nil {
-		t.Fatal(err)
+	bob := protocol.HashOf(protocol.TypeJob, []byte("bob"))
+	h.answer(org.Pin(), h.proposal(org.Version(), org.Head(), proposalFar,
+		h.item("x", "an advisor offers", []keyring.OrgChange{{Add: "advisor", Key: adv.SigKey(), Enc: adv.EncKey(), Name: "helper"}}),
+		h.item("1", "a", []keyring.OrgChange{{Add: "member", User: bob, Name: "bob", Roles: []string{"dev"}}}),
+		h.item("3", "c", []keyring.OrgChange{{Set: "roles", User: h.id().User.Pin(), Roles: []string{"admin", "dev"}}}),
+		h.item("4", "d", []keyring.OrgChange{{Set: "name", Name: "new name"}})))
+	h.key("c")
+	h.mustContain("your personal organization keyring", "add advisor helper", "[gives authority]")
+	h.key("a")
+	h.mustContain("add member bob", "with the roles [dev]")
+	h.key("s")
+	h.mustContain("roles [admin] -> [admin dev]")
+	h.key("s")
+	h.mustContain(`-> "new name"`)
+	h.key("s")
+	if got := h.id().Org.Version(); got != v0+1 {
+		t.Fatalf("the organization keyring has version %d, want %d", got, v0+1)
 	}
-	p := protocol.Proposal{Base: protocol.ProposalBase{Version: pl.id.Org.Version(), Hash: pl.id.Org.Head()}, Expires: proposalNow.Add(time.Hour),
-		Items: []protocol.ProposalItem{{ID: "x", Changes: b, Reason: "an advisor offers"}}}
-	text, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pl.relay.SetProposal(pl.id.Org.Pin(), string(text)); err != nil {
-		t.Fatal(err)
-	}
-	out := pl.run("a\n")
-	if !strings.Contains(out, "personal organization keyring") || !strings.Contains(out, "add advisor helper") || !strings.Contains(out, "[gives authority]") {
-		t.Errorf("the output:\n%s", out)
-	}
-	id := pl.reload()
-	if _, ok := id.Org.Latest().AdvisorKey(adv.SigKey().ID()); !ok {
+	if _, ok := h.id().Org.Latest().AdvisorKey(adv.SigKey().ID()); !ok {
 		t.Error("the advisor is not in the keyring")
 	}
 }
 
-// The client shows the changes of the members of an organization: a new member, new roles and a removal. The signer skips them all.
-func TestProposalsShowTheChangesOfMembers(t *testing.T) {
-	pl := newProposalLab(t)
-	bob := protocol.HashOf(protocol.TypeJob, []byte("bob"))
-	changes := func(c ...keyring.OrgChange) json.RawMessage {
-		b, err := json.Marshal(c)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}
-	me := pl.id.User.Pin()
-	p := protocol.Proposal{Base: protocol.ProposalBase{Version: pl.id.Org.Version(), Hash: pl.id.Org.Head()}, Expires: proposalNow.Add(time.Hour),
-		Items: []protocol.ProposalItem{
-			{ID: "1", Reason: "a", Changes: changes(keyring.OrgChange{Add: "member", User: bob, Name: "bob", Roles: []string{"dev"}})},
-			{ID: "2", Reason: "b", Changes: changes(keyring.OrgChange{Add: "member", User: bob, Name: "bob", Roles: []string{"dev"}}, keyring.OrgChange{Remove: "member", User: bob})},
-			{ID: "3", Reason: "c", Changes: changes(keyring.OrgChange{Set: "roles", User: me, Roles: []string{"admin", "dev"}})},
-			{ID: "4", Reason: "d", Changes: changes(keyring.OrgChange{Set: "name", Name: "new name"})},
-		}}
-	text, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := pl.relay.SetProposal(pl.id.Org.Pin(), string(text)); err != nil {
-		t.Fatal(err)
-	}
-	out := pl.run("s\ns\ns\ns\n")
-	for _, want := range []string{"add member bob", "with the roles [dev]", "roles [admin] -> [admin dev]", `name: "`, `-> "new name"`} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the output has no %q:\n%s", want, out)
-		}
-	}
-	if v := pl.reload().Org.Version(); v != pl.id.Org.Version() {
-		t.Errorf("the organization keyring changed: version %d", v)
-	}
-}
-
-// The TUI asks each relay for the proposals when it starts. A proposal that has not ended makes the header say so
-// (ADR 0063). An answer with no proposal, an error and a proposal that ended do not.
-func TestTUITellsThatAProposalWaits(t *testing.T) {
-	h := newTUIHarness(t)
-	h.link.e = relaynet.MustParseList("127.0.0.1:7777")[0]
-	h.m.Init()
-	var refs []uint64
+// The UI asks again every 30 seconds. An answer replaces what the UI knew: the header goes away when the relay has no
+// proposal any more.
+func TestProposalsArePolled(t *testing.T) {
+	h := newProposalHarness(t)
+	user := h.id().User
+	rm := h.userItem("1", "r", keyring.UserChange{Remove: "device", Key: h.phone.SigKey()})
+	h.answer(user.Pin(), h.userProposal(proposalFar, rm))
+	h.mustContain("proposals for your keyrings")
+	h.now = h.now.Add(proposalPoll - time.Second)
+	h.update(tickMsg(h.now))
 	for _, f := range h.frames() {
-		if f.Proposal != nil && f.Ref != nil {
-			refs = append(refs, *f.Ref)
+		if f.Proposal != nil {
+			t.Fatal("the UI asked before the time")
 		}
 	}
-	if len(refs) != 2 {
-		t.Fatalf("the UI asked %d questions, want 2 (the user keyring and the organization)", len(refs))
-	}
-	text := func(expires time.Time) string {
-		p := protocol.Proposal{Base: protocol.ProposalBase{Version: 1, Hash: h.w.id.User.Head()}, Expires: expires,
-			Items: []protocol.ProposalItem{{ID: "a", Changes: json.RawMessage(`[]`)}}}
-		b, err := json.Marshal(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	pin := h.w.id.User.Pin()
-	answer := func(ref uint64, p *protocol.ProposalFrame, e *protocol.ErrorFrame) {
-		h.update(h.frame(&protocol.Frame{Ref: &ref, Proposal: p, Error: e}))
-	}
-	answer(refs[0], &protocol.ProposalFrame{Pin: pin}, nil)
-	h.mustNotContain("pasteless proposals")
-	h.m.proposalAsked[refs[1]] = proposalQuestion{h.link, pin}
-	answer(refs[1], nil, &protocol.ErrorFrame{Code: protocol.ErrForbidden, Text: "no"})
-	h.mustNotContain("pasteless proposals", "The relay said")
-	h.m.proposalAsked[7] = proposalQuestion{h.link, pin}
-	answer(7, &protocol.ProposalFrame{Pin: pin, Proposal: text(h.now.Add(-time.Second))}, nil)
-	h.mustNotContain("pasteless proposals")
-	h.m.proposalAsked[8] = proposalQuestion{h.link, pin}
-	answer(8, &protocol.ProposalFrame{Pin: pin, Proposal: text(h.now.Add(time.Hour))}, nil)
-	h.mustContain("proposals for your keyrings at 127.0.0.1:7777: run `pasteless proposals`")
+	h.now = h.now.Add(2 * time.Second)
+	h.update(tickMsg(h.now))
+	h.round()
+	h.answer(user.Pin(), "")
+	h.mustNotContain("proposals for your keyrings")
 }

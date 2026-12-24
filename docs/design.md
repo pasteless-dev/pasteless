@@ -1620,13 +1620,14 @@ user for a user keyring, a device of an admin for an organization keyring. After
 the device sends a `reject` frame with the signed message `proposal-reject`. The relay checks
 the signature and the signer, and gives the ids to its host.
 
-**The command.** `pasteless proposals` asks each relay for the proposal of the user keyring
-and of the personal organization keyring of this device. The keyrings of other
-organizations are not covered. The approval UI asks the same question when it starts. If a
-relay has a proposal that has not ended, the header names the relay: "proposals for your
-keyrings at RELAY: run `pasteless proposals`". The UI does not show the items itself.
+**The approval UI.** The UI asks each relay for the proposals of the user keyring and of the
+personal organization keyring when it starts, and every 30 seconds while it runs. An answer
+replaces what the UI knew from this relay about this keyring. When a relay has a proposal that
+has not ended, the header names the relay: "proposals for your keyrings at RELAY: press c".
+The header goes away when the relay has no proposal any more. The keyrings of other
+organizations are not covered.
 
-For each item the command shows:
+The key `c` opens the proposals, one proposal after the other. For each item the UI shows:
 
 - the difference between the keyring and the keyring with the changes, that the client
   computed;
@@ -1636,19 +1637,20 @@ For each item the command shows:
   advisor or admin role. A change that removes the device that signs has its own mark.
 
 An item that does not apply to the keyring, or that has a reason of more than 500 bytes, is
-shown as not valid and cannot be chosen. A proposal that ended is ignored. A proposal for
-another head than the one of the keyring is out of date, and the command says so. Before it
-says so, the command reloads the keyring from the data directory once, because another program
-can have signed a version.
+shown as not valid and cannot be chosen: the key `s` goes on. A proposal that ended is not
+shown. A proposal for another head than the one of the keyring is out of date, and the UI says
+so. Before it says so, the UI reads the keyring from the data directory once, because another
+program can have signed a version.
 
-The signer types `accept`, `reject` or `skip` for each item. The default is skip. A skipped
-item sends nothing, so it comes again in the next proposal. A skip does not hide an item from
-another signer. If the input ends, the command skips the other items.
+The signer presses `a` to accept, `r` to reject or `s` to skip each item. A skipped item sends
+nothing, so it comes again in the next proposal. A skip does not hide an item from another
+signer. The key `esc` ends the proposal: the items that were not decided are skipped.
 
-The command signs one version with the accepted items, in the order of the list, and sends it
-to the relays. It refuses to sign when the items do not apply together. It sends the `reject`
-frame after the version is signed, or at once when no item is accepted. If the signature
-fails, it sends nothing, and the signer starts again. The proposal stays on the server.
+When the last item is decided, the UI signs one version with the accepted items, in the order of
+the list, and sends it to the relays. It refuses to sign when the items do not apply together.
+It sends the `reject` frame after the version is signed, or at once when no item is accepted. If
+the signature fails, it sends nothing, and the signer starts again. The proposal stays on the
+server.
 
 ## 6. The review
 
