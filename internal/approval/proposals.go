@@ -1,6 +1,7 @@
 package approval
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -109,6 +110,9 @@ func (u *UI) preview(isUser bool, p *protocol.ProposalItem) *item {
 			var st *keyring.UserState
 			if st, err = u.id.User.Preview(ch...); err == nil {
 				it.user, it.diff = ch, diffUser(u.id.User.Latest(), st, u.id.Device.SigKey())
+				if len(it.diff) == 0 {
+					err = errors.New("the item shows no change")
+				}
 			}
 		}
 		if err != nil {
@@ -121,6 +125,9 @@ func (u *UI) preview(isUser bool, p *protocol.ProposalItem) *item {
 		var st *keyring.OrgState
 		if st, err = u.id.Org.Preview(ch...); err == nil {
 			it.org, it.diff = ch, diffOrg(u.id.Org.Latest(), st)
+			if len(it.diff) == 0 {
+				err = errors.New("the item shows no change")
+			}
 		}
 	}
 	if err != nil {
@@ -242,9 +249,17 @@ func diffOrg(old, now *keyring.OrgState) []change {
 		switch {
 		case !ok:
 			out = append(out, change{text: fmt.Sprintf("add member %s (%s) with the roles %s", safe(m.Name), m.User, roles(m.Roles)), authority: true})
-		case !slices.Equal(o.Roles, m.Roles) || !slices.Equal(o.Excluded, m.Excluded):
-			out = append(out, change{text: fmt.Sprintf("member %s (%s): roles %s -> %s", safe(m.Name), m.User, roles(o.Roles), roles(m.Roles)),
-				authority: m.HasRole(keyring.RoleAdmin) && !o.HasRole(keyring.RoleAdmin)})
+		default:
+			who := fmt.Sprintf("member %s (%s)", safe(m.Name), m.User)
+			if !slices.Equal(o.Roles, m.Roles) {
+				out = append(out, change{text: fmt.Sprintf("%s: roles %s -> %s", who, roles(o.Roles), roles(m.Roles)),
+					authority: m.HasRole(keyring.RoleAdmin) && !o.HasRole(keyring.RoleAdmin)})
+			}
+			for _, k := range m.Excluded {
+				if !slices.Contains(o.Excluded, k) {
+					out = append(out, change{text: fmt.Sprintf("%s: the organization refuses the key %s", who, safe(string(k.ID())))})
+				}
+			}
 		}
 	}
 	for _, m := range old.Members {
@@ -260,8 +275,10 @@ func diffOrg(old, now *keyring.OrgState) []change {
 		nr[r.Key] = r.Name
 	}
 	for _, k := range sortedSigKeys(nr) {
-		if _, ok := or[k]; !ok {
+		if name, ok := or[k]; !ok {
 			out = append(out, change{text: "add runner " + titleWithID(string(k.ID()), nr[k]), authority: true})
+		} else if name != nr[k] {
+			out = append(out, change{text: fmt.Sprintf("runner %s: name %q -> %q", safe(string(k.ID())), safe(name), safe(nr[k]))})
 		}
 	}
 	for _, k := range sortedSigKeys(or) {
