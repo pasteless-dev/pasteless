@@ -226,11 +226,12 @@ func (l *lab) run(ctx context.Context, o Options) error {
 		return err
 	}
 	m.width, m.height = 160, 100
+	cmd := m.Init() // Bubble Tea calls Init before it runs the model: no key can come before it ends
 	d := &tuiDriver{m: m}
 	l.mu.Lock()
 	l.d = d
 	l.mu.Unlock()
-	d.run(m.Init())
+	d.run(cmd)
 	<-ctx.Done()
 	return nil
 }
