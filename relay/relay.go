@@ -120,6 +120,12 @@ type Config struct {
 	// must be fast and safe for concurrent use. It can call Block and Unblock, and
 	// no other method of the relay. With a nil OnRequest, the relay does nothing.
 	OnRequest func(env string)
+	// OnReject is called when a device that may sign a keyring rejects items of its proposal
+	// (ADR 0063). The relay has checked the signature and the signer. The message has no effect
+	// on the keyring: the hook decides what to do with it, and may ignore it. The relay holds no
+	// lock when it calls the hook. The hook must be fast and safe for concurrent use, and must
+	// not call the relay. With a nil OnReject, the relay drops the message.
+	OnReject func(pin protocol.Hash, ids []string)
 }
 
 // Relay is a relay.
@@ -128,6 +134,7 @@ type Relay struct {
 	logf      func(string, ...any)
 	allowPin  func(protocol.Hash) bool
 	onRequest func(env string)
+	onReject  func(pin protocol.Hash, ids []string)
 	blocked   atomic.Bool // Block was called (ADR 0061)
 
 	mu       sync.Mutex
@@ -137,6 +144,7 @@ type Relay struct {
 	runners  map[string]*conn // environment ID -> runner
 	keys     *keyStore
 	policies map[policyKey]protocol.PolicyFrame
+	proposal map[protocol.Hash]string // the proposal of each keyring (ADR 0063)
 	closed   bool
 	wg       sync.WaitGroup
 }
@@ -163,8 +171,9 @@ func New(cfg Config) (*Relay, error) {
 	}
 	keys := newKeyStore()
 	keys.allowMembers, keys.routes = cfg.AllowMembers, cfg.Routes
-	return &Relay{hosts: hosts, logf: logf, allowPin: cfg.AllowPin, onRequest: cfg.OnRequest,
-		conns: map[uint64]*conn{}, runners: map[string]*conn{},
+	return &Relay{hosts: hosts, logf: logf, allowPin: cfg.AllowPin, onRequest: cfg.OnRequest, onReject: cfg.OnReject,
+		proposal: map[protocol.Hash]string{},
+		conns:    map[uint64]*conn{}, runners: map[string]*conn{},
 		keys:     keys,
 		policies: map[policyKey]protocol.PolicyFrame{}}, nil
 }
@@ -177,6 +186,31 @@ func (r *Relay) Block() { r.blocked.Store(true) }
 
 // Unblock makes the relay forward requests again (ADR 0061). A hook can call it.
 func (r *Relay) Unblock() { r.blocked.Store(false) }
+
+// SetProposal gives the relay the proposal of a keyring: the text of a protocol.Proposal
+// (ADR 0063). The relay keeps the text for the pin, and does not read it. An empty text
+// removes the proposal. A caller sets a new proposal when the keyring moves. SetProposal
+// returns an error when the relay holds no chain with this pin, or when the text is too large
+// for a frame. A hook must not call SetProposal.
+func (r *Relay) SetProposal(pin protocol.Hash, text string) error {
+	f := &protocol.Frame{Proposal: &protocol.ProposalFrame{Pin: pin, Proposal: text}}
+	if _, err := f.Line(); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, user := r.keys.users[pin]
+	_, org := r.keys.orgs[pin]
+	if !user && !org {
+		return errNoChain
+	}
+	if text == "" {
+		delete(r.proposal, pin)
+	} else {
+		r.proposal[pin] = text
+	}
+	return nil
+}
 
 // Refresh builds the index of keys again and closes each connection whose key
 // left, as a new version does (ADR 0049). The caller calls it after it changes
@@ -657,6 +691,10 @@ func (r *Relay) route(from *conn, f *protocol.Frame) {
 		r.storePolicy(*f.Policy)
 	case protocol.KindKeyring:
 		r.answerKeyring(from, f)
+	case protocol.KindProposal:
+		r.answerProposal(from, f)
+	case protocol.KindReject:
+		r.reject(from, f)
 	case protocol.KindReady:
 		r.mu.Lock()
 		from.busy, from.idleSince = false, time.Now()
@@ -924,5 +962,41 @@ func (r *Relay) answerKeyring(to *conn, f *protocol.Frame) {
 		}
 		frame.Keyrings.More = true
 		to.send(frame)
+	}
+}
+
+// answerProposal answers `proposal` for a device that may sign the keyring (ADR 0063).
+func (r *Relay) answerProposal(to *conn, f *protocol.Frame) {
+	pin := f.Proposal.Pin
+	r.mu.Lock()
+	ok := r.keys.mayWrite(to.key, pin)
+	text := r.proposal[pin]
+	r.mu.Unlock()
+	if !ok {
+		to.sendError(f.Ref, protocol.ErrForbidden, "this key may not sign the keyring")
+		return
+	}
+	to.send(&protocol.Frame{Ref: f.Ref, Proposal: &protocol.ProposalFrame{Pin: pin, Proposal: text}})
+}
+
+// reject checks a `reject` frame and gives its message to Config.OnReject (ADR 0063).
+func (r *Relay) reject(from *conn, f *protocol.Frame) {
+	rj := f.Reject
+	r.mu.Lock()
+	info := r.keys.keys[from.key]
+	ok := r.keys.mayWrite(from.key, rj.Pin)
+	r.mu.Unlock()
+	if !ok {
+		from.sendError(f.Ref, protocol.ErrForbidden, "this key may not sign the keyring")
+		return
+	}
+	var m protocol.ProposalReject
+	_, err := rj.Envelope.Open(&m, func(k protocol.KeyID) (*mldsa.PublicKey, bool) { return info.pub, k == from.key })
+	if err != nil || m.Pin != rj.Pin {
+		from.sendError(f.Ref, protocol.ErrBadSignature, "the message is not signed by this key for this keyring")
+		return
+	}
+	if r.onReject != nil {
+		r.onReject(m.Pin, m.IDs)
 	}
 }

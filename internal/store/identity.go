@@ -182,6 +182,31 @@ func (id *Identity) AddLocalAdvisor(name string, key *mldsa.PublicKey, x hpke.Pu
 	return id.Store.SaveOrgChain(id.Org)
 }
 
+// ApplyUser signs a version of the user keyring with these changes, and keeps it (ADR 0063).
+func (id *Identity) ApplyUser(changes []keyring.UserChange) error {
+	v, err := id.User.Propose(id.Device.Signer(), changes...)
+	if err != nil {
+		return err
+	}
+	if err := id.User.Append(v); err != nil {
+		return err
+	}
+	return id.Store.SaveUserChain(id.User)
+}
+
+// ApplyOrg signs a version of the personal organization keyring with these changes, and keeps
+// it (ADR 0063).
+func (id *Identity) ApplyOrg(changes []keyring.OrgChange) error {
+	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(), changes...)
+	if err != nil {
+		return err
+	}
+	if err := id.Org.Append(v, id.lookup); err != nil {
+		return err
+	}
+	return id.Store.SaveOrgChain(id.Org)
+}
+
 // SetName sets the name of the runner of this environment ID in the
 // personal organization (ADR 0038). An empty name removes it.
 func (id *Identity) SetName(env, name string) error {
