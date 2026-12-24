@@ -1,5 +1,5 @@
 # 0063. Proposals: a server suggests changes of a keyring
-Status: proposed
+Status: accepted
 Date: 2026-12-22
 
 ## Context
