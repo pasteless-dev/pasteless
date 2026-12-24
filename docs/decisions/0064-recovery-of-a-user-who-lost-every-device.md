@@ -6,7 +6,7 @@ Date: 2026-12-22
 A user who lost every device cannot sign a version of the user keyring. The user makes a
 new user keyring with a new pin. The organizations still list the old pin as a member.
 
-A server can help with proposals of keyring changes: it knows the organizations that it holds,
+A server can help with proposals of keyring changes (ADR 0063): it knows the organizations that it holds,
 and it can tell an admin to remove the old pin and to add the new one. But the server knows
 only one fact: the same account uploaded the new pin. An attacker who takes over the account,
 for example through its email, can make the same upload. Thus a proposal that adds the new
