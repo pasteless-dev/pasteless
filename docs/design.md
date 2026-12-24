@@ -1636,8 +1636,8 @@ The key `c` opens the proposals, one proposal after the other. For each item the
 - a mark on each change that gives authority: a new device, requester, member, runner,
   advisor or admin role. A change that removes the device that signs has its own mark.
 
-An item that does not apply to the keyring, or that has a reason of more than 500 bytes, is
-shown as not valid and cannot be chosen: the key `s` goes on. A proposal that ended is not
+An item that does not apply to the keyring, that shows no change, or that has a reason of more
+than 500 bytes, is shown as not valid and cannot be chosen: the key `s` goes on. A proposal that ended is not
 shown. A proposal for another head than the one of the keyring is out of date, and the UI says
 so. Before it says so, the UI reads the keyring from the data directory once, because another
 program can have signed a version.

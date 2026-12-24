@@ -269,3 +269,23 @@ func TestProposalsArePolled(t *testing.T) {
 	h.answer(user.Pin(), "")
 	h.mustNotContain("proposals for your keyrings")
 }
+
+// Every item shows a line for each change. A rename of a runner and an exclusion show a line, and an item that changes
+// nothing is not valid.
+func TestProposalsShowEveryChange(t *testing.T) {
+	h := newProposalHarness(t)
+	org := h.id().Org
+	runner := org.Latest().Runners[0].Key
+	self := h.id().User.Pin()
+	h.answer(org.Pin(), h.proposal(org.Version(), org.Head(), proposalFar,
+		h.item("1", "r", []keyring.OrgChange{{Set: "name", Key: runner, Name: "renamed"}}),
+		h.item("2", "r", []keyring.OrgChange{{Add: "exclusion", User: self, Key: h.phone.SigKey()}}),
+		h.item("3", "r", []keyring.OrgChange{{Set: "name", Name: org.Latest().Name}})))
+	h.key("c")
+	h.mustContain(`name "`, `-> "renamed"`)
+	h.key("s")
+	h.mustContain("the organization refuses the key")
+	h.mustNotContain("roles [")
+	h.key("s")
+	h.mustContain("This item is not valid", "shows no change")
+}
