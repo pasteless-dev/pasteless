@@ -289,3 +289,18 @@ func TestProposalsShowEveryChange(t *testing.T) {
 	h.key("s")
 	h.mustContain("This item is not valid", "shows no change")
 }
+
+// A change of the organizations that the user trusts shows a line, and trusting one gives authority.
+func TestProposalsShowTheOrganizationsOfAUser(t *testing.T) {
+	h := newProposalHarness(t)
+	user := h.id().User
+	other := protocol.HashOf(protocol.TypeJob, []byte("other"))
+	h.answer(user.Pin(), h.userProposal(proposalFar,
+		h.userItem("1", "r", keyring.UserChange{Add: "org", Pin: other, Name: "acme"}),
+		h.userItem("2", "r", keyring.UserChange{Remove: "org", Pin: h.id().Org.Pin()})))
+	h.key("c")
+	h.mustContain("trust organization acme", "[gives authority]")
+	h.key("a")
+	h.mustContain("stop trusting organization")
+	h.mustNotContain("not valid")
+}

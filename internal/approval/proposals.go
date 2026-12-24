@@ -228,6 +228,22 @@ func diffUser(old, now *keyring.UserState, self protocol.SigKey) []change {
 			}
 		}
 	}
+	oo := map[protocol.Hash]string{}
+	for _, o := range old.Orgs {
+		oo[o.Pin] = o.Name
+	}
+	no := map[protocol.Hash]string{}
+	for _, o := range now.Orgs {
+		no[o.Pin] = o.Name
+		if _, ok := oo[o.Pin]; !ok {
+			out = append(out, change{text: fmt.Sprintf("trust organization %s (%s)", safe(o.Name), o.Pin), authority: true})
+		}
+	}
+	for _, o := range old.Orgs {
+		if _, ok := no[o.Pin]; !ok {
+			out = append(out, change{text: fmt.Sprintf("stop trusting organization %s (%s)", safe(o.Name), o.Pin)})
+		}
+	}
 	return out
 }
 
