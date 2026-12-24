@@ -37,6 +37,12 @@
 //     Unblock, and no other method of the relay. While the relay is blocked, it
 //     refuses each request with `forbidden` and protocol.TextRequestsBlocked, for
 //     all the organizations that it serves. It forwards everything else.
+//   - A server that makes proposals of keyring changes calls SetProposal, and sets
+//     Config.OnReject (ADR 0063). The relay keeps the text of a proposal for a pin that
+//     it holds, does not read it, and answers the `proposal` question of a device that may
+//     sign the keyring. It checks a `reject` frame and gives its ids to OnReject. The relay
+//     holds the old text until the caller sets a new one, or sets an empty one, so the caller
+//     sets a new proposal each time that the keyring moves.
 //   - The relay keeps nothing on disk. The caller stores each organization chain
 //     and the user chain of each signer of its versions. It reads a chain with a
 //     `keyring` frame, on a connection that has no proven key and has sent
