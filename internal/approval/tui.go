@@ -61,6 +61,7 @@ const (
 	overlayInvite
 	overlayLog
 	overlayModel
+	overlayProposals
 )
 
 type inviteStage int
@@ -129,9 +130,12 @@ type tuiModel struct {
 	namings []*naming
 
 	// The questions `proposal` that the UI asked at its start, by ref (ADR 0063). proposals is
-	// the relays that have a proposal that has not ended, in the order of the list.
+	// the proposals that the relays gave, and the overlay that decides them (ADR 0063).
 	proposalAsked map[uint64]proposalQuestion
-	proposals     map[*link]bool
+	proposalAt    time.Time // when the UI asked the last time
+	proposalList  []proposalAnswer
+	proposalQueue []proposalAnswer
+	pv            *proposalView
 
 	notice   string
 	noticeAt time.Time
@@ -345,7 +349,7 @@ func (m *tuiModel) askOnline() {
 
 func (m *tuiModel) Init() tea.Cmd {
 	m.askOnline()
-	m.proposalAsked = m.u.sendProposalQuestions()
+	m.askProposals()
 	return tea.Batch(m.waitFrame(), tick())
 }
 
@@ -401,25 +405,6 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 	case f.Sealed != nil && f.Sealed.Type == protocol.SealedBlob && f.Ref != nil:
 		m.gotOutput(*f.Ref, f.Sealed)
 	}
-}
-
-// onProposalAnswer takes the answer to a question `proposal` that the UI asked at its start. It
-// returns false for any other frame. The header tells the user that a proposal waits.
-func (m *tuiModel) onProposalAnswer(f *protocol.Frame) bool {
-	if _, ok := m.proposalAsked[*f.Ref]; !ok || (f.Proposal == nil && f.Error == nil) {
-		return false
-	}
-	q := m.proposalAsked[*f.Ref]
-	delete(m.proposalAsked, *f.Ref)
-	if f.Proposal != nil && f.Proposal.Proposal != "" {
-		if p, err := protocol.ParseProposal(f.Proposal.Proposal); err == nil && !p.Expired(m.now()) {
-			if m.proposals == nil {
-				m.proposals = map[*link]bool{}
-			}
-			m.proposals[q.l] = true
-		}
-	}
-	return true
 }
 
 // addProgress shows the output of a running command (ADR 0058). A snapshot that is not newer than
@@ -774,6 +759,9 @@ func (m *tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case tickMsg:
 		m.askOnline()
+		if m.now().Sub(m.proposalAt) >= proposalPoll {
+			m.askProposals()
+		}
 		if m.notice != "" && m.now().Sub(m.noticeAt) > 8*time.Second {
 			m.notice = ""
 		}
@@ -869,6 +857,9 @@ func (m *tuiModel) onKey(k tea.KeyPressMsg) (quit bool, cmd tea.Cmd) {
 	case overlayModel:
 		m.modelKey(key)
 		return false, nil
+	case overlayProposals:
+		m.proposalKey(key)
+		return false, nil
 	}
 	switch key {
 	case "q":
@@ -906,6 +897,8 @@ func (m *tuiModel) onKey(k tea.KeyPressMsg) (quit bool, cmd tea.Cmd) {
 	case "w":
 		m.u.reload()
 		m.overlay, m.scroll = overlayWho, 0
+	case "c":
+		m.openProposals()
 	case "?":
 		m.overlay = overlayHelp
 	default:
@@ -1399,6 +1392,7 @@ func helpLines() []string {
 		"  l            the decisions that the UI made by advice",
 		"  w            who is in your keyrings, and which runners are online",
 		"  i            invite a sandbox, a device or a runner",
+		"  c            the changes of your keyrings that a relay proposes (the header tells when there are some)",
 		"  ?            this help",
 		"  q            quit (a request that waits is not decided: it waits at its runner)",
 		"",
@@ -1465,6 +1459,12 @@ func (m *tuiModel) bodyLines() []string {
 		return m.logLines()
 	case overlayModel:
 		return m.modelLines()
+	case overlayProposals:
+		var out []string
+		for _, line := range m.proposalLines() {
+			out = append(out, wrap(line, w, "    ")...)
+		}
+		return out
 	case overlayInvite:
 		var out []string
 		for _, line := range m.inviteLines() {
@@ -1524,9 +1524,7 @@ func (m *tuiModel) header() string {
 		name = m.u.id.User.Latest().Name
 	}
 	left := " pasteless · " + safe(name)
-	if names := m.proposalRelays(); len(names) > 0 {
-		left += " · proposals for your keyrings at " + strings.Join(names, ", ") + ": run `pasteless proposals`"
-	}
+	left += m.proposalHeader()
 	right, warn := m.headerRight()
 	warnWidth := 0
 	if warn != "" {
@@ -1546,17 +1544,6 @@ func (m *tuiModel) header() string {
 		out += styleIrrev.Render(warn)
 	}
 	return out
-}
-
-// proposalRelays gives the relays that have a proposal, in the order of the list.
-func (m *tuiModel) proposalRelays() []string {
-	var names []string
-	for _, l := range m.u.links {
-		if m.proposals[l] {
-			names = append(names, l.e.String())
-		}
-	}
-	return names
 }
 
 // titleOf is how the TUI shows a runner: the name and the ID, or the ID alone
@@ -1682,6 +1669,8 @@ func (m *tuiModel) keysLine() string {
 		k = append(k, "esc back")
 	case overlayModel:
 		k = append(k, "up/down choose", "enter start the advisor", "esc back")
+	case overlayProposals:
+		k = append(k, "a accept", "r reject", "s skip", "esc end")
 	case overlayHelp:
 		k = append(k, "any key: back")
 	}

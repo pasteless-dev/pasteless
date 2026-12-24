@@ -83,8 +83,8 @@ does not know.
 - The protocol says nothing about which events make intents. That is the choice of the server.
 
 ## Consequences
-- **Cost in the client:** `Preview` in `keyring`, one question and two frames, one command for
-  the signer, and tests for the frames, and vectors for the message.
+- **Cost in the client:** `Preview` in `keyring`, one question and two frames, one view in
+  the approval UI for the signer, and tests for the frames, and vectors for the message.
 - **Cost in the relay core:** the question, the check of the asker, the `reject` frame,
   `SetProposal` and `Config.OnReject`.
 - **Cost in a server:** a store of intents, the derivation of a proposal, and the call to

@@ -46,8 +46,6 @@ func main() {
 		runLogin(os.Args[2:])
 	case "name":
 		runName(os.Args[2:])
-	case "proposals":
-		runProposals(os.Args[2:])
 	case "advise":
 		runAdvise(os.Args[2:])
 	case "advisor":
@@ -65,16 +63,15 @@ const usageText = `usage: pasteless [--data-dir DIR]
 With no command, pasteless is the approval UI. Press ? in it for the keys.
 
 Commands (pasteless COMMAND --help lists the flags of a command):
-  invite    make an invite for a requester, a device, a runner or an advisor, and wait for the join
-  join      join this machine to your keyring, with an invite string
-  login     link this device to your account on the server
-  proposals read what a server suggests for your keyrings, and accept, reject or skip each item
-  serve     run a runner for an environment
-  advisor   run an advisor: it gives advice on the requests of the runners of your organization
-  advise    an advice command that asks a model through the OpenAI chat API, for pasteless advisor
-  name      set the name of a runner, or remove it
-  relay     run the relay that connects the programs of this machine
-  pins      write the pins of your keyrings, for pasteless relay --allow-pin on another host
+  invite   make an invite for a requester, a device, a runner or an advisor, and wait for the join
+  join     join this machine to your keyring, with an invite string
+  login    link this device to your account on the server
+  serve    run a runner for an environment
+  advisor  run an advisor: it gives advice on the requests of the runners of your organization
+  advise   an advice command that asks a model through the OpenAI chat API, for pasteless advisor
+  name     set the name of a runner, or remove it
+  relay    run the relay that connects the programs of this machine
+  pins     write the pins of your keyrings, for pasteless relay --allow-pin on another host
 `
 
 func usage() {
