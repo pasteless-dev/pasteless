@@ -206,16 +206,17 @@ func readPublic(path string) (*publicFile, error) {
 // addRunner adds a runner to the personal organization (design 5.9), and
 // publishes the new version and the policy. The admin gives the name (ADR 0048).
 func (u *UI) addRunner(p *publicFile, name string) error {
-	pub, err := p.Signing.PublicKey()
+	// The key of the runner is in the store of this user: it signs the proof (ADR 0065).
+	rd, err := u.st.Runner(string(p.Signing.ID()))
 	if err != nil {
 		return err
 	}
-	x, err := p.Encryption.PublicKey()
+	key, err := rd.Key()
 	if err != nil {
 		return err
 	}
 	have := u.id.Org.Version()
-	if err := u.id.AddLocalRunner(name, pub, x); err != nil {
+	if err := u.id.AddLocalRunner(name, key); err != nil {
 		return fmt.Errorf("the runner %s was not added: %w", p.Signing.ID(), err)
 	}
 	return u.publishOrg(u.id, u.broadcast, have)
@@ -361,9 +362,8 @@ func (u *UI) startAdvisor(ctx context.Context, model string) (func(), error) {
 	if h, err := os.Hostname(); err == nil && h != "" {
 		name = h
 	}
-	pub, x := key.PublicKeys()
 	have := u.id.Org.Version()
-	if err := u.id.AddLocalAdvisor(name, pub, x); err != nil {
+	if err := u.id.AddLocalAdvisor(name, key); err != nil {
 		return nil, fmt.Errorf("the advisor was not added: %w", err)
 	}
 	if err := u.publishOrg(u.id, u.broadcast, have); err != nil {

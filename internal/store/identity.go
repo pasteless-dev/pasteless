@@ -137,18 +137,40 @@ func (id *Identity) OrgRef() protocol.KeyringRef {
 	return protocol.KeyringRef{Pin: id.Org.Pin(), Version: id.Org.Version()}
 }
 
-// AddLocalRunner adds a runner to the personal organization (design 5.9), and signs the default
-// policy for its environment. The ID of the environment is the key ID of the runner (ADR 0048).
+// AddLocalRunner adds a runner whose key is in this store. The key signs the proof of ADR 0065.
+// See AddRunner.
+func (id *Identity) AddLocalRunner(name string, k *KeyPair) error {
+	proof, err := keyring.Prove(k.Signer(), "runner", id.Org.Pin())
+	if err != nil {
+		return err
+	}
+	pub, x := k.PublicKeys()
+	return id.AddRunner(name, pub, x, proof)
+}
+
+// AddLocalAdvisor adds an advisor whose key is in this store. The key signs the proof of ADR 0065.
+// See AddAdvisor.
+func (id *Identity) AddLocalAdvisor(name string, k *KeyPair) error {
+	proof, err := keyring.Prove(k.Signer(), "advisor", id.Org.Pin())
+	if err != nil {
+		return err
+	}
+	pub, x := k.PublicKeys()
+	return id.AddAdvisor(name, pub, x, proof)
+}
+
+// AddRunner adds a runner to the personal organization (design 5.9), and signs the default
+// policy for its environment. The proof is the proof of the key (ADR 0065). The ID of the environment is the key ID of the runner (ADR 0048).
 // The admin gives the name (ADR 0048). It can be empty. A name that is not valid, or that
 // another runner has, is an error. It does nothing if this runner is in the keyring already.
-func (id *Identity) AddLocalRunner(name string, key *mldsa.PublicKey, x hpke.PublicKey) error {
+func (id *Identity) AddRunner(name string, key *mldsa.PublicKey, x hpke.PublicKey, proof string) error {
 	sk := protocol.NewSigKey(key)
 	env := string(sk.ID())
 	if _, ok := id.Org.Latest().RunnerKey(sk.ID()); ok {
 		return id.ensurePolicy(env)
 	}
 	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(),
-		keyring.OrgChange{Add: "runner", Key: sk, Enc: protocol.NewEncKey(x), Name: name})
+		keyring.OrgChange{Add: "runner", Key: sk, Enc: protocol.NewEncKey(x), Name: name, Proof: proof})
 	if err != nil {
 		return err
 	}
@@ -164,15 +186,15 @@ func (id *Identity) AddLocalRunner(name string, key *mldsa.PublicKey, x hpke.Pub
 	return id.Store.SaveOrgChain(id.Org)
 }
 
-// AddLocalAdvisor adds an advisor to the personal organization (ADR 0017, ADR 0044). It does
+// AddAdvisor adds an advisor to the personal organization (ADR 0017, ADR 0044). It does
 // nothing if this key is an advisor already. A name that another advisor has is an error.
-func (id *Identity) AddLocalAdvisor(name string, key *mldsa.PublicKey, x hpke.PublicKey) error {
+func (id *Identity) AddAdvisor(name string, key *mldsa.PublicKey, x hpke.PublicKey, proof string) error {
 	keyID := protocol.NewSigKey(key)
 	if _, ok := id.Org.Latest().AdvisorKey(keyID.ID()); ok {
 		return nil
 	}
 	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(),
-		keyring.OrgChange{Add: "advisor", Key: keyID, Enc: protocol.NewEncKey(x), Name: name})
+		keyring.OrgChange{Add: "advisor", Key: keyID, Enc: protocol.NewEncKey(x), Name: name, Proof: proof})
 	if err != nil {
 		return err
 	}

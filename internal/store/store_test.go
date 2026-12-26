@@ -444,9 +444,8 @@ func TestAddLocalRunner(t *testing.T) {
 	id, _ := FirstStart(s, "alice", "laptop")
 	r, _ := s.NewRunner()
 	rk, _ := r.Key()
-	pub, x := rk.PublicKeys()
 	env := r.Name // the ID of the environment is the key ID of the runner
-	if err := id.AddLocalRunner("chmd@laptop-3f9a1c", pub, x); err != nil {
+	if err := id.AddLocalRunner("chmd@laptop-3f9a1c", rk); err != nil {
 		t.Fatal(err)
 	}
 	if id.Org.Version() != 2 {
@@ -466,21 +465,20 @@ func TestAddLocalRunner(t *testing.T) {
 		t.Fatalf("%+v %v", p, err)
 	}
 	// Again with the same key: nothing changes.
-	if err := id.AddLocalRunner("chmd@laptop-3f9a1c", pub, x); err != nil || id.Org.Version() != 2 {
+	if err := id.AddLocalRunner("chmd@laptop-3f9a1c", rk); err != nil || id.Org.Version() != 2 {
 		t.Fatalf("same runner again: %v v%d", err, id.Org.Version())
 	}
 	// A name that another runner has, or a name that is not valid, is an error. No runner
 	// is added.
 	r2, _ := s.NewRunner()
 	rk2, _ := r2.Key()
-	pub2, x2 := rk2.PublicKeys()
 	for _, name := range []string{"chmd@laptop-3f9a1c", "acme/prod"} {
-		if err := id.AddLocalRunner(name, pub2, x2); err == nil || id.Org.Version() != 2 {
+		if err := id.AddLocalRunner(name, rk2); err == nil || id.Org.Version() != 2 {
 			t.Fatalf("%q: %v v%d", name, err, id.Org.Version())
 		}
 	}
 	// No name is allowed.
-	if err := id.AddLocalRunner("", pub2, x2); err != nil || id.Org.Version() != 3 {
+	if err := id.AddLocalRunner("", rk2); err != nil || id.Org.Version() != 3 {
 		t.Fatal(err)
 	}
 	// The policy stays, and the whole state reloads.
@@ -562,8 +560,7 @@ func TestAddLocalRunnerWritesThePolicyBeforeTheChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("web", pub, x); err == nil {
+	if err := id.AddLocalRunner("web", k); err == nil {
 		t.Fatal("the chain was written, but the test made it impossible")
 	}
 	if _, _, err := s.LoadPolicy(id.Org.Pin(), string(k.KeyID())); err != nil {
@@ -600,8 +597,7 @@ func TestSetName(t *testing.T) {
 	id, _ := FirstStart(s, "alice", "laptop")
 	r, _ := s.NewRunner()
 	rk, _ := r.Key()
-	pub, x := rk.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+	if err := id.AddLocalRunner("dev", rk); err != nil {
 		t.Fatal(err)
 	}
 	if err := id.SetName(r.Name, "laptop, project b"); err != nil {

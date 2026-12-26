@@ -199,3 +199,5 @@ Note (2026-12-04): ADR 0042 changes the keys of `join`: `key` is the full ML-DSA
 Note (2026-12-07): ADR 0045 removes the 7-day expiry of a requester key. `join` makes `add requester` with no `expires`.
 
 Note (2026-12-11): ADR 0052 adds the field `connect` to the invite of a requester and of a device. It is the pin of the organization that the joiner connects to. It is `null` for the other kinds. The `join` message does not change.
+
+Note (2026-12-26): ADR 0065 adds the field `proof` to the `join` message, for each kind except a member. It is the proof of the key for the role and the pin of the invite, and the HMAC covers it. The approval UI checks it before it signs the version, and copies it into the change.

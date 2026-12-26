@@ -16,8 +16,7 @@ func (w *world) jobFrame(ref uint64, to ...*store.KeyPair) *protocol.Frame {
 func (w *world) moreAdvisor() (*store.KeyPair, *client) {
 	w.t.Helper()
 	k := newKeys(w.t)
-	s, x := k.PublicKeys()
-	if err := w.id.AddLocalAdvisor("advisor-"+string(k.KeyID())[8:16], s, x); err != nil {
+	if err := w.id.AddLocalAdvisor("advisor-"+string(k.KeyID())[8:16], k); err != nil {
 		w.t.Fatal(err)
 	}
 	return k, w.connect(protocol.RoleAdvisor, k, w.hello(protocol.RoleAdvisor, k))

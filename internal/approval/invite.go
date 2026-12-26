@@ -303,7 +303,7 @@ func (u *UI) joinRunner(acc *invite.Accepted) bool {
 		return false
 	}
 	have := u.id.Org.Version()
-	err = u.id.AddLocalRunner(acc.Join.Name, pub, x)
+	err = u.id.AddRunner(acc.Join.Name, pub, x, acc.Join.Proof)
 	if err != nil {
 		u.printf("\nI could not sign the new version of your keyring: %v\n", err)
 		return false
@@ -334,7 +334,7 @@ func (u *UI) joinAdvisor(acc *invite.Accepted) bool {
 		}
 	}
 	have := u.id.Org.Version()
-	if err := u.id.AddLocalAdvisor(acc.Join.Name, pub, x); err != nil {
+	if err := u.id.AddAdvisor(acc.Join.Name, pub, x, acc.Join.Proof); err != nil {
 		u.printf("\nI could not sign the new version of your keyring: %v\n", err)
 		return false
 	}

@@ -65,7 +65,7 @@ func TestRefreshOrgRefusesAVersionOfARemovedDevice(t *testing.T) {
 		signer *store.KeyPair
 		change keyring.UserChange
 	}{
-		{id.Device, keyring.UserChange{Add: "device", Key: phone.SigKey(), Enc: phone.EncKey(), Name: "phone"}},
+		{id.Device, keyring.UserChange{Add: "device", Key: phone.SigKey(), Enc: phone.EncKey(), Name: "phone", Proof: prove(t, phone, "device", id.User.Pin())}},
 		{phone, keyring.UserChange{Remove: "device", Key: id.Device.SigKey()}},
 	} {
 		v, err := id.User.Propose(c.signer.Signer(), c.change)
@@ -80,7 +80,7 @@ func TestRefreshOrgRefusesAVersionOfARemovedDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	change := keyring.OrgChange{Add: "runner", Key: evil.SigKey(), Enc: evil.EncKey()}
+	change := keyring.OrgChange{Add: "runner", Key: evil.SigKey(), Enc: evil.EncKey(), Proof: prove(t, evil, "runner", id.Org.Pin())}
 	forged, err := id.Org.Propose(id.Device.Signer(), old, change)
 	if err != nil {
 		t.Fatal(err)
@@ -118,4 +118,14 @@ func TestRefreshOrgRefusesAVersionOfARemovedDevice(t *testing.T) {
 	}); err != nil || loaded.Version() != before+1 {
 		t.Errorf("the cache has version %v (%v), want %d", loaded, err, before+1)
 	}
+}
+
+// prove is the proof of the key k for a role in the keyring with this pin (ADR 0065).
+func prove(t *testing.T, k *store.KeyPair, role string, pin protocol.Hash) string {
+	t.Helper()
+	p, err := keyring.Prove(k.Signer(), role, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

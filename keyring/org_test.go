@@ -51,7 +51,7 @@ func TestOrgChain(t *testing.T) {
 	}
 	v2 := must(org.Propose(ed("alice-laptop"), ref(alice),
 		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}},
-		OrgChange{Add: "runner", Key: kid("prod-runner"), Enc: xid("prod-runner")}))
+		org.addRunner("prod-runner", "")))
 	must0(org.Append(v2, w.lookup))
 	// Bob is not an admin yet. Alice makes him one.
 	v3 := must(org.Propose(ed("alice-laptop"), ref(alice),
@@ -85,20 +85,20 @@ func TestOrgChainRefusals(t *testing.T) {
 		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}})), w.lookup))
 
 	t.Run("a non admin signs", func(t *testing.T) {
-		bad := must(org.Propose(ed("bob-laptop"), ref(bob), OrgChange{Add: "runner", Key: kid("r"), Enc: xid("r")}))
+		bad := must(org.Propose(ed("bob-laptop"), ref(bob), org.addRunner("r", "")))
 		if err := org.Append(bad, w.lookup); err == nil {
 			t.Fatal("accepted")
 		}
 	})
 	t.Run("a device of another user signs for the admin", func(t *testing.T) {
-		bad := must(org.Propose(ed("bob-laptop"), ref(alice), OrgChange{Add: "runner", Key: kid("r"), Enc: xid("r")}))
+		bad := must(org.Propose(ed("bob-laptop"), ref(alice), org.addRunner("r", "")))
 		if err := org.Append(bad, w.lookup); err == nil {
 			t.Fatal("accepted")
 		}
 	})
 	t.Run("a user keyring version that the holder does not have", func(t *testing.T) {
 		bad := must(org.Propose(ed("alice-laptop"), protocol.KeyringRef{Pin: alice.Pin(), Version: 99},
-			OrgChange{Add: "runner", Key: kid("r"), Enc: xid("r")}))
+			org.addRunner("r", "")))
 		if err := org.Append(bad, w.lookup); !errors.Is(err, ErrUnknownUser) {
 			t.Fatal(err)
 		}
@@ -120,18 +120,18 @@ func TestOrgChainRefusals(t *testing.T) {
 	})
 	t.Run("runners", func(t *testing.T) {
 		must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
-			OrgChange{Add: "runner", Key: kid("r1"), Enc: xid("r1")})), w.lookup))
+			org.addRunner("r1", ""))), w.lookup))
 		if _, err := org.Propose(ed("alice-laptop"), ref(alice),
-			OrgChange{Add: "runner", Key: kid("r1"), Enc: xid("r1")}); err == nil {
+			org.addRunner("r1", "")); err == nil {
 			t.Error("a runner twice")
 		}
 		// A runner and its replacement can be in one version (ADR 0048).
 		must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
 			OrgChange{Remove: "runner", Key: kid("r1")},
-			OrgChange{Add: "runner", Key: kid("r2"), Enc: xid("r2")})), w.lookup))
+			org.addRunner("r2", ""))), w.lookup))
 		if _, err := org.Propose(ed("alice-laptop"), ref(alice),
 			OrgChange{Remove: "runner", Key: kid("r2")},
-			OrgChange{Add: "runner", Key: kid("r1"), Enc: xid("r1")}); err == nil {
+			org.addRunner("r1", "")); err == nil {
 			t.Error("a removed runner key came back")
 		}
 	})
@@ -144,7 +144,7 @@ func TestOrgChainRefusals(t *testing.T) {
 			return err
 		}
 		must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice),
-			OrgChange{Add: "runner", Key: kid("r3"), Enc: xid("r3"), Name: "laptop"})), w.lookup))
+			org.addRunner("r3", "laptop"))), w.lookup))
 		if r, _ := org.Latest().RunnerKey(kid("r3").ID()); r.Name != "laptop" {
 			t.Errorf("name %q", r.Name)
 		}
@@ -159,9 +159,9 @@ func TestOrgChainRefusals(t *testing.T) {
 		}
 		must0(set("r3", "x"))
 		for name, ch := range map[string]OrgChange{
-			"a key ID":                   {Add: "runner", Key: kid("r4"), Enc: xid("r4"), Name: string(kid("r3").ID())},
-			"a slash":                    {Add: "runner", Key: kid("r4"), Enc: xid("r4"), Name: "acme/prod"},
-			"the name of another runner": {Add: "runner", Key: kid("r4"), Enc: xid("r4"), Name: "x"},
+			"a key ID":                   org.addRunner("r4", string(kid("r3").ID())),
+			"a slash":                    org.addRunner("r4", "acme/prod"),
+			"the name of another runner": org.addRunner("r4", "x"),
 			"a control character":        {Set: "name", Key: kid("r3"), Name: "a\x1b[31mb"},
 			"too long":                   {Set: "name", Key: kid("r3"), Name: strings.Repeat("a", MaxName+1)},
 			"an unknown runner":          {Set: "name", Key: kid("nobody"), Name: "y"},
@@ -198,7 +198,7 @@ func TestHistoryStaysValidAfterDeviceRemoval(t *testing.T) {
 		OrgChange{Add: "member", User: bob.Pin(), Name: "bob", Roles: []string{"sre"}})), w.lookup))
 
 	// Alice gets a phone, and removes the laptop.
-	must0(alice.Append(must(alice.Propose(ed("alice-laptop"), addDevice("alice-phone")))))
+	must0(alice.Append(must(alice.Propose(ed("alice-laptop"), alice.addDevice("alice-phone")))))
 	must0(alice.Append(must(alice.Propose(ed("alice-phone"), UserChange{Remove: "device", Key: kid("alice-laptop")}))))
 
 	// The old chain still verifies, from its pin.
@@ -232,7 +232,7 @@ func TestExcludedKeyCannotSign(t *testing.T) {
 func TestOrgChainClone(t *testing.T) {
 	w, org, alice, _ := setup(t)
 	cp := org.Clone()
-	addRunner := OrgChange{Add: "runner", Key: kid("r1"), Enc: xid("r1")}
+	addRunner := org.addRunner("r1", "")
 	must0(cp.Append(must(cp.Propose(ed("alice-laptop"), ref(alice), addRunner)), w.lookup))
 	must0(cp.Append(must(cp.Propose(ed("alice-laptop"), ref(alice),
 		OrgChange{Remove: "runner", Key: kid("r1")})), w.lookup))
@@ -294,7 +294,7 @@ func FuzzVerifyUserChain(f *testing.F) {
 	k := ed("a")
 	v1 := must(NewUserKeyring(k, x("a"), "a", "l"))
 	c, _ := NewUserChain(v1)
-	v2 := must(c.Propose(k, addDevice("b")))
+	v2 := must(c.Propose(k, c.addDevice("b")))
 	for _, e := range []protocol.Envelope{v1, v2} {
 		b, _ := jsonLine(e)
 		f.Add(b)
@@ -319,7 +319,7 @@ func h(c string) protocol.Hash { return protocol.Hash("sha256:" + strings.Repeat
 func TestAdvisors(t *testing.T) {
 	w, org, alice, _ := setup(t)
 	add := func(key, name string) error {
-		p, err := org.Propose(ed("alice-laptop"), ref(alice), OrgChange{Add: "advisor", Key: kid(key), Enc: xid(key), Name: name})
+		p, err := org.Propose(ed("alice-laptop"), ref(alice), org.addAdvisor(key, name))
 		if err != nil {
 			return err
 		}
@@ -341,7 +341,7 @@ func TestAdvisors(t *testing.T) {
 	if err := add("a3", ""); err == nil {
 		t.Error("an advisor with no name")
 	}
-	if _, err := org.Propose(ed("alice-laptop"), ref(alice), OrgChange{Add: "runner", Key: kid("a1"), Enc: xid("a1")}); err == nil {
+	if _, err := org.Propose(ed("alice-laptop"), ref(alice), org.addRunner("a1", "")); err == nil {
 		t.Error("the key of an advisor as a runner")
 	}
 	must0(org.Append(must(org.Propose(ed("alice-laptop"), ref(alice), OrgChange{Remove: "advisor", Key: kid("a1")})), w.lookup))
@@ -358,7 +358,7 @@ func TestAdvisors(t *testing.T) {
 func TestAppendNewRefusesARemovedDevice(t *testing.T) {
 	w, org, alice, _ := setup(t)
 	old := ref(alice)
-	must0(alice.Append(must(alice.Propose(ed("alice-laptop"), UserChange{Add: "device", Key: kid("alice-phone"), Enc: xid("alice-phone"), Name: "phone"}))))
+	must0(alice.Append(must(alice.Propose(ed("alice-laptop"), alice.addDevice("alice-phone")))))
 	must0(alice.Append(must(alice.Propose(ed("alice-phone"), UserChange{Remove: "device", Key: kid("alice-laptop")}))))
 	latest := func(pin protocol.Hash) (*UserState, error) {
 		if c, ok := w.users[pin]; ok {
@@ -366,7 +366,7 @@ func TestAppendNewRefusesARemovedDevice(t *testing.T) {
 		}
 		return nil, ErrUnknownUser
 	}
-	forged := must(org.Propose(ed("alice-laptop"), old, OrgChange{Add: "runner", Key: kid("evil-runner"), Enc: xid("evil-runner")}))
+	forged := must(org.Propose(ed("alice-laptop"), old, org.addRunner("evil-runner", "")))
 	if err := org.Clone().AppendNew(forged, w.lookup, latest); err == nil {
 		t.Error("AppendNew accepted a version that a removed device signed")
 	}
@@ -378,7 +378,7 @@ func TestAppendNewRefusesARemovedDevice(t *testing.T) {
 		t.Errorf("Append: %v", err)
 	}
 	// A version that the other device signs, and names the latest keyring, passes.
-	good := must(org.Propose(ed("alice-phone"), ref(alice), OrgChange{Add: "runner", Key: kid("good-runner"), Enc: xid("good-runner")}))
+	good := must(org.Propose(ed("alice-phone"), ref(alice), org.addRunner("good-runner", "")))
 	if err := org.Clone().AppendNew(good, w.lookup, latest); err != nil {
 		t.Errorf("AppendNew: %v", err)
 	}

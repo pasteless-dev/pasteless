@@ -143,8 +143,7 @@ func newInviteLab(t *testing.T) *lab {
 		t.Fatal(err)
 	}
 	k, _ := store.NewKeyPair()
-	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+	if err := id.AddLocalRunner("dev", k); err != nil {
 		t.Fatal(err)
 	}
 	return l

@@ -24,7 +24,7 @@ const (
 
 // Limits. A version must fit in one line of protocol.MaxLine bytes.
 const (
-	MaxChanges    = 32
+	MaxChanges    = 20
 	MaxDevices    = 64
 	MaxRequesters = 1024
 	MaxOrgs       = 64

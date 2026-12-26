@@ -196,9 +196,15 @@ func (e *e2e) startRunner() {
 		e.t.Fatal(err)
 	}
 	if _, ok := e.id.Org.Latest().RunnerKey(protocol.KeyID(e.name)); !ok {
-		pub, _ := pf.Signing.PublicKey()
-		x, _ := pf.Encryption.PublicKey()
-		if err := e.id.AddLocalRunner("", pub, x); err != nil {
+		rd, err := e.st.Runner(e.name)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		k, err := rd.Key()
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if err := e.id.AddLocalRunner("", k); err != nil {
 			e.t.Fatal(err)
 		}
 		e.publish(e.id.Org.Pin(), e.id.Org.Version(), e.id.Org.Envelopes()[e.id.Org.Version()-1:])
@@ -230,7 +236,7 @@ func (e *e2e) joinRequester() {
 	}
 	pub, x := k.PublicKeys()
 	v, err := e.id.User.Propose(e.id.Device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewSigKey(pub), Enc: protocol.NewEncKey(x), Name: "sandbox"})
+		Key: protocol.NewSigKey(pub), Enc: protocol.NewEncKey(x), Name: "sandbox", Proof: proveKey(e.t, k, "requester", e.id.User.Pin())})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -517,4 +523,14 @@ func TestEndToEndReadModeLayer(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "c.txt")); string(b) != "kept\n" {
 		t.Errorf("c.txt on the host: %q", b)
 	}
+}
+
+// proveKey is the proof of the key k for a role in the keyring with this pin (ADR 0065).
+func proveKey(t *testing.T, k *store.KeyPair, role string, pin protocol.Hash) string {
+	t.Helper()
+	p, err := keyring.Prove(k.Signer(), role, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

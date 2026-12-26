@@ -334,6 +334,7 @@ var (
 	ErrMismatch      = errors.New("invite: the join does not match the invite")
 	ErrBadMAC        = errors.New("invite: bad HMAC")
 	ErrKeyExists     = errors.New("invite: the key is in the keyring already")
+	ErrBadProof      = errors.New("invite: the key does not prove that it joins this keyring")
 )
 
 // Handle checks a `join` frame, in the order of ADR 0011. exists tells
@@ -389,6 +390,11 @@ func (i *Inviter) Handle(f *protocol.JoinFrame, exists func(protocol.SigKey) boo
 	if _, _, err := f.Envelope.Verify(TypeJoin, lookup); err != nil {
 		return nil, err
 	}
+	if j.Kind != KindMember {
+		if err := keyring.CheckProof(j.Kind, j.Pin, j.Key, j.Proof); err != nil {
+			return nil, ErrBadProof
+		}
+	}
 	if exists != nil && exists(j.Key) {
 		return nil, ErrKeyExists
 	}
@@ -410,10 +416,10 @@ func equalPtr(a, b *string) bool {
 func (a *Accepted) UserChanges() ([]keyring.UserChange, error) {
 	switch a.Invite.Kind {
 	case KindDevice:
-		return []keyring.UserChange{{Add: "device", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name}}, nil
+		return []keyring.UserChange{{Add: "device", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name, Proof: a.Join.Proof}}, nil
 	case KindRequester:
 		return []keyring.UserChange{{Add: "requester", Key: a.Join.Key, Enc: a.Join.Enc,
-			Name: a.Join.Name}}, nil
+			Name: a.Join.Name, Proof: a.Join.Proof}}, nil
 	}
 	return nil, fmt.Errorf("invite: a %s does not join a user keyring", a.Invite.Kind)
 }
@@ -424,14 +430,14 @@ func (a *Accepted) UserChanges() ([]keyring.UserChange, error) {
 func (a *Accepted) OrgChanges(state *keyring.OrgState) ([]keyring.OrgChange, error) {
 	switch a.Invite.Kind {
 	case KindRunner:
-		return []keyring.OrgChange{{Add: "runner", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name}}, nil
+		return []keyring.OrgChange{{Add: "runner", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name, Proof: a.Join.Proof}}, nil
 	case KindAdvisor:
 		for _, adv := range state.Advisors {
 			if adv.Name == a.Join.Name {
 				return nil, fmt.Errorf("invite: an advisor has the name %q already", a.Join.Name)
 			}
 		}
-		return []keyring.OrgChange{{Add: "advisor", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name}}, nil
+		return []keyring.OrgChange{{Add: "advisor", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name, Proof: a.Join.Proof}}, nil
 	case KindMember:
 		return []keyring.OrgChange{{Add: "member", User: a.Join.User.Pin, Name: a.Join.Name, Roles: a.Invite.Roles}}, nil
 	}

@@ -780,7 +780,11 @@ func TestRelayRefusesAnOrganizationVersionOfARemovedDevice(t *testing.T) {
 	if orgVersion() != base {
 		t.Fatalf("the relay has version %d of the organization keyring, want %d", orgVersion(), base)
 	}
-	forged, err := w.id.Org.Propose(w.id.Device.Signer(), old, keyring.OrgChange{Add: "runner", Key: evil.SigKey(), Enc: evil.EncKey()})
+	runnerProof, err := keyring.Prove(evil.Signer(), "runner", w.id.Org.Pin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged, err := w.id.Org.Propose(w.id.Device.Signer(), old, keyring.OrgChange{Add: "runner", Key: evil.SigKey(), Enc: evil.EncKey(), Proof: runnerProof})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -792,7 +796,7 @@ func TestRelayRefusesAnOrganizationVersionOfARemovedDevice(t *testing.T) {
 		t.Fatalf("the relay kept a version that a removed device signed: version %d", n)
 	}
 	good, err := w.id.Org.Propose(phone.Signer(), protocol.KeyringRef{Pin: w.id.User.Pin(), Version: w.id.User.Version()},
-		keyring.OrgChange{Add: "runner", Key: evil.SigKey(), Enc: evil.EncKey()})
+		keyring.OrgChange{Add: "runner", Key: evil.SigKey(), Enc: evil.EncKey(), Proof: runnerProof})
 	if err != nil {
 		t.Fatal(err)
 	}

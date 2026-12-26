@@ -274,8 +274,7 @@ func TestAutoLevelsAreForEachRunner(t *testing.T) {
 	h := newTUIHarness(t)
 	prod := h.secondRunner(t)
 	pid := string(prod.KeyID())
-	pub, x := prod.PublicKeys()
-	if err := h.w.id.AddLocalRunner("", pub, x); err != nil {
+	if err := h.w.id.AddLocalRunner("", prod); err != nil {
 		t.Fatal(err)
 	}
 	h.level(h.w.dev, autoAcceptRead)
