@@ -23,10 +23,10 @@
 //     other checks, so a chain that needs more than one frame makes more than one
 //     call. The caller keeps the number and the members of the last version that
 //     it accepted. It returns nil for a version that is not newer, and checks the
-//     new members of a newer one. Routes says whether the keys of a user chain
-//     route. After the caller changes an answer, it must call Refresh. It must
-//     keep Config.AllowPin allowing the pin of a stopped user, so that the old
-//     chain can come back after a restart. The hooks run while the relay holds
+//     new members of a newer one. Routes says whether a key routes (ADR 0064).
+//     After the caller changes an answer, it must call Refresh. It must keep
+//     Config.AllowPin allowing the pin of a stopped user, so that the old chain
+//     can come back after a restart. The hooks run while the relay holds
 //     its lock. They must read memory only, must be fast, and must not call the
 //     relay.
 //   - A server that counts the requests of an organization sets Config.OnRequest,
@@ -109,14 +109,17 @@ type Config struct {
 	// The hook must read memory only, must be fast, and must not call the relay.
 	// With a nil AllowMembers, the relay keeps every version.
 	AllowMembers func(pin protocol.Hash, version int, members []protocol.Hash) error
-	// Routes says whether the keys of a user keyring route (ADR 0059). When the
-	// relay builds its index of keys, it calls Routes for each user chain. With
-	// false, the relay keeps the chain, so that the organizations verify, but the
-	// keys of that user are in no group, and their connections get `unknown-key`.
-	// The caller calls Refresh after it changes an answer. The hook must read
-	// memory only, must be fast, and must not call the relay. With a nil Routes,
-	// every user routes.
-	Routes func(pin protocol.Hash) bool
+	// Routes says whether a key routes (ADR 0059, ADR 0064). When the relay builds
+	// its index of keys, it calls Routes for each key that it would put in a group.
+	// The argument pin is the pin of the keyring that lists the key: the user chain
+	// for a device or a requester, also when the key comes in through a member of an
+	// organization, and the organization chain for a runner or an advisor. With
+	// false, the key is in no group and its connections get `unknown-key`. The relay
+	// keeps the chains, so that the organizations verify. The caller calls Refresh
+	// after it changes an answer. The hook runs while the relay holds its lock. It
+	// must read memory only, must be fast, must not call the relay, and must give the
+	// same answers after a restart. With a nil Routes, every key routes.
+	Routes func(pin protocol.Hash, key protocol.SigKey) bool
 	// OnRequest is called for each request that the relay hands to the connection
 	// of a runner (ADR 0061): a `sealed` frame from a requester, after the relay
 	// queued it for the runner of env. The argument is the environment ID of that

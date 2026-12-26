@@ -296,8 +296,12 @@ func TestQuestionAfterTheHook(t *testing.T) {
 
 func TestRoutes(t *testing.T) {
 	var stopped atomic.Bool
-	r, addr := startConfig(t, Config{Routes: func(protocol.Hash) bool { return !stopped.Load() }})
+	var user atomic.Value // the pin of the user chain
+	r, addr := startConfig(t, Config{Routes: func(pin protocol.Hash, _ protocol.SigKey) bool {
+		return !stopped.Load() || pin != user.Load() // a server stops a user with the pin of the user chain (ADR 0064)
+	}})
 	w := newWorld(t, addr, "alice")
+	user.Store(w.id.User.Pin())
 
 	dev := w.device()
 	settle()
@@ -325,6 +329,63 @@ func TestRoutes(t *testing.T) {
 	back := w.device()
 	settle()
 	back.expectNothing()
+}
+
+// Routes decides for each key (ADR 0064). It gets the pin of the keyring that lists the key: the user
+// chain for a device and a requester, and the organization chain for a runner and an advisor. A refused
+// key is in no group, and the other keys of the same keyring keep their connections.
+func TestRoutesDecidesForEachKey(t *testing.T) {
+	var mu sync.Mutex
+	refused := map[protocol.KeyID]bool{}
+	pins := map[protocol.KeyID]map[protocol.Hash]bool{}
+	r, addr := startConfig(t, Config{Routes: func(pin protocol.Hash, k protocol.SigKey) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if pins[k.ID()] == nil {
+			pins[k.ID()] = map[protocol.Hash]bool{}
+		}
+		pins[k.ID()][pin] = true
+		return !refused[k.ID()]
+	}})
+	w := newWorld(t, addr, "alice")
+	dev, req, run, adv := w.device(), w.requester(), w.runner(), w.advisor()
+	settle()
+	user, org := w.id.User.Pin(), w.id.Org.Pin()
+	mu.Lock()
+	for k, want := range map[protocol.KeyID]protocol.Hash{
+		w.id.Device.KeyID(): user, w.req.KeyID(): user, w.run.KeyID(): org, w.adv.KeyID(): org,
+	} {
+		if len(pins[k]) != 1 || !pins[k][want] {
+			t.Errorf("the pins for the key %s are %v, want only %s", k, pins[k], want)
+		}
+	}
+	mu.Unlock()
+
+	for _, c := range []struct {
+		name string
+		key  protocol.KeyID
+		conn *client
+	}{{"requester", w.req.KeyID(), req}, {"runner", w.run.KeyID(), run}, {"advisor", w.adv.KeyID(), adv}} {
+		mu.Lock()
+		refused[c.key] = true
+		mu.Unlock()
+		r.Refresh()
+		c.conn.expectError(protocol.ErrUnknownKey)
+		c.conn.expectClosed()
+		dev.expectNothing() // the device of the same user is not stopped
+		if keyringLen(t, w, user) == 0 || keyringLen(t, w, org) == 0 {
+			t.Fatalf("the relay forgot a chain when it stopped the %s", c.name)
+		}
+	}
+	w.requester().expectError(protocol.ErrUnknownKey)
+	w.runner().expectError(protocol.ErrUnknownKey)
+	w.advisor().expectError(protocol.ErrUnknownKey)
+
+	mu.Lock()
+	refused[w.id.Device.KeyID()] = true
+	mu.Unlock()
+	r.Refresh()
+	dev.expectError(protocol.ErrUnknownKey)
 }
 
 // The caller stores the chains, and a new relay gets them from the caller, as

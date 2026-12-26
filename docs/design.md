@@ -369,10 +369,11 @@ machines: it forwards messages that it cannot read, make or change.
   holds accounts sets two hooks. `AllowMembers` gets the number and the members
   of the newest version of each organization chain that a `keyrings` frame
   brings. When it refuses, the relay keeps none of the versions of the frame and
-  answers `forbidden` with the text of the refusal. `Routes` says for each user
-  keyring whether its keys route. For `false`, the relay keeps the chain, so that
-  the organizations verify, but the keys of that user are in no group, and
-  `Refresh` closes their connections with `unknown-key`. The relay keeps nothing
+  answers `forbidden` with the text of the refusal. `Routes` says for each key
+  whether it routes, with the pin of the keyring that lists the key (ADR 0064). For
+  `false`, the relay keeps the chains, so that the organizations verify, but the key
+  is in no group, and `Refresh` closes its connections with `unknown-key`. A server
+  that stops a whole user answers `false` for each key with the pin of that user. The relay keeps nothing
   on disk: the server stores the chains and sends them again to a new relay
   before it gives the relay a client. `pasteless relay` sets neither hook.
 - **A server can count the requests and stop them (ADR 0061).** `OnRequest` gets

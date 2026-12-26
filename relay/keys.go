@@ -37,7 +37,7 @@ type keyStore struct {
 
 	// the hooks of the caller (ADR 0059). Both may be nil.
 	allowMembers func(pin protocol.Hash, version int, members []protocol.Hash) error
-	routes       func(pin protocol.Hash) bool
+	routes       func(pin protocol.Hash, key protocol.SigKey) bool
 }
 
 func newKeyStore() *keyStore {
@@ -206,12 +206,11 @@ func (s *keyStore) envelopes(pin protocol.Hash) ([]protocol.Envelope, bool) {
 }
 
 // reindex builds the index of keys again, from the latest state of each chain.
-// The keys of a user for whom routes says false are in no group (ADR 0059).
+// The keys for which routes says false are in no group (ADR 0059, ADR 0064). The pin that
+// routes gets is the pin of the keyring that lists the key: for a key of a user, the user
+// chain, also when the key comes in through a member of an organization.
 func (s *keyStore) reindex() {
-	routes := map[protocol.Hash]bool{}
-	for _, pin := range sortedPins(s.users) {
-		routes[pin] = s.routes == nil || s.routes(pin)
-	}
+	routes := func(pin protocol.Hash, k protocol.SigKey) bool { return s.routes == nil || s.routes(pin, k) }
 	keys := map[protocol.KeyID]*keyInfo{}
 	put := func(sk protocol.SigKey, ek protocol.EncKey, role protocol.Role, group protocol.Hash) *keyInfo {
 		id := sk.ID()
@@ -231,38 +230,43 @@ func (s *keyStore) reindex() {
 		return ki
 	}
 	for _, pin := range sortedPins(s.users) {
-		if !routes[pin] {
-			continue
-		}
 		st := s.users[pin].Latest()
 		for _, d := range st.Devices {
-			put(d.Key, d.Enc, protocol.RoleDevice, pin)
+			if routes(pin, d.Key) {
+				put(d.Key, d.Enc, protocol.RoleDevice, pin)
+			}
 		}
 		for _, r := range st.Requesters {
-			put(r.Key, r.Enc, protocol.RoleRequester, pin)
+			if routes(pin, r.Key) {
+				put(r.Key, r.Enc, protocol.RoleRequester, pin)
+			}
 		}
 	}
 	for _, pin := range sortedPins(s.orgs) {
 		st := s.orgs[pin].Latest()
 		for _, r := range st.Runners {
-			put(r.Key, r.Enc, protocol.RoleRunner, pin)
+			if routes(pin, r.Key) {
+				put(r.Key, r.Enc, protocol.RoleRunner, pin)
+			}
 		}
 		for _, a := range st.Advisors {
-			put(a.Key, a.Enc, protocol.RoleAdvisor, pin)
+			if routes(pin, a.Key) {
+				put(a.Key, a.Enc, protocol.RoleAdvisor, pin)
+			}
 		}
 		for _, m := range st.Members {
 			u, ok := s.users[m.User]
-			if !ok || !routes[m.User] {
+			if !ok {
 				continue
 			}
 			ust := u.Latest()
 			for _, d := range ust.Devices {
-				if m.KeyAllowed(d.Key.ID()) {
+				if m.KeyAllowed(d.Key.ID()) && routes(m.User, d.Key) {
 					put(d.Key, d.Enc, protocol.RoleDevice, pin)
 				}
 			}
 			for _, r := range ust.Requesters {
-				if m.KeyAllowed(r.Key.ID()) {
+				if m.KeyAllowed(r.Key.ID()) && routes(m.User, r.Key) {
 					put(r.Key, r.Enc, protocol.RoleRequester, pin)
 				}
 			}
