@@ -1665,6 +1665,13 @@ It sends the `reject` frame after the version is signed, or at once when no item
 the signature fails, it sends nothing, and the signer starts again. The proposal stays on the
 server.
 
+**Recovery of a user who lost every device.** The client has no special case for it. A server
+proposes two items: remove the old pin of the user from the organization, and add the new pin
+with the roles of the old pin. The new pin is a new member. The admin takes the same care as
+for any new member: they check that the pin is the one of the person. Two points need care:
+the old pin can still have devices, and an organization with one admin cannot sign the removal
+of that admin. A second admin, or a device whose key stays offline, keeps the organization alive.
+
 ## 6. The review
 
 ### 6.1 What the user sees
