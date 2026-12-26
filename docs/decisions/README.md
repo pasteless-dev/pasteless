@@ -74,3 +74,4 @@ wins.
 | [0062](0062-removed-keys-have-no-authority.md) | A removed key has no authority | accepted |
 | [0063](0063-proposals-for-keyring-changes.md) | Proposals: a server suggests changes of a keyring | accepted |
 | [0064](0064-routes-decides-for-each-key.md) | `Routes` decides for each key | accepted |
+| [0065](0065-a-key-proves-that-it-joins-a-keyring.md) | A key proves that it joins a keyring | accepted |
