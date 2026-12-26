@@ -165,12 +165,10 @@ func newWorld(t *testing.T, addr, name string) *world {
 		t.Fatal(err)
 	}
 	w := &world{t: t, addr: addr, id: id, run: newKeys(t), adv: newKeys(t), req: newKeys(t)}
-	rs, rx := w.run.PublicKeys()
-	if err := id.AddLocalRunner("", rs, rx); err != nil {
+	if err := id.AddLocalRunner("", w.run); err != nil {
 		t.Fatal(err)
 	}
-	as, ax := w.adv.PublicKeys()
-	if err := id.AddLocalAdvisor("advisor", as, ax); err != nil {
+	if err := id.AddLocalAdvisor("advisor", w.adv); err != nil {
 		t.Fatal(err)
 	}
 	w.addRequester(w.req)
@@ -188,12 +186,22 @@ func newKeys(t *testing.T) *store.KeyPair {
 
 func (w *world) addRequester(k *store.KeyPair) {
 	w.t.Helper()
-	w.userChange(keyring.UserChange{Add: "requester", Key: k.SigKey(), Enc: k.EncKey(), Name: "req"})
+	w.userChange(keyring.UserChange{Add: "requester", Key: k.SigKey(), Enc: k.EncKey(), Name: "req", Proof: w.proof(k, "requester")})
 }
 
 func (w *world) addDevice(k *store.KeyPair, name string) {
 	w.t.Helper()
-	w.userChange(keyring.UserChange{Add: "device", Key: k.SigKey(), Enc: k.EncKey(), Name: name})
+	w.userChange(keyring.UserChange{Add: "device", Key: k.SigKey(), Enc: k.EncKey(), Name: name, Proof: w.proof(k, "device")})
+}
+
+// proof is the proof of the key k for a role in the user keyring (ADR 0065).
+func (w *world) proof(k *store.KeyPair, role string) string {
+	w.t.Helper()
+	p, err := keyring.Prove(k.Signer(), role, w.id.User.Pin())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return p
 }
 
 func (w *world) userChange(c keyring.UserChange) {

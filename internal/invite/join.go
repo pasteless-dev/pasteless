@@ -10,6 +10,7 @@ import (
 	"errors"
 	"strconv"
 
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
@@ -22,8 +23,9 @@ type Join struct {
 	Enc    protocol.EncKey      `json:"enc"`
 	Name   string               `json:"name"`
 	Env    *string              `json:"env"`
-	User   *protocol.KeyringRef `json:"user"` // a member: their user keyring
-	MAC    string               `json:"mac"`  // base64url, 32 bytes
+	User   *protocol.KeyringRef `json:"user"`            // a member: their user keyring
+	Proof  string               `json:"proof,omitempty"` // not a member: the proof of the key (ADR 0065)
+	MAC    string               `json:"mac"`             // base64url, 32 bytes
 }
 
 func (*Join) PayloadType() string { return TypeJoin }
@@ -63,6 +65,14 @@ func (j *Join) Validate() error {
 	if j.User != nil {
 		if err := j.User.Check(); err != nil {
 			return err
+		}
+	}
+	if (j.Kind != KindMember) == (j.Proof == "") {
+		return errors.New("join: only a member has no proof")
+	}
+	if j.Proof != "" {
+		if _, err := unb64(j.Proof, keyring.ProofSize); err != nil {
+			return errors.New("join: bad proof")
 		}
 	}
 	if _, err := unb64(j.MAC, sha256.Size); err != nil {
@@ -106,6 +116,7 @@ func (j *Join) Context() []byte {
 	b = lp(b, env)
 	b = lp(b, userPin)
 	b = lp(b, userVersion)
+	b = lp(b, j.Proof)
 	return b
 }
 
@@ -140,6 +151,12 @@ func NewJoin(iv *Invite, who Joiner) (*protocol.JoinFrame, error) {
 	}
 	j := &Join{Kind: iv.Kind, Invite: iv.ID(), Pin: iv.Pin, Key: protocol.NewSigKey(pub),
 		Enc: protocol.NewEncKey(who.Enc), Name: who.Name, Env: iv.Env, User: who.User}
+	if iv.Kind != KindMember {
+		var err error // the key proves that it joins the keyring that the invite names (ADR 0065)
+		if j.Proof, err = keyring.Prove(who.Signer, iv.Kind, iv.Pin); err != nil {
+			return nil, err
+		}
+	}
 	m, err := j.mac(iv)
 	if err != nil {
 		return nil, err

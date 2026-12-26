@@ -564,8 +564,7 @@ func TestRunInvite(t *testing.T) {
 		t.Fatal(err)
 	}
 	runnerKey, _ := store.NewKeyPair()
-	pub, x := runnerKey.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+	if err := id.AddLocalRunner("dev", runnerKey); err != nil {
 		t.Fatal(err)
 	}
 	o := l.options()
@@ -624,8 +623,7 @@ func TestRunInviteExpires(t *testing.T) {
 	st, _ := store.Open(l.dataDir, true)
 	id, _ := store.FirstStart(st, "alice", "laptop")
 	k, _ := store.NewKeyPair()
-	pub, x := k.PublicKeys()
-	id.AddLocalRunner("dev", pub, x)
+	id.AddLocalRunner("dev", k)
 	o := l.options()
 	// A clock that jumps: the invite expires at once.
 	now := time.Now()

@@ -81,8 +81,7 @@ func newWorld(t *testing.T) *world {
 	w.reqDir = tempDir(t, "cr")
 
 	w.runner = newFakeRunner(w)
-	pub, x := w.runner.key.PublicKeys()
-	if err := w.id.AddLocalRunner("dev", pub, x); err != nil {
+	if err := w.id.AddLocalRunner("dev", w.runner.key); err != nil {
 		t.Fatal(err)
 	}
 	w.startApprover()

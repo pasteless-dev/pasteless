@@ -76,9 +76,8 @@ func (w *world) withAdvisor(inKeyring bool) (*Core, *fakeAdvisors) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	pub, x := adv.PublicKeys()
 	if inKeyring {
-		if err := w.id.AddLocalAdvisor("gpu-box", pub, x); err != nil {
+		if err := w.id.AddLocalAdvisor("gpu-box", adv); err != nil {
 			w.t.Fatal(err)
 		}
 	}

@@ -323,8 +323,7 @@ func TestTUITabGoesToTheNextRunnerAndNToTheNextReview(t *testing.T) {
 	h := newTUIHarness(t)
 	prod := h.secondRunner(t)
 	pid := string(prod.KeyID())
-	pub, x := prod.PublicKeys()
-	if err := h.w.id.AddLocalRunner("", pub, x); err != nil {
+	if err := h.w.id.AddLocalRunner("", prod); err != nil {
 		t.Fatal(err)
 	}
 	h.m.levels[pid] = autoOff
@@ -512,8 +511,7 @@ func TestTUIInvite(t *testing.T) {
 func TestTUIInviteAsksWhichRunnerWhenThereAreMany(t *testing.T) {
 	h := newTUIHarness(t)
 	other := newReviewWorld(t)
-	p2, x2 := other.runner.PublicKeys()
-	if err := h.w.id.AddLocalRunner("prod", p2, x2); err != nil {
+	if err := h.w.id.AddLocalRunner("prod", other.runner); err != nil {
 		t.Fatal(err)
 	}
 	h.key("i")
@@ -687,9 +685,15 @@ func TestTheHeaderShowsTheNameOnly(t *testing.T) {
 }
 
 // newPublic makes the public keys of a runner that waits to join.
-func newPublic(t *testing.T) *publicFile {
+// newPublic makes a runner in the store of the harness, as a local runner is: the UI signs the proof of
+// its key (ADR 0065).
+func (h *tuiHarness) newPublic(t *testing.T) *publicFile {
 	t.Helper()
-	kp, err := store.NewKeyPair()
+	rd, err := h.w.st.NewRunner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kp, err := rd.Key()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -699,7 +703,7 @@ func newPublic(t *testing.T) *publicFile {
 
 func TestTheQuestionAddsARunnerOrNot(t *testing.T) {
 	h := newTUIHarness(t)
-	one, two := newPublic(t), newPublic(t)
+	one, two := h.newPublic(t), h.newPublic(t)
 	h.m.asks = []ask{{p: one, name: "one"}, {p: two, name: "two"}}
 	if s := ansi.Strip(h.m.screen()); !strings.Contains(s, `Add the runner "one (`+string(one.Signing.ID())) || !strings.Contains(s, "y yes   n no") {
 		t.Errorf("the question is not on the screen:\n%s", s)
@@ -728,7 +732,7 @@ func TestTheQuestionLetsTheAdminChangeTheName(t *testing.T) {
 	if err := h.w.id.SetName(h.w.dev, "web"); err != nil {
 		t.Fatal(err)
 	}
-	p := newPublic(t)
+	p := h.newPublic(t)
 	h.m.asks = []ask{{p: p, name: "w"}}
 	h.key("e")
 	h.typeText("eb")
@@ -745,7 +749,7 @@ func TestTheQuestionLetsTheAdminChangeTheName(t *testing.T) {
 
 func TestQuitsWhileItAsks(t *testing.T) {
 	h := newTUIHarness(t)
-	h.m.asks = []ask{{p: newPublic(t)}}
+	h.m.asks = []ask{{p: h.newPublic(t)}}
 	if quit, _ := h.m.onKey(keyMsg("q")); !quit {
 		t.Error("q does not quit")
 	}
@@ -902,8 +906,7 @@ func TestKeyMReadsTheKeyringAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, x := k.PublicKeys()
-	if err := other.AddLocalAdvisor("elsewhere", pub, x); err != nil {
+	if err := other.AddLocalAdvisor("elsewhere", k); err != nil {
 		t.Fatal(err)
 	}
 	h.run(h.key("m"))
@@ -933,8 +936,7 @@ func (h *tuiHarness) secondRunner(t *testing.T) *store.KeyPair {
 func (h *tuiHarness) addSecondRunner(t *testing.T) {
 	t.Helper()
 	k := h.secondRunner(t)
-	pub, x := k.PublicKeys()
-	if err := h.w.id.AddLocalRunner("", pub, x); err != nil {
+	if err := h.w.id.AddLocalRunner("", k); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -948,8 +950,12 @@ func TestTheAdminConfirmsTheNameOfAJoiningRunner(t *testing.T) {
 	}
 	k := h.secondRunner(t)
 	pub, x := k.PublicKeys()
+	proof, err := keyring.Prove(k.Signer(), "runner", h.w.id.Org.Pin())
+	if err != nil {
+		t.Fatal(err)
+	}
 	acc := &invite.Accepted{Invite: &invite.Invite{Kind: invite.KindRunner},
-		Join: &invite.Join{Kind: invite.KindRunner, Key: protocol.NewSigKey(pub), Enc: protocol.NewEncKey(x), Name: "web"}, Key: protocol.NewSigKey(pub)}
+		Join: &invite.Join{Kind: invite.KindRunner, Key: protocol.NewSigKey(pub), Enc: protocol.NewEncKey(x), Name: "web", Proof: proof}, Key: protocol.NewSigKey(pub)}
 	h.m.namings = []*naming{{acc: acc}}
 	h.mustContain(`The runner proposes the name "web".`)
 	h.key("enter") // the proposal is the name of another runner
@@ -977,7 +983,7 @@ func TestTheViewIsTheScreenOnTheAlternateScreen(t *testing.T) {
 // the environment in an invite.
 func TestAPasteGoesToTheOpenField(t *testing.T) {
 	h := newTUIHarness(t)
-	h.m.asks = []ask{{p: newPublic(t), name: "w"}}
+	h.m.asks = []ask{{p: h.newPublic(t), name: "w"}}
 	h.key("e")
 	h.update(tea.PasteMsg{Content: "eb-3"})
 	if got := h.m.asks[0].name; got != "web-3" {
@@ -994,7 +1000,7 @@ func TestAPasteGoesToTheOpenField(t *testing.T) {
 		t.Errorf("the name of the joiner: %q, error %q", n.input, n.err)
 	}
 	// The question about a runner comes before the question about a joiner, as in onKey.
-	h.m.asks = []ask{{p: newPublic(t), name: "w", editing: true}}
+	h.m.asks = []ask{{p: h.newPublic(t), name: "w", editing: true}}
 	h.update(tea.PasteMsg{Content: "x"})
 	if got, n := h.m.asks[0].name, h.m.namings[0]; got != "wx" || n.input != "web-2" {
 		t.Errorf("two open fields: the runner %q, the joiner %q", got, n.input)
@@ -1025,7 +1031,7 @@ func TestAPasteIsNeverAKey(t *testing.T) {
 	}
 	h.mustContain("ON " + strings.ToUpper(h.w.dev))
 
-	p := newPublic(t)
+	p := h.newPublic(t)
 	h.m.asks = []ask{{p: p, name: "n"}}
 	h.update(tea.PasteMsg{Content: "y\r\n"})
 	if len(h.m.asks) != 1 || h.m.asks[0].name != "n" {
@@ -1056,7 +1062,8 @@ func TestAPasteStopsTheApprovalByTheUI(t *testing.T) {
 }
 
 func TestTheQuestionToAddARunnerSaysWhereItRuns(t *testing.T) {
-	p := newPublic(t)
+	h := newTUIHarness(t)
+	p := h.newPublic(t)
 	a := ask{p: p, name: "n", dir: "/srv/project"}
 	if got := a.text(); !strings.Contains(got, "It runs in /srv/project.") || !strings.Contains(got, string(p.Signing.ID())) {
 		t.Errorf("the question: %q", got)

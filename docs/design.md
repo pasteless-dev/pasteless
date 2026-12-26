@@ -1183,7 +1183,15 @@ keyrings and organization keyrings:
   changes. Two holders with the same version thus have the same state,
   and a holder that applied a change wrongly finds the error.
 - **Version 1** is signed by the device that made it. Its hash is the
-  pin of the keyring.
+  pin of the keyring. A user keyring has one device and no requester in
+  version 1. An organization keyring has no runner and no advisor in
+  version 1.
+- **A key proves that it joins a keyring (ADR 0065).** Each change that adds a
+  device, a requester, a runner or an advisor has a field `proof`: a signature of
+  the added key over its role and the pin of the keyring. Only the holder of the
+  private key can make it, and it is valid for one role in one keyring only. A
+  holder refuses a version with an add that has no valid proof. A version has at
+  most 20 changes.
 - **Each later version** is signed by a key that the state of the
   previous version allows: a device of the user, or a device of an
   admin.
@@ -1208,7 +1216,7 @@ A version:
  "first": "sha256:<pin>",
  "changes": [
    {"add": "requester", "key": "mldsa44:…", "enc": "mlkem768x25519:…",
-    "name": "nas sandbox"},
+    "name": "nas sandbox", "proof": "<base64url>"},
    {"remove": "device", "key": "mldsa44:…"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
@@ -1243,9 +1251,10 @@ A version:
    {"add": "member", "user": "sha256:<pin of a user keyring>",
     "name": "alice", "roles": ["sre"]},
    {"set": "roles", "user": "sha256:<pin of bob>", "roles": ["admin", "sre"]},
-   {"add": "runner", "key": "mldsa44:…", "enc": "mlkem768x25519:…"},
+   {"add": "runner", "key": "mldsa44:…", "enc": "mlkem768x25519:…", "proof": "<base64url>"},
    {"set": "name", "key": "mldsa44:…", "name": "production, Europe"},
-   {"add": "advisor", "key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "gpu-box"}],
+   {"add": "advisor", "key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "gpu-box",
+    "proof": "<base64url>"}],
  "state": "sha256:<hash of the state after these changes>"}
 ```
 
@@ -1375,9 +1384,11 @@ The procedure:
    - sends a `join` message: its public keys and a name, signed with
      its key, with an HMAC-SHA256 of the message made with the
      one-time secret. For a requester, the name is a suggestion. For a
-     runner, the name is the one that it proposes (ADR 0048).
-4. The approval UI verifies the HMAC and the signature. It signs a new
-   version of the keyring that adds the key.
+     runner, the name is the one that it proposes (ADR 0048). Except for a
+     member, the message has the field `proof`: the proof of the key for
+     the role and the pin of the invite (section 5.3).
+4. The approval UI verifies the HMAC, the signature and the proof. It signs a
+   new version of the keyring that adds the key, with the proof.
 5. The joining program gets the chain, verifies it from the pin, and
    finds its own key in it.
 
@@ -1388,7 +1399,8 @@ keyring that adds the organization to `orgs`.
 - pasteless.dev never sees the secret. Thus it cannot make a `join`
   with its own key.
 - A local runner of the personal organization does not need an invite
-  (section 5.9).
+  (section 5.9). The approval UI loads its key from the store of the user, and signs
+  the proof for it.
 
 **The name of a requester.** The joiner can be an agent, so the user decides
 the name that the review shows. When an invite of a requester is used, the

@@ -64,13 +64,12 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{t: t, id: id, runner: newKey(t), req: newKey(t), now: time.Now(),
 		users: map[protocol.Hash]*keyring.UserChain{}}
-	rpub, rx := w.runner.PublicKeys()
-	if err := id.AddLocalRunner("dev", rpub, rx); err != nil {
+	if err := id.AddLocalRunner("dev", w.runner); err != nil {
 		t.Fatal(err)
 	}
 	qpub, qx := w.req.PublicKeys()
 	v, err := id.User.Propose(id.Device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: "sandbox"})
+		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: "sandbox", Proof: prove(t, w.req, "requester", id.User.Pin())})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +338,7 @@ func (w *world) addMember(name string) *member {
 	m := &member{chain: other.User, device: other.Device, req: newKey(w.t)}
 	qpub, qx := m.req.PublicKeys()
 	v, err := m.chain.Propose(m.device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: name + " sandbox"})
+		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: name + " sandbox", Proof: prove(w.t, m.req, "requester", m.chain.Pin())})
 	if err != nil {
 		w.t.Fatal(err)
 	}

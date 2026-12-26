@@ -263,8 +263,7 @@ func TestClaimSendsVersionOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+	if err := id.AddLocalRunner("dev", k); err != nil {
 		t.Fatal(err)
 	}
 	if id.Org.Version() < 2 || id.User.Version() < 2 {

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
@@ -108,7 +109,10 @@ func makeVectors(t *testing.T) inviteVectors {
 			m, _ := j.mac(iv)
 			j.MAC = b64(m)
 		}
-		env, err := protocol.SignMessage(&j, who.Signer)
+		// Not SignMessage: it refuses a message that is not valid, and a case must be able to be.
+		raw, err := json.Marshal(&j)
+		must0(err)
+		env, err := protocol.SignWith(TypeJoin, raw, who.Signer)
 		must0(err)
 		return protocol.JoinFrame{Pin: j.Pin, Envelope: env}
 	}
@@ -131,6 +135,8 @@ func makeVectors(t *testing.T) inviteVectors {
 	add("a key that is in the keyring", at, step{Frame: goodF, KeyExists: true, Expect: "ignored"})
 	add("another kind, with the right MAC", at, step{Frame: mk(func(j *Join) { j.Kind = KindDevice; j.Env = nil }, true), Expect: "ignored"})
 	add("another environment, with the right MAC", at, step{Frame: mk(func(j *Join) { j.Env = ptr("prod") }, true), Expect: "ignored"})
+	add("a proof for another keyring, with the right MAC", at, step{Frame: mk(func(j *Join) { j.Proof = otherProof(j) }, true), Expect: "ignored"})
+	add("no proof, with the right MAC", at, step{Frame: mk(func(j *Join) { j.Proof = "" }, true), Expect: "ignored"})
 	badPin := goodF
 	badPin.Pin = hash("c")
 	add("the pin of the frame is not the pin of the message", at, step{Frame: badPin, Expect: "ignored"})
@@ -251,4 +257,11 @@ func vectorJoiner(iv *Invite) Joiner {
 	who := joiner("vector joiner", iv)
 	who.Signer = deterministic{edKey("vector joiner")}
 	return who
+}
+
+// otherProof is the proof of the key of the join for the same role in another keyring (ADR 0065).
+func otherProof(j *Join) string {
+	p, err := keyring.Prove(vectorJoiner(fixed(j.Kind)).Signer, j.Kind, hash("d"))
+	must0(err)
+	return p
 }

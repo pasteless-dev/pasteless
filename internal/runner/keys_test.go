@@ -29,8 +29,7 @@ func TestChainKeysReloadFindsTheRunnerAndThePolicy(t *testing.T) {
 	if keys.InOrg(k.KeyID()) || keys.Rules() != nil || keys.PolicyVersion() != 0 {
 		t.Fatal("a runner that nobody added has a place or a policy")
 	}
-	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+	if err := id.AddLocalRunner("dev", k); err != nil {
 		t.Fatal(err)
 	}
 	if !keys.Reload() {
@@ -52,8 +51,7 @@ func TestChainKeysLocalPolicyNarrows(t *testing.T) {
 	st, _ := store.Open(privateDir(t), true)
 	id, _ := store.FirstStart(st, "alice", "laptop")
 	k := newKey(t)
-	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+	if err := id.AddLocalRunner("dev", k); err != nil {
 		t.Fatal(err)
 	}
 	local, err := policy.ParseLocal([]byte(`{"request":[{"roles":["admin"],"modes":["read"],"expose":[]}],
@@ -92,8 +90,7 @@ func TestRulesLooksForAPolicyThatCameLate(t *testing.T) {
 	if keys.Rules() != nil {
 		t.Fatal("rules before the runner is in the keyring")
 	}
-	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+	if err := id.AddLocalRunner("dev", k); err != nil {
 		t.Fatal(err)
 	}
 	// No Reload: the request path finds the policy by itself.
@@ -114,8 +111,7 @@ func TestRulesAsksTheRelayForAPolicyThatCameLate(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := newKey(t)
-	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+	if err := id.AddLocalRunner("dev", k); err != nil {
 		t.Fatal(err)
 	}
 	env, version, err := ui.LoadPolicy(id.Org.Pin(), string(k.KeyID()))
@@ -161,8 +157,7 @@ func TestRefreshOrgRefusesAVersionOfARemovedDevice(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := newKey(t)
-	pub, x := k.PublicKeys()
-	if err := id.AddLocalRunner("dev", pub, x); err != nil {
+	if err := id.AddLocalRunner("dev", k); err != nil {
 		t.Fatal(err)
 	}
 	st, err := store.Open(privateDir(t), true)
@@ -187,7 +182,7 @@ func TestRefreshOrgRefusesAVersionOfARemovedDevice(t *testing.T) {
 		signer *store.KeyPair
 		change keyring.UserChange
 	}{
-		{id.Device, keyring.UserChange{Add: "device", Key: protocol.NewSigKey(phonePub), Enc: protocol.NewEncKey(phoneX), Name: "phone"}},
+		{id.Device, keyring.UserChange{Add: "device", Key: protocol.NewSigKey(phonePub), Enc: protocol.NewEncKey(phoneX), Name: "phone", Proof: prove(t, phone, "device", id.User.Pin())}},
 		{phone, keyring.UserChange{Remove: "device", Key: id.Device.SigKey()}},
 	} {
 		v, err := id.User.Propose(c.signer.Signer(), c.change)
@@ -203,7 +198,7 @@ func TestRefreshOrgRefusesAVersionOfARemovedDevice(t *testing.T) {
 	}
 	evil := newKey(t)
 	evilPub, evilX := evil.PublicKeys()
-	change := keyring.OrgChange{Add: "runner", Key: protocol.NewSigKey(evilPub), Enc: protocol.NewEncKey(evilX)}
+	change := keyring.OrgChange{Add: "runner", Key: protocol.NewSigKey(evilPub), Enc: protocol.NewEncKey(evilX), Proof: prove(t, evil, "runner", id.Org.Pin())}
 	forged, err := id.Org.Propose(id.Device.Signer(), old, change)
 	if err != nil {
 		t.Fatal(err)
@@ -231,4 +226,14 @@ func TestRefreshOrgRefusesAVersionOfARemovedDevice(t *testing.T) {
 	if keys.Org().Version() != before+1 {
 		t.Errorf("the chain is at version %d, want %d", keys.Org().Version(), before+1)
 	}
+}
+
+// prove is the proof of the key k for a role in the keyring with this pin (ADR 0065).
+func prove(t *testing.T, k *store.KeyPair, role string, pin protocol.Hash) string {
+	t.Helper()
+	p, err := keyring.Prove(k.Signer(), role, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

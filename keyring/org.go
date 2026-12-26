@@ -149,6 +149,7 @@ type OrgChange struct {
 	Roles  []string        `json:"roles,omitempty"`
 	Key    protocol.SigKey `json:"key,omitempty"`
 	Enc    protocol.EncKey `json:"enc,omitempty"`
+	Proof  string          `json:"proof,omitempty"` // an add of a runner or an advisor: the proof of ADR 0065
 }
 
 // OrgVersion is one version of an organization keyring. Signer names the
@@ -171,6 +172,7 @@ const (
 	oRoles
 	oKey
 	oEnc
+	oProof
 )
 
 func (c *OrgChange) fields() int {
@@ -179,7 +181,7 @@ func (c *OrgChange) fields() int {
 		set bool
 		bit int
 	}{{c.User != "", oUser}, {c.Name != "", oName}, {len(c.Roles) > 0, oRoles},
-		{c.Key != "", oKey}, {c.Enc != "", oEnc}} {
+		{c.Key != "", oKey}, {c.Enc != "", oEnc}, {c.Proof != "", oProof}} {
 		if f.set {
 			n |= f.bit
 		}
@@ -207,11 +209,11 @@ func (c *OrgChange) kind() (verb, what string, want, opt int, err error) {
 	case c.Set == "roles":
 		return "set", "roles", oUser | oRoles, 0, nil
 	case c.Add == "runner":
-		return "add", "runner", oKey | oEnc, oName, nil
+		return "add", "runner", oKey | oEnc, oName | oProof, nil
 	case c.Remove == "runner":
 		return "remove", "runner", oKey, 0, nil
 	case c.Add == "advisor":
-		return "add", "advisor", oKey | oEnc | oName, 0, nil
+		return "add", "advisor", oKey | oEnc | oName, oProof, nil
 	case c.Remove == "advisor":
 		return "remove", "advisor", oKey, 0, nil
 	case c.Add == "exclusion":
@@ -291,10 +293,11 @@ type orgWork struct {
 	runners  map[protocol.SigKey]Runner
 	advisors map[protocol.SigKey]Advisor
 	removed  map[protocol.SigKey]bool // runner and advisor keys that were removed in the chain
+	pin      protocol.Hash            // the pin of the keyring. Version 1 has none (ADR 0065)
 }
 
-func newOrgWork(s *OrgState, removed map[protocol.SigKey]bool) *orgWork {
-	w := &orgWork{name: s.Name, members: map[protocol.Hash]Member{},
+func newOrgWork(s *OrgState, removed map[protocol.SigKey]bool, pin protocol.Hash) *orgWork {
+	w := &orgWork{name: s.Name, pin: pin, members: map[protocol.Hash]Member{},
 		runners: map[protocol.SigKey]Runner{}, advisors: map[protocol.SigKey]Advisor{}, removed: map[protocol.SigKey]bool{}}
 	for _, m := range s.Members {
 		m.Roles = slices.Clone(m.Roles)
@@ -311,6 +314,15 @@ func newOrgWork(s *OrgState, removed map[protocol.SigKey]bool) *orgWork {
 		w.removed[k] = true
 	}
 	return w
+}
+
+// checkJoin checks the proof of the add of a runner or an advisor. A version 1 lists neither
+// (ADR 0065).
+func (w *orgWork) checkJoin(role string, c *OrgChange) error {
+	if w.pin == "" {
+		return errors.New("keyring: version 1 lists no runner and no advisor")
+	}
+	return checkProof(role, w.pin, c.Key, c.Proof)
 }
 
 func (w *orgWork) apply(c *OrgChange) error {
@@ -337,6 +349,9 @@ func (w *orgWork) apply(c *OrgChange) error {
 		m.Roles = slices.Clone(c.Roles)
 		w.members[c.User] = m
 	case "add runner":
+		if err := w.checkJoin(what, c); err != nil {
+			return err
+		}
 		if w.removed[c.Key] {
 			return errors.New("keyring: a removed key never comes back")
 		}
@@ -348,6 +363,9 @@ func (w *orgWork) apply(c *OrgChange) error {
 		}
 		w.runners[c.Key] = Runner{c.Key, c.Enc, c.Name}
 	case "add advisor":
+		if err := w.checkJoin(what, c); err != nil {
+			return err
+		}
 		if w.removed[c.Key] {
 			return errors.New("keyring: a removed key never comes back")
 		}
@@ -476,6 +494,7 @@ func nextOrgState(prev *OrgChain, env protocol.Envelope, users UserLookup, lates
 	}
 	var base *OrgState
 	removed := map[protocol.SigKey]bool{}
+	var pin protocol.Hash
 	if prev == nil {
 		if v.Version != 1 {
 			return fail(errors.New("keyring: a chain starts with version 1"))
@@ -494,9 +513,9 @@ func nextOrgState(prev *OrgChain, env protocol.Envelope, users UserLookup, lates
 		if *v.First != prev.Pin() {
 			return fail(errors.New("keyring: first does not match the pin"))
 		}
-		base, removed = prev.State(prev.Version()), prev.removed
+		base, removed, pin = prev.State(prev.Version()), prev.removed, prev.Pin()
 	}
-	w := newOrgWork(base, removed)
+	w := newOrgWork(base, removed, pin)
 	for i := range v.Changes {
 		if err := w.apply(&v.Changes[i]); err != nil {
 			return fail(fmt.Errorf("change %d: %w", i, err))
@@ -650,7 +669,7 @@ func NewOrgKeyring(signer crypto.Signer, user protocol.KeyringRef, orgName, memb
 	v := OrgVersion{Version: 1, Signer: user, Changes: []OrgChange{
 		{Set: "name", Name: orgName},
 		{Add: "member", User: user.Pin, Name: memberName, Roles: []string{RoleAdmin}}}}
-	w := newOrgWork(&OrgState{}, nil)
+	w := newOrgWork(&OrgState{}, nil, "")
 	for i := range v.Changes {
 		if err := v.Changes[i].validate(); err != nil {
 			return protocol.Envelope{}, err
@@ -683,7 +702,7 @@ func (c *OrgChain) Propose(signer crypto.Signer, user protocol.KeyringRef, chang
 // Preview returns the state that these changes would make on the latest state. It signs
 // nothing and changes nothing. A client uses it to show a proposal (ADR 0063).
 func (c *OrgChain) Preview(changes ...OrgChange) (*OrgState, error) {
-	w := newOrgWork(c.Latest(), c.removed)
+	w := newOrgWork(c.Latest(), c.removed, c.Pin())
 	for i := range changes {
 		if err := changes[i].validate(); err != nil {
 			return nil, err

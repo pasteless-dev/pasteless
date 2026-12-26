@@ -109,6 +109,7 @@ type UserChange struct {
 	Enc    protocol.EncKey `json:"enc,omitempty"`
 	Name   string          `json:"name,omitempty"`
 	Pin    protocol.Hash   `json:"pin,omitempty"`
+	Proof  string          `json:"proof,omitempty"` // an add of a key: the proof of ADR 0065
 }
 
 // UserVersion is one version of a user keyring (design 5.3, 5.4). The
@@ -129,6 +130,7 @@ const (
 	fEnc
 	fName
 	fPin
+	fProof
 )
 
 func (c *UserChange) fields() int {
@@ -145,6 +147,9 @@ func (c *UserChange) fields() int {
 	if c.Pin != "" {
 		n |= fPin
 	}
+	if c.Proof != "" {
+		n |= fProof
+	}
 	return n
 }
 
@@ -160,9 +165,9 @@ func (c *UserChange) kind() (verb, what string, want int, err error) {
 	}
 	switch {
 	case c.Add == "device":
-		return "add", "device", fKey | fEnc | fName, nil
+		return "add", "device", fKey | fEnc | fName | fProof, nil
 	case c.Add == "requester":
-		return "add", "requester", fKey | fEnc | fName, nil
+		return "add", "requester", fKey | fEnc | fName | fProof, nil
 	case c.Add == "org":
 		return "add", "org", fPin | fName, nil
 	case c.Remove == "device" || c.Remove == "requester":
@@ -180,7 +185,8 @@ func (c *UserChange) validate() error {
 	if err != nil {
 		return err
 	}
-	if c.fields() != want {
+	// Only a version 1 has an add with no proof. apply checks that (ADR 0065).
+	if f := c.fields(); f != want && f != want&^fProof {
 		return errors.New("keyring: a change has the wrong fields for its kind")
 	}
 	if c.Key != "" {
@@ -232,10 +238,11 @@ type userWork struct {
 	requesters map[protocol.SigKey]Requester
 	orgs       map[protocol.Hash]OrgRef
 	removed    map[protocol.SigKey]bool // keys that were removed in the chain
+	pin        protocol.Hash            // the pin of the keyring. Version 1 has none (ADR 0065)
 }
 
-func newUserWork(s *UserState, removed map[protocol.SigKey]bool) *userWork {
-	w := &userWork{name: s.Name,
+func newUserWork(s *UserState, removed map[protocol.SigKey]bool, pin protocol.Hash) *userWork {
+	w := &userWork{name: s.Name, pin: pin,
 		devices:    map[protocol.SigKey]Device{},
 		requesters: map[protocol.SigKey]Requester{},
 		orgs:       map[protocol.Hash]OrgRef{},
@@ -268,6 +275,9 @@ func (w *userWork) apply(c *UserChange) error {
 	}
 	switch verb + " " + what {
 	case "add device", "add requester":
+		if err := checkProof(what, w.pin, c.Key, c.Proof); err != nil {
+			return err
+		}
 		if w.removed[c.Key] {
 			return errors.New("keyring: a removed key never comes back")
 		}
@@ -363,6 +373,7 @@ func nextUserState(prev *UserChain, env protocol.Envelope) (*UserVersion, protoc
 	}
 	var base *UserState
 	removed := map[protocol.SigKey]bool{}
+	var pin protocol.Hash
 	if prev == nil {
 		if v.Version != 1 {
 			return nil, "", nil, nil, errors.New("keyring: a chain starts with version 1")
@@ -381,9 +392,9 @@ func nextUserState(prev *UserChain, env protocol.Envelope) (*UserVersion, protoc
 		if *v.First != prev.Pin() {
 			return nil, "", nil, nil, errors.New("keyring: first does not match the pin")
 		}
-		base, removed = prev.State(prev.Version()), prev.removed
+		base, removed, pin = prev.State(prev.Version()), prev.removed, prev.Pin()
 	}
-	w := newUserWork(base, removed)
+	w := newUserWork(base, removed, pin)
 	for i := range v.Changes {
 		if err := w.apply(&v.Changes[i]); err != nil {
 			return nil, "", nil, nil, fmt.Errorf("change %d: %w", i, err)
@@ -395,6 +406,9 @@ func nextUserState(prev *UserChain, env protocol.Envelope) (*UserVersion, protoc
 	}
 	if st.Hash() != v.State {
 		return nil, "", nil, nil, errors.New("keyring: the state hash does not match the changes")
+	}
+	if prev == nil && (len(st.Devices) != 1 || len(st.Requesters) != 0) {
+		return nil, "", nil, nil, errors.New("keyring: version 1 lists one device and no requester")
 	}
 	// The signer: a device of the previous state, or for version 1 a device
 	// of the new state (design 5.3).
@@ -495,7 +509,7 @@ func NewUserKeyring(signer crypto.Signer, x hpke.PublicKey, userName, deviceName
 	v := UserVersion{Version: 1, Changes: []UserChange{
 		{Set: "name", Name: userName},
 		userDevice(signer.Public().(*mldsa.PublicKey), x, deviceName)}}
-	w := newUserWork(&UserState{}, nil)
+	w := newUserWork(&UserState{}, nil, "")
 	for i := range v.Changes {
 		if err := v.Changes[i].validate(); err != nil {
 			return protocol.Envelope{}, err
@@ -529,7 +543,7 @@ func (c *UserChain) Propose(signer crypto.Signer, changes ...UserChange) (protoc
 // Preview returns the state that these changes would make on the latest state. It signs
 // nothing and changes nothing. A client uses it to show a proposal (ADR 0063).
 func (c *UserChain) Preview(changes ...UserChange) (*UserState, error) {
-	w := newUserWork(c.Latest(), c.removed)
+	w := newUserWork(c.Latest(), c.removed, c.Pin())
 	for i := range changes {
 		if err := changes[i].validate(); err != nil {
 			return nil, err

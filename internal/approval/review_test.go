@@ -45,8 +45,7 @@ func newReviewWorld(t *testing.T) *reviewWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, x := r.PublicKeys()
-	if err := id.AddLocalRunner("", pub, x); err != nil {
+	if err := id.AddLocalRunner("", r); err != nil {
 		t.Fatal(err)
 	}
 	return &reviewWorld{t: t, st: st, id: id, runner: r, dev: string(r.KeyID())}
@@ -126,8 +125,7 @@ func TestReviewTextShowsWhereTheAdviceComes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, x := adv.PublicKeys()
-	if err := w.id.AddLocalAdvisor("gpu-box", pub, x); err != nil {
+	if err := w.id.AddLocalAdvisor("gpu-box", adv); err != nil {
 		t.Fatal(err)
 	}
 	r, err := VerifyReview(w.review(w.runner, w.dev, me, func(rv *protocol.Review) {

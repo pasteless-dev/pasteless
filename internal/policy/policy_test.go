@@ -652,7 +652,8 @@ func TestHolderRefusesAPolicyOfARemovedDevice(t *testing.T) {
 	w := newWorld(t)
 	old := w.policy(1) // names the user keyring with the laptop only
 	must0(w.alice.Append(must(w.alice.Propose(deterministic{ed("alice-laptop")},
-		keyring.UserChange{Add: "device", Key: protocol.NewSigKey(ed("alice-phone").PublicKey()), Enc: protocol.NewEncKey(x("alice-phone")), Name: "phone"}))))
+		keyring.UserChange{Add: "device", Key: protocol.NewSigKey(ed("alice-phone").PublicKey()), Enc: protocol.NewEncKey(x("alice-phone")), Name: "phone",
+			Proof: must(keyring.Prove(deterministic{ed("alice-phone")}, "device", w.alice.Pin()))}))))
 	must0(w.alice.Append(must(w.alice.Propose(deterministic{ed("alice-phone")},
 		keyring.UserChange{Remove: "device", Key: protocol.NewSigKey(ed("alice-laptop").PublicKey())}))))
 	if _, err := NewHolder().Accept(must(Sign(old, deterministic{ed("alice-laptop")})), w.org, w.lookup, w.latest); err == nil {

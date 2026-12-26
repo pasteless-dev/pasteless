@@ -54,12 +54,26 @@ func newUser(t *testing.T, seed string) (*UserChain, *mldsa.PrivateKey) {
 	return c, k
 }
 
-func addRequester(seed string) UserChange {
-	return UserChange{Add: "requester", Key: kid(seed), Enc: xid(seed), Name: seed}
+// proof makes the proof of the key of this seed for a role in the keyring with this pin (ADR 0065).
+func proof(seed, role string, pin protocol.Hash) string {
+	return must(Prove(deterministic{ed(seed)}, role, pin))
 }
 
-func addDevice(seed string) UserChange {
-	return UserChange{Add: "device", Key: kid(seed), Enc: xid(seed), Name: seed}
+func (c *UserChain) addRequester(seed string) UserChange {
+	return UserChange{Add: "requester", Key: kid(seed), Enc: xid(seed), Name: seed, Proof: proof(seed, "requester", c.Pin())}
+}
+
+func (c *UserChain) addDevice(seed string) UserChange {
+	return UserChange{Add: "device", Key: kid(seed), Enc: xid(seed), Name: seed, Proof: proof(seed, "device", c.Pin())}
+}
+
+// addRunner and addAdvisor make the change with the proof of the key of this seed.
+func (c *OrgChain) addRunner(seed, name string) OrgChange {
+	return OrgChange{Add: "runner", Key: kid(seed), Enc: xid(seed), Name: name, Proof: proof(seed, "runner", c.Pin())}
+}
+
+func (c *OrgChain) addAdvisor(seed, name string) OrgChange {
+	return OrgChange{Add: "advisor", Key: kid(seed), Enc: xid(seed), Name: name, Proof: proof(seed, "advisor", c.Pin())}
 }
 
 func TestUserChain(t *testing.T) {
@@ -67,7 +81,7 @@ func TestUserChain(t *testing.T) {
 	if c.Version() != 1 || c.Latest().Name != "alice" || len(c.Latest().Devices) != 1 {
 		t.Fatalf("%+v", c.Latest())
 	}
-	v2 := must(c.Propose(laptop, addRequester("sandbox"), addDevice("phone")))
+	v2 := must(c.Propose(laptop, c.addRequester("sandbox"), c.addDevice("phone")))
 	if err := c.Append(v2); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +117,7 @@ func TestUserChain(t *testing.T) {
 
 func TestUserChainRefusals(t *testing.T) {
 	c, laptop := newUser(t, "alice")
-	v2 := must(c.Propose(laptop, addDevice("phone"), addRequester("sandbox")))
+	v2 := must(c.Propose(laptop, c.addDevice("phone"), c.addRequester("sandbox")))
 	if err := c.Append(v2); err != nil {
 		t.Fatal(err)
 	}
@@ -118,30 +132,30 @@ func TestUserChainRefusals(t *testing.T) {
 		}
 	})
 	t.Run("signed by a key that is not a device", func(t *testing.T) {
-		if _, err := c.Propose(ed("mallory"), addDevice("x1")); err != nil {
+		if _, err := c.Propose(ed("mallory"), c.addDevice("x1")); err != nil {
 			t.Fatal(err) // proposing works: the check is at the holder
 		}
-		bad := must(c.Propose(ed("mallory"), addDevice("x1")))
+		bad := must(c.Propose(ed("mallory"), c.addDevice("x1")))
 		if err := c.Append(bad); err == nil {
 			t.Fatal("accepted")
 		}
 	})
 	t.Run("signed by a requester", func(t *testing.T) {
-		bad := must(c.Propose(ed("sandbox"), addDevice("x1")))
+		bad := must(c.Propose(ed("sandbox"), c.addDevice("x1")))
 		if err := c.Append(bad); err == nil {
 			t.Fatal("a requester signed a version")
 		}
 	})
 	t.Run("a version that is missing", func(t *testing.T) {
 		c2, _ := VerifyUserChain(c.Envelopes()[:1])
-		v3 := must(c.Propose(laptop, addDevice("x1"))) // version 3
+		v3 := must(c.Propose(laptop, c.addDevice("x1"))) // version 3
 		if err := c2.Append(v3); err == nil {
 			t.Fatal("accepted")
 		}
 	})
 	t.Run("fork: another version 2", func(t *testing.T) {
 		c1, _ := VerifyUserChain(c.Envelopes()[:1])
-		other := must(c1.Propose(laptop, addDevice("other")))
+		other := must(c1.Propose(laptop, c1.addDevice("other")))
 		if err := c.Append(other); !errors.Is(err, ErrNotNewer) {
 			t.Fatal(err)
 		}
@@ -151,7 +165,7 @@ func TestUserChainRefusals(t *testing.T) {
 		if c2.Pin() == pin {
 			t.Fatal("same pin")
 		}
-		bad := must(c2.Propose(laptop2, addDevice("x1")))
+		bad := must(c2.Propose(laptop2, c2.addDevice("x1")))
 		if err := c.Append(bad); err == nil {
 			t.Fatal("a version of another keyring was accepted")
 		}
@@ -164,19 +178,19 @@ func TestUserChainRefusals(t *testing.T) {
 	})
 	t.Run("a removed key never comes back", func(t *testing.T) {
 		c1, l := newUser(t, "dave")
-		must0(c1.Append(must(c1.Propose(l, addDevice("phone")))))
+		must0(c1.Append(must(c1.Propose(l, c1.addDevice("phone")))))
 		must0(c1.Append(must(c1.Propose(l, UserChange{Remove: "device", Key: kid("phone")}))))
-		if _, err := c1.Propose(l, addDevice("phone")); err == nil {
+		if _, err := c1.Propose(l, c1.addDevice("phone")); err == nil {
 			t.Fatal("re-added a device")
 		}
-		if _, err := c1.Propose(l, addRequester("phone")); err == nil {
+		if _, err := c1.Propose(l, c1.addRequester("phone")); err == nil {
 			t.Fatal("re-added as a requester")
 		}
 	})
 	t.Run("duplicates and unknowns", func(t *testing.T) {
 		for name, ch := range map[string]UserChange{
-			"device twice":               addDevice("alice-laptop"),
-			"requester as device":        addDevice("sandbox"),
+			"device twice":               c.addDevice("alice-laptop"),
+			"requester as device":        c.addDevice("sandbox"),
 			"remove unknown":             {Remove: "device", Key: kid("nobody")},
 			"remove requester as device": {Remove: "device", Key: kid("sandbox")},
 			"org twice":                  {Remove: "org", Pin: protocol.Hash("sha256:" + strings.Repeat("a", 64))},
@@ -221,7 +235,7 @@ func must0(err error) {
 // Changes to a signed version, made after signing, must be refused.
 func TestUserVersionTampering(t *testing.T) {
 	c, laptop := newUser(t, "alice")
-	good := must(c.Propose(laptop, addRequester("sandbox")))
+	good := must(c.Propose(laptop, c.addRequester("sandbox")))
 	payload, _ := good.Bytes()
 	for name, edit := range map[string]func(string) string{
 		"state hash": func(s string) string { return strings.Replace(s, `"state":"sha256:`, `"state":"sha256:0`, 1)[:len(s)] },
@@ -278,5 +292,78 @@ func TestStateHashIsStable(t *testing.T) {
 	}
 	if got := s.Hash(); got != h {
 		t.Error("not deterministic")
+	}
+}
+
+// A key proves that it joins a keyring (ADR 0065). The proof is for one key, one role and one keyring.
+func TestProofOfAKey(t *testing.T) {
+	c, laptop := newUser(t, "alice")
+	other, _ := newUser(t, "bob")
+	org := UserChange{Add: "device", Key: kid("x1"), Enc: xid("x1"), Name: "x1"}
+	for name, tc := range map[string]struct{ proof, want string }{
+		"no proof":            {"", "bad proof"},
+		"not base64":          {"!", "bad proof"},
+		"another keyring":     {proof("x1", "device", other.Pin()), "does not prove"},
+		"another role":        {proof("x1", "requester", c.Pin()), "does not prove"},
+		"another key":         {proof("x2", "device", c.Pin()), "does not prove"},
+		"the key of the user": {proof("alice-laptop", "device", c.Pin()), "does not prove"},
+	} {
+		ch := org
+		ch.Proof = tc.proof
+		if _, err := c.Propose(laptop, ch); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+	}
+	if _, err := c.Propose(laptop, c.addDevice("x1")); err != nil {
+		t.Errorf("a proof of the key: %v", err)
+	}
+	// The same rules for the organization keyring.
+	_, o, _, _ := setup(t)
+	run := o.addRunner("r9", "")
+	run.Proof = proof("r9", "advisor", o.Pin())
+	if _, err := o.Preview(run); err == nil || !strings.Contains(err.Error(), "does not prove") {
+		t.Errorf("a runner with the proof of an advisor: %v", err)
+	}
+	run.Proof = ""
+	if _, err := o.Preview(run); err == nil {
+		t.Error("a runner with no proof")
+	}
+	if _, err := o.Preview(o.addAdvisor("a9", "night")); err != nil {
+		t.Errorf("an advisor with its proof: %v", err)
+	}
+}
+
+// Version 1 has no proofs, and it lists the keys that sign it only (ADR 0065).
+func TestVersionOneHasNoProofs(t *testing.T) {
+	w := newUserWork(&UserState{}, nil, "")
+	ch := UserChange{Add: "device", Key: kid("x1"), Enc: xid("x1"), Name: "x1", Proof: proof("x1", "device", protocol.Hash("sha256:"+strings.Repeat("a", 64)))}
+	if err := w.apply(&ch); err == nil || !strings.Contains(err.Error(), "version 1 has no proofs") {
+		t.Errorf("a proof in version 1: %v", err)
+	}
+	ow := newOrgWork(&OrgState{}, nil, "")
+	for _, ch := range []OrgChange{{Add: "runner", Key: kid("r1"), Enc: xid("r1")}, {Add: "advisor", Key: kid("a1"), Enc: xid("a1"), Name: "a"}} {
+		if err := ow.apply(&ch); err == nil || !strings.Contains(err.Error(), "version 1 lists no runner and no advisor") {
+			t.Errorf("%s in version 1: %v", ch.Add, err)
+		}
+	}
+	// A version 1 with a second key: it did not sign.
+	for name, second := range map[string]UserChange{
+		"a second device": {Add: "device", Key: kid("alice-laptop"), Enc: xid("alice-laptop"), Name: "stolen"},
+		"a requester":     {Add: "requester", Key: kid("alice-laptop"), Enc: xid("alice-laptop"), Name: "stolen"},
+	} {
+		v := UserVersion{Version: 1, Changes: []UserChange{
+			{Set: "name", Name: "mallory"},
+			{Add: "device", Key: kid("m1"), Enc: xid("m1"), Name: "m1"}, second}}
+		uw := newUserWork(&UserState{}, nil, "")
+		for i := range v.Changes {
+			must0(uw.apply(&v.Changes[i]))
+		}
+		st, err := uw.state()
+		must0(err)
+		v.State = st.Hash()
+		if _, err := NewUserChain(must(protocol.SignMessage(&v, deterministic{ed("m1")}))); err == nil ||
+			!strings.Contains(err.Error(), "version 1 lists one device and no requester") {
+			t.Errorf("a version 1 with %s: %v", name, err)
+		}
 	}
 }

@@ -27,7 +27,7 @@ func newProposalHarness(t *testing.T) *proposalHarness {
 	if h.phone, err = store.NewKeyPair(); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.id().ApplyUser([]keyring.UserChange{{Add: "device", Key: h.phone.SigKey(), Enc: h.phone.EncKey(), Name: "phone"}}); err != nil {
+	if err := h.id().ApplyUser([]keyring.UserChange{{Add: "device", Key: h.phone.SigKey(), Enc: h.phone.EncKey(), Name: "phone", Proof: h.proof(h.phone, "device", h.id().User.Pin())}}); err != nil {
 		t.Fatal(err)
 	}
 	h.m.Init()
@@ -85,6 +85,16 @@ func (h *proposalHarness) item(id, reason string, changes any) protocol.Proposal
 // id is the identity that the UI has now: the UI reads the keys again from the disk when it opens the proposals.
 func (h *proposalHarness) id() *store.Identity { return h.m.u.id }
 
+// proof is the proof of the key k for a role in the keyring with this pin (ADR 0065).
+func (h *proposalHarness) proof(k *store.KeyPair, role string, pin protocol.Hash) string {
+	h.t.Helper()
+	p, err := keyring.Prove(k.Signer(), role, pin)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return p
+}
+
 // keys presses each key in turn.
 func (h *proposalHarness) keys(k ...string) {
 	for _, x := range k {
@@ -107,9 +117,9 @@ func TestProposalsAcceptRejectSkip(t *testing.T) {
 	v0 := user.Version()
 	h.answer(user.Pin(), h.userProposal(proposalFar,
 		h.userItem("1", "the phone is stolen \x1b[31m", keyring.UserChange{Remove: "device", Key: h.phone.SigKey()}),
-		h.userItem("2", "a new requester", keyring.UserChange{Add: "requester", Key: evil.SigKey(), Enc: evil.EncKey(), Name: "evil"}),
+		h.userItem("2", "a new requester", keyring.UserChange{Add: "requester", Key: evil.SigKey(), Enc: evil.EncKey(), Name: "evil", Proof: h.proof(evil, "requester", user.Pin())}),
 		h.userItem("3", "nothing", keyring.UserChange{Remove: "device", Key: evil.SigKey()}),
-		h.userItem("4", "the last one", keyring.UserChange{Add: "requester", Key: evil.SigKey(), Enc: evil.EncKey(), Name: "agent"})))
+		h.userItem("4", "the last one", keyring.UserChange{Add: "requester", Key: evil.SigKey(), Enc: evil.EncKey(), Name: "agent", Proof: h.proof(evil, "requester", user.Pin())})))
 	h.mustContain("proposals for your keyrings at 127.0.0.1:7777: press c")
 	h.key("c")
 	h.mustContain("proposes 4 changes of your user keyring", "Item 1 of 4 [1]", "remove device phone", `\u{001B}[31m`)
@@ -161,7 +171,7 @@ func TestProposalsOwnDeviceAndEsc(t *testing.T) {
 	h.answer(user.Pin(), h.userProposal(proposalFar,
 		h.userItem("1", "r", keyring.UserChange{Remove: "device", Key: h.phone.SigKey()}),
 		h.userItem("2", "r", keyring.UserChange{Remove: "device", Key: h.id().Device.SigKey()}),
-		h.userItem("3", "r", keyring.UserChange{Add: "requester", Key: h.phone.SigKey(), Enc: h.phone.EncKey(), Name: "x"})))
+		h.userItem("3", "r", keyring.UserChange{Add: "requester", Key: h.phone.SigKey(), Enc: h.phone.EncKey(), Name: "x", Proof: h.proof(h.phone, "requester", user.Pin())})))
 	h.key("c")
 	h.key("a")
 	h.mustContain("[removes THIS device]")
@@ -227,7 +237,7 @@ func TestProposalsForTheOrganization(t *testing.T) {
 	}
 	bob := protocol.HashOf(protocol.TypeJob, []byte("bob"))
 	h.answer(org.Pin(), h.proposal(org.Version(), org.Head(), proposalFar,
-		h.item("x", "an advisor offers", []keyring.OrgChange{{Add: "advisor", Key: adv.SigKey(), Enc: adv.EncKey(), Name: "helper"}}),
+		h.item("x", "an advisor offers", []keyring.OrgChange{{Add: "advisor", Key: adv.SigKey(), Enc: adv.EncKey(), Name: "helper", Proof: h.proof(adv, "advisor", org.Pin())}}),
 		h.item("1", "a", []keyring.OrgChange{{Add: "member", User: bob, Name: "bob", Roles: []string{"dev"}}}),
 		h.item("3", "c", []keyring.OrgChange{{Set: "roles", User: h.id().User.Pin(), Roles: []string{"admin", "dev"}}}),
 		h.item("4", "d", []keyring.OrgChange{{Set: "name", Name: "new name"}})))
