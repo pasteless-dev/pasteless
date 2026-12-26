@@ -131,7 +131,6 @@ jobs:
 
   # The example of a sandbox (examples/sandbox) runs in a real container, with each runtime.
   sandbox:
-    if: false # TEMPORARY: the container has the couldyou of the last release, which cannot join (ADR 0065)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
