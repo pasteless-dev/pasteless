@@ -34,8 +34,8 @@ programs.
 
 | Item | Where | When |
 |---|---|---|
-| A guide for a break-glass admin: a second admin, or a device of the user, whose key stays offline, so that the loss of every device does not end an organization | [ADR 0064](decisions/0064-recovery-of-a-user-who-lost-every-device.md) (How to prevent the loss) | later |
-| A notice in the client and in the server when an organization has one admin | [ADR 0064](decisions/0064-recovery-of-a-user-who-lost-every-device.md) (How to prevent the loss) | later |
+| Implement ADR 0064: `Config.Routes` gets the key, and the relay calls it for each key | [ADR 0064](decisions/0064-routes-decides-for-each-key.md) | next |
+| Write the ADR for the recovery of a user who lost every device, after the implementation of ADR 0064. It covers: what a server refuses to route after the reset (the old keys of the user, and the runners and advisors of the abandoned personal organization), who can ask for it and when it ends, the items that a server proposes, the check of the new pin, the wording of the removal of the old pin (the member can still have devices), a guide for a break-glass admin (a second admin, or a device whose key stays offline), and a notice when an organization has one admin. The first version of this text is in the history of git, as the draft "ADR 0064" of the commits 283adb8 and 18ec13d | [ADR 0063](decisions/0063-proposals-for-keyring-changes.md) (Consequences) | later |
 | Proposals for the keyrings of other organizations: the device holds one organization, so this needs the support for several organizations first. Now the UI covers the user keyring and the personal organization | [design 5.15](design.md#515-proposals) | later |
 | Stale local runners (the directory is gone, or the runner is not used): offer to remove them from the keyring | [design 5.12](design.md#512-removal) | later |
 | Generated names: is a name like `user@host-3f9a1c2b` (8 hexadecimal digits) easy to recognize in a review, or does it need a word list? | [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md) | later |

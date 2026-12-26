@@ -99,3 +99,5 @@ verifies nothing. It shares the states and the map of removed keys, because
 
 Docs updated: the index of the ADRs and `docs/todo.md`. `docs/design.md` 2.4 and
 the package comment of `relay`.
+
+Note (2026-12-26): ADR 0064 changes `Config.Routes`. It gets the key: `func(pin protocol.Hash, key protocol.SigKey) bool`. The relay calls it for each key that it would put in a group, with the pin of the keyring that lists the key. A server that stops a whole user answers `false` for each key with the pin of that user. The rest of this ADR is valid.
