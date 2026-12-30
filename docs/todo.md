@@ -163,4 +163,3 @@ when the fact is checked.
 | Sockets of the host that are files and that a command can connect to, outside the runtime directory and `/tmp` (for example the sockets of local services in `/run`): hide them, or block the connection | [design 3.4](design.md#34-what-pasteless-does-not-prevent) (item 17) | later |
 | The sockets of containerd and of rootless Docker in the default list of hidden files: test with a connection (the paths are the defaults, checked 2026-12-15) | [design 6.4](design.md#64-secrets) | check |
 | Terms of the subscription providers other than Anthropic for use by a third-party advisor | [ADR 0017](decisions/0017-advisors.md) | check |
-| How the user names an organization in `--on ORG/NAME`: the `name` in the user keyring, or the pin prefix | [ADR 0048](decisions/0048-environment-id-is-the-runner-key.md) (Open questions) | v1 |

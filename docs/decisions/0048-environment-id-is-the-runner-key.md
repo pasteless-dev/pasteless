@@ -56,3 +56,5 @@ The behavior of `serve`, `couldyou --on` and `join` is in `docs/design.md` (sect
 
 Docs updated: `docs/design.md` sections 1, 2.1, 4.11, 5.5 and 5.8. This ADR supersedes ADR 0037.
 ADR 0005, 0006, 0015, 0038 and 0039 have a note.
+
+Note (2026-12-30): the first open question is closed. `ORG` in `--on ORG/NAME` is the label of the organization: its `name` in `orgs` of the user keyring. The label is the name that the admin gave. The client adds the smallest free suffix when the user keyring has the label already, and it never uses a pin prefix. Design 4.11 has the rules.
