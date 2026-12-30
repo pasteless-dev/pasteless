@@ -63,7 +63,7 @@ A wrong declaration gets the request denied.
 Where. The command runs in the environment that your user chose for you. --on ID
 runs it in another one: ID is the ID of a runner, or its name. Run
 couldyou --environments to list them. A name that two environments have is an
-error: use the ID.
+error: use the ID, or write ORG/NAME, where ORG is the name of the organization.
 
 Why. Say why you need the command, in one short sentence (at most 128
 characters): --why "the login page returns 500, so I check the pods". The user

@@ -351,8 +351,18 @@ type target struct {
 // or the name of a runner in the keyrings that the user trusts. A key ID is unambiguous. A name
 // that two runners have is an error that lists their IDs: it never picks one (ADR 0048).
 func findRunner(on string, user *keyring.UserChain, orgs []*keyring.OrgChain) (*target, error) {
-	if strings.Contains(on, "/") {
-		return nil, fail("--on %q: ORG/NAME is not available yet: use the ID of the runner", on)
+	if label, name, ok := strings.Cut(on, "/"); ok {
+		pin, err := orgByLabel(label, user.Latest().Orgs)
+		if err != nil {
+			return nil, err
+		}
+		var one []*keyring.OrgChain
+		for _, o := range orgs {
+			if o.Pin() == pin {
+				one = append(one, o)
+			}
+		}
+		return findRunner(name, user, one)
 	}
 	byID := protocol.KeyID(on).Validate() == nil
 	var found []*target
@@ -374,6 +384,28 @@ func findRunner(on string, user *keyring.UserChain, orgs []*keyring.OrgChain) (*
 		list = append(list, t.Env+" ("+t.Org.Latest().Name+")")
 	}
 	return nil, fail("ambiguous environment %q: use one of these IDs: %s", on, strings.Join(list, ", "))
+}
+
+// orgByLabel finds the organization that has the label in the user keyring (design 4.11). A label
+// that no organization has, or that two have, is an error: it never picks one.
+func orgByLabel(label string, have []keyring.OrgRef) (protocol.Hash, error) {
+	var pin protocol.Hash
+	n := 0
+	var labels []string
+	for _, o := range have {
+		labels = append(labels, o.Name)
+		if o.Name == label {
+			pin = o.Pin
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return "", fail("unknown organization %q: the labels are %s", label, strings.Join(labels, ", "))
+	case 1:
+		return pin, nil
+	}
+	return "", fail("%d organizations have the label %q: use the ID of the runner", n, label)
 }
 
 // checkOwnKey says why the key of this requester is not valid, or nil.

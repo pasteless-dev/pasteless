@@ -445,12 +445,14 @@ func (a *Accepted) OrgChanges(state *keyring.OrgState) ([]keyring.OrgChange, err
 }
 
 // MemberUserChange is the change that the new member signs in their own user
-// keyring, to trust the organization.
-func (a *Accepted) MemberUserChange() (keyring.UserChange, error) {
+// keyring, to trust the organization. have is the list of organizations that the keyring
+// trusts now: the label of the new one is not in it (design 4.11).
+func (a *Accepted) MemberUserChange(have []keyring.OrgRef) (keyring.UserChange, error) {
 	if a.Invite.Kind != KindMember {
 		return keyring.UserChange{}, errors.New("invite: only a member trusts an organization")
 	}
-	return keyring.UserChange{Add: "org", Pin: a.Invite.Pin, Name: *a.Invite.Org}, nil
+	c := keyring.UserChange{Add: "org", Pin: a.Invite.Pin, Name: *a.Invite.Org}
+	return keyring.LabelOrgs([]keyring.UserChange{c}, have)[0], nil
 }
 
 // ---- the joiner: did it join? ----

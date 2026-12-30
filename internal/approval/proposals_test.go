@@ -3,6 +3,7 @@ package approval
 import (
 	"crypto/mldsa"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -313,4 +314,31 @@ func TestProposalsShowTheOrganizationsOfAUser(t *testing.T) {
 	h.key("a")
 	h.mustContain("stop trusting organization")
 	h.mustNotContain("not valid")
+}
+
+// A proposal adds an organization with the label that the UI shows: a clash gets a suffix, and two items
+// that add the same name get two labels (design 4.11).
+func TestProposalsLabelTheOrganizationsThatTheyAdd(t *testing.T) {
+	h := newProposalHarness(t)
+	user := h.id().User
+	pin := func(s string) protocol.Hash { return protocol.HashOf(protocol.TypeJob, []byte(s)) }
+	h.answer(user.Pin(), h.userProposal(proposalFar,
+		h.userItem("1", "r", keyring.UserChange{Add: "org", Pin: pin("a"), Name: "personal"}),
+		h.userItem("2", "r", keyring.UserChange{Add: "org", Pin: pin("b"), Name: "acme/prod"}),
+		h.userItem("3", "r", keyring.UserChange{Add: "org", Pin: pin("c"), Name: "acme-prod"})))
+	h.key("c")
+	h.mustContain("trust organization personal-1")
+	h.key("a")
+	h.mustContain("trust organization acme-prod")
+	h.key("a")
+	h.mustContain("trust organization acme-prod")
+	h.key("a")
+	var labels []string
+	for _, o := range h.id().User.Latest().Orgs {
+		labels = append(labels, o.Name)
+	}
+	slices.Sort(labels)
+	if want := []string{"acme-prod", "acme-prod-1", "personal", "personal-1"}; !slices.Equal(labels, want) {
+		t.Errorf("labels %v, want %v", labels, want)
+	}
 }
