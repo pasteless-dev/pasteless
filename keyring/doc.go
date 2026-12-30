@@ -84,6 +84,10 @@ func checkName(what, s string, required bool) error {
 	return nil
 }
 
+// CheckMemberName checks the name of a member: it is required (ADR 0066), it has at most MaxName
+// bytes and it has no control character.
+func CheckMemberName(s string) error { return checkName("name", s, true) }
+
 // CheckRunnerName checks the name of a runner (ADR 0038, ADR 0048). It can be empty. It is text for
 // people, so it has no control character. A client resolves it to a key ID, so it must not contain a
 // slash, which splits ORG/NAME, and it must not be a valid key ID.

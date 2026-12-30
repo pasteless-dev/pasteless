@@ -326,7 +326,7 @@ func TestJoinRefusals(t *testing.T) {
 	if err := Run(context.Background(), opt(), req.String()); err == nil || !strings.Contains(err.Error(), "couldyou --join") {
 		t.Errorf("a requester invite: %v", err)
 	}
-	mem, _ := in.New(invite.Request{Kind: invite.KindMember, Pin: id.Org.Pin(), Org: "acme", Roles: []string{"sre"}})
+	mem, _ := in.New(invite.Request{Kind: invite.KindMember, Pin: id.Org.Pin(), Org: "acme", Name: "alice", Roles: []string{"sre"}})
 	if err := Run(context.Background(), opt(), mem.String()); err == nil || !strings.Contains(err.Error(), "does not handle") {
 		t.Errorf("a member invite: %v", err)
 	}

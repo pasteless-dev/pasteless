@@ -255,6 +255,9 @@ func (c *OrgChange) validate() error {
 	if c.Add == "runner" || (c.Set == "name" && c.Key != "") {
 		return CheckRunnerName(c.Name)
 	}
+	if c.Add == "member" {
+		return CheckMemberName(c.Name)
+	}
 	return checkName("name", c.Name, false)
 }
 
@@ -334,6 +337,11 @@ func (w *orgWork) apply(c *OrgChange) error {
 	case "add member":
 		if _, ok := w.members[c.User]; ok {
 			return errors.New("keyring: already a member")
+		}
+		for _, m := range w.members {
+			if m.Name == c.Name {
+				return errors.New("keyring: a member has this name already")
+			}
 		}
 		w.members[c.User] = Member{User: c.User, Name: c.Name, Roles: slices.Clone(c.Roles), Excluded: []protocol.SigKey{}}
 	case "remove member":

@@ -48,7 +48,11 @@ func (j *Join) Validate() error {
 	if _, err := j.Enc.PublicKey(); err != nil {
 		return err
 	}
-	if err := checkText("name", j.Name, MaxName); err != nil {
+	if j.Kind == KindMember {
+		if j.Name != "" {
+			return errors.New("join: a member has no name: the invite has it")
+		}
+	} else if err := checkText("name", j.Name, MaxName); err != nil {
 		return err
 	}
 	if wantEnv := j.Kind == KindRequester; wantEnv == (j.Env == nil) {

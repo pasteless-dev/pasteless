@@ -71,9 +71,13 @@ func makeVectors(t *testing.T) inviteVectors {
 	good := fixed(KindDevice).String()
 	noConnect, withConnect := fixed(KindDevice), fixed(KindRunner)
 	noConnect.Connect, withConnect.Connect = nil, hashp("b")
+	noName, namedRequester := fixed(KindMember), fixed(KindRequester)
+	noName.Name, namedRequester.Name = nil, ptr("alice")
 	for _, c := range []struct{ name, s string }{
 		{"a device invite with no connect", noConnect.String()},
 		{"a runner invite with connect", withConnect.String()},
+		{"a member invite with no name", noName.String()},
+		{"a requester invite with a name", namedRequester.String()},
 		{"no prefix", good[len(Prefix):]},
 		{"white space inside", good[:40] + " " + good[40:]},
 		{"not base64", Prefix + "!!!"},
@@ -98,7 +102,7 @@ func makeVectors(t *testing.T) inviteVectors {
 	}
 
 	iv := fixed(KindRequester)
-	mk := func(mutate func(*Join), fixMAC bool) protocol.JoinFrame {
+	mkIn := func(iv *Invite, mutate func(*Join), fixMAC bool) protocol.JoinFrame {
 		who := vectorJoiner(iv)
 		f, _ := NewJoin(iv, who)
 		var j Join
@@ -116,6 +120,7 @@ func makeVectors(t *testing.T) inviteVectors {
 		must0(err)
 		return protocol.JoinFrame{Pin: j.Pin, Envelope: env}
 	}
+	mk := func(mutate func(*Join), fixMAC bool) protocol.JoinFrame { return mkIn(iv, mutate, fixMAC) }
 	goodF := mk(func(*Join) {}, false)
 	wrongMAC := mk(func(j *Join) { j.Name = "evil" }, false)
 	add := func(name, now string, steps ...step) {
@@ -137,6 +142,12 @@ func makeVectors(t *testing.T) inviteVectors {
 	add("another environment, with the right MAC", at, step{Frame: mk(func(j *Join) { j.Env = ptr("prod") }, true), Expect: "ignored"})
 	add("a proof for another keyring, with the right MAC", at, step{Frame: mk(func(j *Join) { j.Proof = otherProof(j) }, true), Expect: "ignored"})
 	add("no proof, with the right MAC", at, step{Frame: mk(func(j *Join) { j.Proof = "" }, true), Expect: "ignored"})
+	member := fixed(KindMember)
+	v.Sequences = append(v.Sequences,
+		sequence{Name: "a member that names itself, with the right MAC", Now: at, Invite: member.String(),
+			Steps: []step{{Frame: mkIn(member, func(j *Join) { j.Name = "alice" }, true), Expect: "ignored"}}},
+		sequence{Name: "a member with the name of the invite", Now: at, Invite: member.String(),
+			Steps: []step{{Frame: mkIn(member, func(*Join) {}, false), Expect: "accepted"}}})
 	badPin := goodF
 	badPin.Pin = hash("c")
 	add("the pin of the frame is not the pin of the message", at, step{Frame: badPin, Expect: "ignored"})

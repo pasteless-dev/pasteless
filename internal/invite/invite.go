@@ -63,6 +63,7 @@ type Invite struct {
 	Connect *protocol.Hash `json:"connect"` // requester, device: the organization to connect to (ADR 0052)
 	Env     *string        `json:"env"`
 	Org     *string        `json:"org"`
+	Name    *string        `json:"name"` // member: the name that the admin gives (ADR 0066)
 	Roles   []string       `json:"roles"`
 	Secret  string         `json:"secret"` // 32 bytes, base64url, no padding
 	Expires time.Time      `json:"expires"`
@@ -119,7 +120,7 @@ func (iv *Invite) Validate() error {
 	if iv.Expires.IsZero() || iv.Expires.Location() != time.UTC || iv.Expires.Nanosecond() != 0 {
 		return errors.New("invite: expires must be a UTC time in whole seconds, written with Z")
 	}
-	wantEnv, wantOrg, wantRoles, wantConnect := false, false, false, false
+	wantEnv, wantOrg, wantName, wantRoles, wantConnect := false, false, false, false, false
 	switch iv.Kind {
 	case KindRequester:
 		wantEnv, wantConnect = true, true
@@ -127,7 +128,7 @@ func (iv *Invite) Validate() error {
 		wantConnect = true
 	case KindRunner, KindAdvisor:
 	case KindMember:
-		wantOrg, wantRoles = true, true
+		wantOrg, wantName, wantRoles = true, true, true
 	default:
 		return fmt.Errorf("invite: bad kind %q", iv.Kind)
 	}
@@ -137,7 +138,7 @@ func (iv *Invite) Validate() error {
 	if iv.Connect != nil && !iv.Connect.Valid() {
 		return errors.New("invite: bad connect pin")
 	}
-	if wantEnv == isNil(iv.Env) || wantOrg == isNil(iv.Org) || wantRoles != (iv.Roles != nil) {
+	if wantEnv == isNil(iv.Env) || wantOrg == isNil(iv.Org) || wantName == isNil(iv.Name) || wantRoles != (iv.Roles != nil) {
 		return fmt.Errorf("invite: wrong fields for kind %s", iv.Kind)
 	}
 	if iv.Env != nil {
@@ -147,6 +148,11 @@ func (iv *Invite) Validate() error {
 	}
 	if iv.Org != nil {
 		if err := checkText("org", *iv.Org, keyring.MaxName); err != nil {
+			return err
+		}
+	}
+	if iv.Name != nil {
+		if err := keyring.CheckMemberName(*iv.Name); err != nil {
 			return err
 		}
 	}
@@ -247,6 +253,7 @@ type Request struct {
 	Connect  protocol.Hash // requester, device: the pin of the organization to connect to (ADR 0052)
 	Env      string        // requester: the ID of the environment that its requests go to
 	Org      string        // member
+	Name     string        // member: the name that the admin gives (ADR 0066)
 	Roles    []string      // member
 	Lifetime time.Duration
 }
@@ -277,6 +284,9 @@ func (i *Inviter) New(r Request) (*Invite, error) {
 	}
 	if r.Org != "" {
 		iv.Org = &r.Org
+	}
+	if r.Name != "" {
+		iv.Name = &r.Name
 	}
 	if r.Roles != nil {
 		iv.Roles = r.Roles
@@ -439,7 +449,7 @@ func (a *Accepted) OrgChanges(state *keyring.OrgState) ([]keyring.OrgChange, err
 		}
 		return []keyring.OrgChange{{Add: "advisor", Key: a.Join.Key, Enc: a.Join.Enc, Name: a.Join.Name, Proof: a.Join.Proof}}, nil
 	case KindMember:
-		return []keyring.OrgChange{{Add: "member", User: a.Join.User.Pin, Name: a.Join.Name, Roles: a.Invite.Roles}}, nil
+		return []keyring.OrgChange{{Add: "member", User: a.Join.User.Pin, Name: *a.Invite.Name, Roles: a.Invite.Roles}}, nil
 	}
 	return nil, fmt.Errorf("invite: a %s does not join an organization keyring", a.Invite.Kind)
 }

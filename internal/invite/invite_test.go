@@ -49,7 +49,7 @@ func fixed(kind string) *Invite {
 	case KindDevice:
 		iv.Connect = hashp("b")
 	case KindMember:
-		iv.Org = ptr("acme")
+		iv.Org, iv.Name = ptr("acme"), ptr("alice")
 		iv.Roles = []string{"sre"}
 	}
 	return iv
@@ -58,6 +58,7 @@ func fixed(kind string) *Invite {
 func joiner(name string, iv *Invite) Joiner {
 	j := Joiner{Signer: edKey(name), Enc: xKey(name), Name: "nas sandbox"}
 	if iv.Kind == KindMember {
+		j.Name = "" // the invite has the name of a member (ADR 0066)
 		j.User = &protocol.KeyringRef{Pin: hash("b"), Version: 3}
 	}
 	return j
@@ -175,7 +176,7 @@ func TestNewMakesInvites(t *testing.T) {
 	if _, err := i.New(Request{Kind: KindRequester, Pin: hash("a"), Connect: hash("b")}); err == nil {
 		t.Error("a requester with no environment")
 	}
-	m, err := i.New(Request{Kind: KindMember, Pin: hash("a"), Org: "acme", Roles: []string{"sre"}})
+	m, err := i.New(Request{Kind: KindMember, Pin: hash("a"), Org: "acme", Name: "alice", Roles: []string{"sre"}})
 	if err != nil || m.Roles[0] != "sre" {
 		t.Fatalf("%v", err)
 	}
@@ -378,8 +379,12 @@ func TestJoinValidation(t *testing.T) {
 	}
 	// A member needs a user keyring.
 	m := fixed(KindMember)
-	if _, err := NewJoin(m, Joiner{Signer: edKey("m"), Enc: xKey("m"), Name: "bob"}); err == nil {
+	if _, err := NewJoin(m, Joiner{Signer: edKey("m"), Enc: xKey("m")}); err == nil {
 		t.Error("a member with no user keyring")
+	}
+	// The invite has the name of a member: a join with a name is refused (ADR 0066).
+	if _, err := NewJoin(m, Joiner{Signer: edKey("m"), Enc: xKey("m"), Name: "bob", User: &protocol.KeyringRef{Pin: hash("b"), Version: 3}}); err == nil {
+		t.Error("a member that names itself")
 	}
 }
 
@@ -516,18 +521,18 @@ func TestJoinWithKeyrings(t *testing.T) {
 	}
 
 	// member: the admin adds the member, the member trusts the organization
-	mem, _ := inv.New(Request{Kind: KindMember, Pin: org.Pin(), Org: "personal", Roles: []string{"sre"}})
+	mem, _ := inv.New(Request{Kind: KindMember, Pin: org.Pin(), Org: "personal", Name: "bob", Roles: []string{"sre"}})
 	bob, _ := keyring.NewUserKeyring(edKey("bob"), xKey("bob"), "bob", "laptop")
 	bobChain, err := keyring.NewUserChain(bob)
 	must0(err)
-	j := Joiner{Signer: edKey("bob"), Enc: xKey("bob"), Name: "bob",
+	j := Joiner{Signer: edKey("bob"), Enc: xKey("bob"),
 		User: &protocol.KeyringRef{Pin: bobChain.Pin(), Version: 1}}
 	f, _ = NewJoin(mem, j)
 	acc, err = handle(t, inv, f, nil)
 	must0(err)
 	oc, err = acc.OrgChanges(org.Latest())
 	must0(err)
-	if oc[0].Add != "member" || oc[0].User != bobChain.Pin() || oc[0].Roles[0] != "sre" {
+	if oc[0].Add != "member" || oc[0].User != bobChain.Pin() || oc[0].Name != "bob" || oc[0].Roles[0] != "sre" {
 		t.Errorf("%+v", oc)
 	}
 	o3, err := org.Propose(adminKey, ref, oc...)

@@ -173,18 +173,26 @@ func TestOrgChainRefusals(t *testing.T) {
 	})
 	t.Run("members and roles", func(t *testing.T) {
 		for name, ch := range map[string]OrgChange{
-			"member twice":    {Add: "member", User: bob.Pin(), Roles: []string{"sre"}},
+			"member twice":    {Add: "member", User: bob.Pin(), Name: "carol", Roles: []string{"sre"}},
+			"no name":         {Add: "member", User: h("c"), Roles: []string{"sre"}},
+			"name in use":     {Add: "member", User: h("c"), Name: "bob", Roles: []string{"sre"}},
+			"name with a tab": {Add: "member", User: h("c"), Name: "ca\trol", Roles: []string{"sre"}},
 			"unknown member":  {Set: "roles", User: h("c"), Roles: []string{"sre"}},
 			"unsorted roles":  {Set: "roles", User: bob.Pin(), Roles: []string{"sre", "admin"}},
 			"repeated roles":  {Set: "roles", User: bob.Pin(), Roles: []string{"sre", "sre"}},
 			"upper case role": {Set: "roles", User: bob.Pin(), Roles: []string{"SRE"}},
 			"no roles":        {Set: "roles", User: bob.Pin()},
 			"exclude unknown": {Add: "exclusion", User: h("c"), Key: kid("k")},
-			"member with key": {Add: "member", User: h("c"), Roles: []string{"sre"}, Key: kid("k")},
+			"member with key": {Add: "member", User: h("c"), Name: "carol", Roles: []string{"sre"}, Key: kid("k")},
 		} {
 			if _, err := org.Propose(ed("alice-laptop"), ref(alice), ch); err == nil {
 				t.Errorf("%s: accepted", name)
 			}
+		}
+		// The name is the only fault of the changes above that name a new member.
+		ok := OrgChange{Add: "member", User: h("c"), Name: "carol", Roles: []string{"sre"}}
+		if _, err := org.Propose(ed("alice-laptop"), ref(alice), ok); err != nil {
+			t.Errorf("a member with a name that is free: %v", err)
 		}
 	})
 }
