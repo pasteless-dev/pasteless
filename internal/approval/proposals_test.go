@@ -316,8 +316,9 @@ func TestProposalsShowTheOrganizationsOfAUser(t *testing.T) {
 	h.mustNotContain("not valid")
 }
 
-// A proposal adds an organization with the label that the UI shows: a clash gets a suffix, and two items
-// that add the same name get two labels (design 4.11).
+// A proposal adds an organization with the label that the UI shows: a clash gets a suffix, and an item takes
+// the labels of the items before it. The UI signs the label that it showed, also when the user skips an item
+// (design 4.11).
 func TestProposalsLabelTheOrganizationsThatTheyAdd(t *testing.T) {
 	h := newProposalHarness(t)
 	user := h.id().User
@@ -329,16 +330,16 @@ func TestProposalsLabelTheOrganizationsThatTheyAdd(t *testing.T) {
 	h.key("c")
 	h.mustContain("trust organization personal-1")
 	h.key("a")
-	h.mustContain("trust organization acme-prod")
-	h.key("a")
-	h.mustContain("trust organization acme-prod")
+	h.mustContain("trust organization acme-prod ")
+	h.key("s")
+	h.mustContain("trust organization acme-prod-1")
 	h.key("a")
 	var labels []string
 	for _, o := range h.id().User.Latest().Orgs {
 		labels = append(labels, o.Name)
 	}
 	slices.Sort(labels)
-	if want := []string{"acme-prod", "acme-prod-1", "personal", "personal-1"}; !slices.Equal(labels, want) {
+	if want := []string{"acme-prod-1", "personal", "personal-1"}; !slices.Equal(labels, want) {
 		t.Errorf("labels %v, want %v", labels, want)
 	}
 }
