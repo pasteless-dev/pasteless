@@ -63,7 +63,7 @@ type Invite struct {
 	Connect *protocol.Hash `json:"connect"` // requester, device: the organization to connect to (ADR 0052)
 	Env     *string        `json:"env"`
 	Org     *string        `json:"org"`
-	Name    *string        `json:"name"` // member: the name that the admin gives (ADR 0066)
+	Name    *string        `json:"name,omitempty"` // member: the name that the admin gives (ADR 0066)
 	Roles   []string       `json:"roles"`
 	Secret  string         `json:"secret"` // 32 bytes, base64url, no padding
 	Expires time.Time      `json:"expires"`
