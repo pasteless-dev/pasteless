@@ -243,6 +243,10 @@ func vectorCases(t *testing.T) []vectorCase {
 	bad("org: a proof for another role", "org", users, with(craftOrg("alice-laptop", ref(aliceUser1), nil, runner6)))
 	runner6.Proof = proof("r6", "runner", aliceUser1.Pin())
 	bad("org: a proof for another keyring", "org", users, with(craftOrg("alice-laptop", ref(aliceUser1), nil, runner6)))
+	newMember := OrgChange{Add: "member", User: protocol.HashOf(protocol.TypeJob, []byte("carol")), Roles: []string{"sre"}}
+	bad("org: a member with no name", "org", users, with(craftOrg("alice-laptop", ref(aliceUser1), nil, newMember)))
+	newMember.Name = "bob"
+	bad("org: a member with the name of another member", "org", users, with(craftOrg("alice-laptop", ref(aliceUser1), nil, newMember)))
 	bad("org: signer's user keyring version is not known", "org", users,
 		with(craftOrg("alice-laptop", protocol.KeyringRef{Pin: aliceUser1.Pin(), Version: 2}, nil, addRunner)))
 	return cases
