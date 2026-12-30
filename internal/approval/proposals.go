@@ -91,14 +91,20 @@ func (u *UI) loadProposal(a proposalAnswer) (items []*item, isUser bool, why str
 		}
 	}
 	items = make([]*item, len(p.Items))
+	orgs := slices.Clone(u.id.User.Latest().Orgs) // the labels in use: an item takes the labels of the items before it
 	for i := range p.Items {
-		items[i] = u.preview(isUser, &p.Items[i])
+		items[i] = u.preview(isUser, &p.Items[i], orgs)
+		for _, c := range items[i].user {
+			if c.Add == "org" {
+				orgs = append(orgs, keyring.OrgRef{Pin: c.Pin, Name: c.Name})
+			}
+		}
 	}
 	return items, isUser, ""
 }
 
 // preview computes the difference that the changes of an item make, with no signature.
-func (u *UI) preview(isUser bool, p *protocol.ProposalItem) *item {
+func (u *UI) preview(isUser bool, p *protocol.ProposalItem, orgs []keyring.OrgRef) *item {
 	it := &item{id: p.ID, reason: p.Reason}
 	if p.ReasonTooLong() {
 		it.invalid = "the reason is longer than 500 bytes"
@@ -107,7 +113,7 @@ func (u *UI) preview(isUser bool, p *protocol.ProposalItem) *item {
 	if isUser {
 		ch, err := keyring.ParseUserChanges(p.Changes)
 		if err == nil {
-			ch = keyring.LabelOrgs(ch, u.id.User.Latest().Orgs) // the user sees the label that the UI signs
+			ch = keyring.LabelOrgs(ch, orgs) // the UI signs the label that it shows, also when it signs fewer items
 			var st *keyring.UserState
 			if st, err = u.id.User.Preview(ch...); err == nil {
 				it.user, it.diff = ch, diffUser(u.id.User.Latest(), st, u.id.Device.SigKey())
@@ -146,7 +152,6 @@ func (u *UI) signAccepted(isUser bool, accepted []*item) error {
 		for _, it := range accepted {
 			ch = append(ch, it.user...)
 		}
-		ch = keyring.LabelOrgs(ch, u.id.User.Latest().Orgs) // two items can add the same label
 		have := u.id.User.Version()
 		if err = u.id.ApplyUser(ch); err == nil {
 			for _, f := range protocol.ChainFrames(u.id.User.Pin(), have+1, u.id.User.Envelopes()[have:]) {

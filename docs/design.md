@@ -1088,7 +1088,9 @@ couldyou --help
     `acme-1`, `acme-2`. It cuts the name before the suffix when the label would be
     longer than `MaxName`.
 
-  The approval UI shows the label that it will add before the user accepts. The label
+  The approval UI shows the label that it will add before the user accepts, and it signs
+  that label. An item of a proposal takes the labels of the items before it, so a skipped
+  item can leave a gap in the suffixes. The label
   is stored in the user keyring, so each device of the user has the same labels. A
   label does not change by itself. A label that was removed is free again. To rename an
   organization, remove it and add it again. An old user keyring can have two
