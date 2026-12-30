@@ -107,6 +107,7 @@ func (u *UI) preview(isUser bool, p *protocol.ProposalItem) *item {
 	if isUser {
 		ch, err := keyring.ParseUserChanges(p.Changes)
 		if err == nil {
+			ch = keyring.LabelOrgs(ch, u.id.User.Latest().Orgs) // the user sees the label that the UI signs
 			var st *keyring.UserState
 			if st, err = u.id.User.Preview(ch...); err == nil {
 				it.user, it.diff = ch, diffUser(u.id.User.Latest(), st, u.id.Device.SigKey())
@@ -145,6 +146,7 @@ func (u *UI) signAccepted(isUser bool, accepted []*item) error {
 		for _, it := range accepted {
 			ch = append(ch, it.user...)
 		}
+		ch = keyring.LabelOrgs(ch, u.id.User.Latest().Orgs) // two items can add the same label
 		have := u.id.User.Version()
 		if err = u.id.ApplyUser(ch); err == nil {
 			for _, f := range protocol.ChainFrames(u.id.User.Pin(), have+1, u.id.User.Envelopes()[have:]) {

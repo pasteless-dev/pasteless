@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/pasteless-dev/pasteless/protocol"
 )
@@ -365,5 +366,41 @@ func TestVersionOneHasNoProofs(t *testing.T) {
 			!strings.Contains(err.Error(), "version 1 lists one device and no requester") {
 			t.Errorf("a version 1 with %s: %v", name, err)
 		}
+	}
+}
+
+// A label is the name that the admin gave. A clash gets the smallest free suffix (design 4.11).
+func TestLabelOrgs(t *testing.T) {
+	add := func(name string) UserChange {
+		return UserChange{Add: "org", Pin: protocol.Hash("sha256:" + name), Name: name}
+	}
+	names := func(c []UserChange) string {
+		var s []string
+		for _, x := range c {
+			s = append(s, x.Name)
+		}
+		return strings.Join(s, ",")
+	}
+	have := []OrgRef{{Name: "personal"}, {Name: "acme"}, {Name: "acme-1"}}
+
+	in := []UserChange{add("acme"), add("acme"), add("new"), {Add: "device", Name: "acme"}}
+	if got := names(LabelOrgs(in, have)); got != "acme-2,acme-3,new,acme" {
+		t.Errorf("clash: %q", got)
+	}
+	if names(in) != "acme,acme,new,acme" {
+		t.Error("LabelOrgs changed its input")
+	}
+	if got := names(LabelOrgs([]UserChange{add("a/b/c"), add("a-b-c")}, nil)); got != "a-b-c,a-b-c-1" {
+		t.Errorf("slash: %q", got)
+	}
+	long := strings.Repeat("x", MaxName)
+	got := LabelOrgs([]UserChange{add(long), add(long)}, nil)
+	if got[0].Name != long || len(got[1].Name) != MaxName || !strings.HasSuffix(got[1].Name, "x-1") {
+		t.Errorf("a long name: %d bytes", len(got[1].Name))
+	}
+	wide := strings.Repeat("é", MaxName/2) // 2 bytes each: the cut must not split one
+	got = LabelOrgs([]UserChange{add(wide), add(wide)}, nil)
+	if !utf8.ValidString(got[1].Name) || len(got[1].Name) > MaxName || !strings.HasSuffix(got[1].Name, "é-1") {
+		t.Errorf("a wide name: %q", got[1].Name)
 	}
 }

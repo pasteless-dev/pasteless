@@ -6,6 +6,10 @@ import (
 	"crypto/mldsa"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/pasteless-dev/pasteless/protocol"
 )
@@ -577,4 +581,43 @@ func signVersion(m protocol.Message, signer crypto.Signer) (protocol.Envelope, e
 		return env, protocol.ErrLineTooLong
 	}
 	return env, nil
+}
+
+// LabelOrgs gives each `add org` of the changes the label that it gets in the user keyring (design
+// 4.11). The label is the name that the admin gave, with each slash replaced by a hyphen. When a
+// label is in use, the label gets the smallest free suffix: acme-1, acme-2. An organization of
+// `have`, and an `add org` that comes earlier in the changes, use a label. It returns a copy, and
+// it does not change `changes`.
+func LabelOrgs(changes []UserChange, have []OrgRef) []UserChange {
+	out := slices.Clone(changes)
+	used := map[string]bool{}
+	for _, o := range have {
+		used[o.Name] = true
+	}
+	for i := range out {
+		if out[i].Add != "org" {
+			continue
+		}
+		out[i].Name = freeLabel(strings.ReplaceAll(out[i].Name, "/", "-"), used)
+		used[out[i].Name] = true
+	}
+	return out
+}
+
+// freeLabel gives name when no organization has it, and else name with the smallest free suffix.
+// It cuts name before the suffix, so that the label has at most MaxName bytes.
+func freeLabel(name string, used map[string]bool) string {
+	if !used[name] {
+		return name
+	}
+	for n := 1; ; n++ {
+		suffix := "-" + strconv.Itoa(n)
+		cut := name[:min(len(name), MaxName-len(suffix))]
+		for !utf8.ValidString(cut) {
+			cut = cut[:len(cut)-1]
+		}
+		if l := cut + suffix; !used[l] {
+			return l
+		}
+	}
 }

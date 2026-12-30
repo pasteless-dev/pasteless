@@ -433,7 +433,7 @@ func TestAcceptedChanges(t *testing.T) {
 	if _, err := acc.OrgChanges(nil); err == nil {
 		t.Error("a requester does not join an organization")
 	}
-	if _, err := acc.MemberUserChange(); err == nil {
+	if _, err := acc.MemberUserChange(nil); err == nil {
 		t.Error("a requester does not trust an organization")
 	}
 }
@@ -536,9 +536,15 @@ func TestJoinWithKeyrings(t *testing.T) {
 	if !InOrgChain(org, mem, acc.Key, bobChain.Pin()) {
 		t.Error("the member is not found")
 	}
-	uc, err := acc.MemberUserChange()
+	uc, err := acc.MemberUserChange(nil)
 	if err != nil || uc.Add != "org" || uc.Pin != org.Pin() || uc.Name != "personal" {
 		t.Errorf("%+v %v", uc, err)
+	}
+	if uc, err = acc.MemberUserChange([]keyring.OrgRef{{Name: "personal"}}); err != nil || uc.Name != "personal-1" {
+		t.Errorf("the label of an organization that the user trusts: %+v %v", uc, err)
+	}
+	if uc, err = acc.MemberUserChange(nil); err != nil {
+		t.Fatal(err)
 	}
 	bobProposed, err := bobChain.Propose(edKey("bob"), uc)
 	must0(err)
