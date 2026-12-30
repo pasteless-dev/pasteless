@@ -1287,8 +1287,11 @@ The state that the changes give:
  "advisors": [{"key": "mldsa44:…", "enc": "mlkem768x25519:…", "name": "gpu-box"}]}
 ```
 
-- A member is the pin of a user keyring, with roles. The organization
+- A member is the pin of a user keyring, with roles and a name. The organization
   keyring does not copy the devices and requesters of its members.
+- The admin gives the name of a member, in the invite or in the item of a proposal (ADR 0066).
+  The name is required: 1 to 128 bytes, no control character. The organization keyring
+  refuses a version in which two members have the same name. The comparison is exact.
 - `admin` is a role. Each version is signed by a device of a member who
   has the `admin` role in the state of the previous version. `signer`
   names the user keyring of that member and the version of it that the
@@ -1374,7 +1377,7 @@ address that the joiner uses.
 | A requester | `pasteless invite` (by the user) | `couldyou --join STRING`, in the sandbox |
 | A device | `pasteless invite --device` (by the user) | `pasteless join STRING`, on the new machine |
 | A runner | `pasteless invite --runner` (by an admin) | `pasteless join [--name NAME] STRING`, on the server. The name is a proposal: the user, the host and 6 hexadecimal digits by default |
-| A member | `pasteless invite --member --org ORG --roles ROLES` (by an admin) | `pasteless join STRING`, on an approval UI of the new member |
+| A member | `pasteless invite --member --org ORG --roles ROLES --name NAME` (by an admin) | `pasteless join STRING`, on an approval UI of the new member |
 | An advisor | `pasteless invite --advisor` (by an admin) | `pasteless join [--name NAME] STRING`, on the machine of the advisor. The name is the name of the host by default |
 
 The procedure:
@@ -1384,6 +1387,7 @@ The procedure:
    - for a requester or a device, the pin of the organization that the joiner
      connects to (ADR 0052);
    - the kind of key and, for a runner, the environment;
+   - for a member, the name that the admin gives to the member (ADR 0066);
    - a one-time secret;
    - nothing about the transport. The joiner uses its own settings
      (the relays of `PASTELESS_RELAY`, in order, as for a request: it goes to
@@ -1411,7 +1415,8 @@ The procedure:
    finds its own key in it.
 
 For a member, the joining approval UI sends the pin of its user
-keyring, not a new key. It also signs a new version of its own user
+keyring, not a new key. The `join` has no name: the name is in the invite. The approval
+UI of the admin refuses a `join` of a member that has a name. The joining approval UI also signs a new version of its own user
 keyring that adds the organization to `orgs`.
 
 - pasteless.dev never sees the secret. Thus it cannot make a `join`
@@ -1440,8 +1445,8 @@ Name: [claude@myproject]
 - `pasteless invite` reads the answer from its input. A user types it, and a script
   can pipe it. When the input ends with no answer, it stops with an error when the
   invite is used, and it adds no requester.
-- A device and a member keep the names that their joiners give or that the keyring
-  sets (ADR 0038).
+- A device keeps the name that its joiner gives, or the name that the keyring sets (ADR 0038).
+  A member has the name that the admin gave in the invite (ADR 0066).
 
 **IDs of runners in an organization.** The ID of a runner is its key ID (ADR 0048). The invite does not name it:
 
@@ -1666,6 +1671,9 @@ The key `c` opens the proposals, one proposal after the other. For each item the
   character or a format character is written as `\u{XXXX}`;
 - a mark on each change that gives authority: a new device, requester, member, runner,
   advisor or admin role. A change that removes the device that signs has its own mark.
+
+An item `add member` has the name of the member, and the signer sees it. An item that gives no
+name, or the name of another member, does not apply (ADR 0066).
 
 An item that does not apply to the keyring, that shows no change, or that has a reason of more
 than 500 bytes, is shown as not valid and cannot be chosen: the key `s` goes on. A proposal that ended is not
