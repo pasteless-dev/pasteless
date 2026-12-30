@@ -1075,9 +1075,25 @@ couldyou --help
   organizations. `couldyou` resolves a name to a key ID with the keyrings that it
   trusts, before it sends the request. A name never reaches the wire. If a name
   matches runners of more than one organization, `couldyou` stops with an error and
-  lists the key IDs. It never picks one. `--on ORG/NAME` will limit the search to one
-  organization. It is not available yet: `couldyou` refuses it with an error, until
-  the open question about the name of `ORG` is closed (ADR 0048).
+  lists the key IDs. It never picks one. `--on ORG/NAME` limits the search to one
+  organization. `ORG` is the label of the organization (below), and `NAME` is the name
+  of a runner. `ORG` is the text before the first slash. When no organization has this
+  label, `couldyou` stops with an error that lists the labels.
+- **The label of an organization** is its `name` in `orgs` of the user keyring. The
+  client sets it when it adds the organization: at the first start (`personal`), at a
+  join, and when the user accepts a proposal that adds an organization. The label is
+  the name that the admin of the organization gave. The client changes it in two cases:
+  - The name has a slash. The client replaces each slash with a hyphen.
+  - The user keyring has this label already. The client adds the smallest free suffix:
+    `acme-1`, `acme-2`. It cuts the name before the suffix when the label would be
+    longer than `MaxName`.
+
+  The approval UI shows the label that it will add before the user accepts. The label
+  is stored in the user keyring, so each device of the user has the same labels. A
+  label does not change by itself. A label that was removed is free again. To rename an
+  organization, remove it and add it again. An old user keyring can have two
+  organizations with the same label. Then `--on ORG/NAME` stops with an error, and the
+  user names the runner by its key ID. A label gives no authority: the pin does.
 - Without a mode option, the mode is `read`.
 - `--unhide` names a hidden file or an agent socket that the command
   needs (section 6.4). Without it, all of them are hidden, in every
