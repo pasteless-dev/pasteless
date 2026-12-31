@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -342,5 +343,56 @@ func TestClaimAnswerIsNotAnErrorFrame(t *testing.T) {
 	_, err := run(t, f, newIdentity(t))
 	if err == nil || strings.Contains(err.Error(), "secret text") || !strings.Contains(err.Error(), "HTTP 403") {
 		t.Errorf("%v", err)
+	}
+}
+
+// ClaimOrg claims a second organization of the device (ADR 0067). The server answers 201 and then 409,
+// and the client takes both. A refusal of a rule of the server is ErrRefused. Any other answer is not.
+func TestClaimOrg(t *testing.T) {
+	f := newServer(t, "done")
+	dir := newIdentity(t)
+	if _, err := run(t, f, dir); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := store.Open(dir, false)
+	id, _ := store.LoadIdentity(st)
+	v1, err := keyring.NewOrgKeyring(id.Device.Signer(), id.UserRef(), "acme", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	org, err := keyring.NewOrgChain(v1, func(pin protocol.Hash, v int) (*keyring.UserState, error) {
+		if s := id.User.State(v); s != nil && pin == id.User.Pin() {
+			return s, nil
+		}
+		return nil, keyring.ErrUnknownUser
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opt := Options{Server: f.host(), Client: f.srv.Client()}
+	for i := range 2 {
+		if err := ClaimOrg(context.Background(), opt, id, org); err != nil {
+			t.Fatalf("claim %d: %v", i, err)
+		}
+	}
+	if !f.known[org.Pin()] || len(f.known) != 2 {
+		t.Errorf("the server knows %d organizations", len(f.known))
+	}
+	for _, c := range []struct {
+		name    string
+		r       refusal
+		refused bool
+	}{
+		{"a rule of the server", refusal{403, protocol.ErrForbidden, "one organization", ""}, true},
+		{"a forbidden with no frame", refusal{status: 403, body: "no"}, true},
+		{"a body that is not valid", refusal{400, protocol.ErrBadRequest, "x", ""}, true},
+		{"a login that expired", refusal{401, protocol.ErrLoginExpired, "x", ""}, false},
+		{"a server that fails", refusal{500, "internal", "x", ""}, false},
+	} {
+		f.refuse = &c.r
+		err := ClaimOrg(context.Background(), opt, id, org)
+		if err == nil || errors.Is(err, ErrRefused) != c.refused {
+			t.Errorf("%s: %v", c.name, err)
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -44,6 +45,7 @@ type Options struct {
 	// nil: a child process of `pasteless advisor` (SpawnAdvisorProcess).
 	SpawnAdvisor func(ctx context.Context, model string) (stop func(), err error)
 	Now          func() time.Time
+	HTTPClient   *http.Client // for the claim of an organization. nil: a client with a time limit of 30 seconds
 	// Settle is how long the UI waits for a runner that it added to connect.
 	// 0: 10 seconds.
 	Settle time.Duration
@@ -122,6 +124,10 @@ func open(ctx context.Context, o Options, review bool) (*UI, context.Context, fu
 	if err := u.startLinks(ctx); err != nil {
 		cancel()
 		return nil, nil, nil, err
+	}
+	if review {
+		// An organization that a past run created, and that the server did not claim yet (ADR 0067).
+		_ = u.signAccepted(proposalAnswer{}, true, nil)
 	}
 	return u, ctx, func() {
 		cancel()

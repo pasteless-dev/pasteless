@@ -32,6 +32,15 @@ func (e Entry) String() string { return e.raw }
 // organization, and it names the pin of that organization (ADR 0053).
 func (e Entry) IsServer() bool { return e.server != nil }
 
+// ServerHost gives the host of a server, with the port if there is one. It is "" for another
+// entry.
+func (e Entry) ServerHost() string {
+	if e.server == nil {
+		return ""
+	}
+	return e.server.Host
+}
+
 // ParseList reads a list of entries, separated by commas. An empty entry, an
 // entry with a scheme that is not known and an entry that is not a host and a
 // port are errors.

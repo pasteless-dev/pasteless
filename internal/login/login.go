@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
@@ -140,7 +141,7 @@ func Run(ctx context.Context, o Options) error {
 	if err := c.poll(ctx, &s); err != nil {
 		return err
 	}
-	return c.claim(ctx, id)
+	return c.claim(ctx, id, id.Org, "personal organization")
 }
 
 // check refuses an answer that the client cannot use. The page of the login must be https:
@@ -245,20 +246,42 @@ func readAnswer(resp *http.Response) ([]byte, error) {
 	return b, nil
 }
 
-// claim tells the server about the personal organization (ADR 0060). It sends version 1
-// of the organization and the user chain, with a claim that a device key signs. The
-// server answers 201 when it made the organization and 409 when it knew it already.
-func (c *client) claim(ctx context.Context, id *store.Identity) error {
+// ErrRefused is the error of a claim that the server refused for a rule of its own: HTTP 400 or
+// 403. A claim that gets another answer can work later (ADR 0067).
+var ErrRefused = errors.New("the server refused the claim")
+
+type claimRefusal struct{ text string }
+
+func (r claimRefusal) Error() string        { return r.text }
+func (r claimRefusal) Is(target error) bool { return target == ErrRefused }
+
+// ClaimOrg claims an organization of which this device signed version 1 (ADR 0060, ADR 0067).
+// o.Server is the host of the server. A refusal of the server is an error that is ErrRefused.
+func ClaimOrg(ctx context.Context, o Options, id *store.Identity, org *keyring.OrgChain) error {
+	if o.Out == nil {
+		o.Out = io.Discard
+	}
+	c := &client{o: &o, base: "https://" + o.host(), http: o.Client}
+	if c.http == nil {
+		c.http = &http.Client{Timeout: 30 * time.Second}
+	}
+	return c.claim(ctx, id, org, "organization")
+}
+
+// claim tells the server about an organization (ADR 0060). It sends version 1 of the
+// organization and the user chain, with a claim that a device key signs. The server answers 201
+// when it made the organization and 409 when it knew it already.
+func (c *client) claim(ctx context.Context, id *store.Identity, org *keyring.OrgChain, what string) error {
 	var ch challengeAnswer
 	if _, err := c.do(ctx, http.MethodGet, "/v1/challenge", nil, &ch); err != nil {
 		return err
 	}
-	pin := id.Org.Pin()
+	pin := org.Pin()
 	env, err := protocol.SignMessage(protocol.NewClaim(c.o.host(), ch.Challenge, pin), id.Device.Signer())
 	if err != nil {
 		return err
 	}
-	body, err := json.Marshal(protocol.ClaimBody{Claim: env, Org: id.Org.Envelopes()[0], User: id.User.Envelopes()})
+	body, err := json.Marshal(protocol.ClaimBody{Claim: env, Org: org.Envelopes()[0], User: id.User.Envelopes()})
 	if err != nil {
 		return err
 	}
@@ -268,20 +291,23 @@ func (c *client) claim(ctx context.Context, id *store.Identity) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusConflict {
-		fmt.Fprintln(c.o.Out, "The server knows your personal organization.")
+		fmt.Fprintf(c.o.Out, "The server knows your %s.\n", what)
 		return nil
 	}
-	return c.claimRefused(resp)
+	return c.claimRefused(resp, what)
 }
 
 // claimRefused makes the error for an answer to the claim that is not 201 or 409. The
 // client shows the text of the server only for a refusal, and with no control character.
-func (c *client) claimRefused(resp *http.Response) error {
+func (c *client) claimRefused(resp *http.Response, what string) error {
 	var e protocol.ErrorFrame
 	b, err := readAnswer(resp)
 	if err != nil || protocol.Decode(b, &e) != nil {
-		return fmt.Errorf("the server %s answered HTTP %d to the claim of the personal organization",
-			c.o.host(), resp.StatusCode)
+		text := fmt.Sprintf("the server %s answered HTTP %d to the claim of the %s", c.o.host(), resp.StatusCode, what)
+		if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusForbidden {
+			return claimRefusal{text}
+		}
+		return errors.New(text)
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized && e.Code == protocol.ErrUnknownKey:
@@ -290,10 +316,12 @@ func (c *client) claimRefused(resp *http.Response) error {
 	case resp.StatusCode == http.StatusUnauthorized && e.Code == protocol.ErrLoginExpired:
 		return errors.New("the login expired: run pasteless login again")
 	case resp.StatusCode == http.StatusForbidden && e.Code == protocol.ErrForbidden:
-		return fmt.Errorf("the server refused the personal organization: %s", plain(e.Text))
+		return claimRefusal{fmt.Sprintf("the server refused the %s: %s", what, plain(e.Text))}
+	case resp.StatusCode == http.StatusBadRequest:
+		return claimRefusal{fmt.Sprintf("the server %s answered HTTP 400 (%s) to the claim of the %s", c.o.host(), plain(e.Code), what)}
 	}
-	return fmt.Errorf("the server %s answered HTTP %d (%s) to the claim of the personal organization",
-		c.o.host(), resp.StatusCode, plain(e.Code))
+	return fmt.Errorf("the server %s answered HTTP %d (%s) to the claim of the %s",
+		c.o.host(), resp.StatusCode, plain(e.Code), what)
 }
 
 // plain shows text of the server with no control character.

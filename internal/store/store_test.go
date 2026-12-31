@@ -460,7 +460,7 @@ func TestAddLocalRunner(t *testing.T) {
 	if err != nil || version != 1 {
 		t.Fatal(version, err)
 	}
-	p, err := policy.Verify(e, id.Org, id.lookup)
+	p, err := policy.Verify(e, id.Org, id.Lookup)
 	if err != nil || !p.AllowsRequest([]string{"admin"}, protocol.ModeWrite, nil) {
 		t.Fatalf("%+v %v", p, err)
 	}
@@ -528,7 +528,7 @@ func TestSavePolicyOnlyNewer(t *testing.T) {
 	if err != nil || version != 20 {
 		t.Fatalf("version %d: %v", version, err)
 	}
-	if p, err := policy.Verify(e, id.Org, id.lookup); err != nil || p.Version != 20 {
+	if p, err := policy.Verify(e, id.Org, id.Lookup); err != nil || p.Version != 20 {
 		t.Fatalf("%v", err)
 	}
 	if _, _, err := s.LoadPolicy(id.Org.Pin(), "staging"); !errors.Is(err, os.ErrNotExist) {
