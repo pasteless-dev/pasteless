@@ -118,7 +118,7 @@ func (m *tuiModel) proposalKey(key string) {
 		return
 	}
 	// The proposal is settled: sign the accepted items, then tell the relay about the rejected ones.
-	signed := len(pv.accepted) == 0 || m.u.signAccepted(pv.isUser, pv.accepted) == nil
+	signed := len(pv.accepted) == 0 || m.u.signAccepted(pv.a, pv.isUser, pv.accepted) == nil
 	if signed && len(pv.rejected) > 0 {
 		m.u.sendReject(pv.a, pv.rejected)
 	}

@@ -60,7 +60,7 @@ func FirstStart(st *Store, userName, deviceName string) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	id.Org, err = keyring.NewOrgChain(orgV1, id.lookup)
+	id.Org, err = keyring.NewOrgChain(orgV1, id.Lookup)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func LoadIdentity(st *Store) (*Identity, error) {
 		return nil, err
 	}
 	id := &Identity{Store: st, Device: dev, User: user}
-	id.Org, err = st.LoadOrgChain(self.PersonalOrg, id.lookup)
+	id.Org, err = st.LoadOrgChain(self.PersonalOrg, id.Lookup)
 	if err != nil {
 		return nil, err
 	}
@@ -115,9 +115,9 @@ func LoadIdentity(st *Store) (*Identity, error) {
 	return id, nil
 }
 
-// lookup gives the user keyring of the user. The personal organization has
+// Lookup gives the user keyring of the user. The personal organization has
 // no other member.
-func (id *Identity) lookup(pin protocol.Hash, version int) (*keyring.UserState, error) {
+func (id *Identity) Lookup(pin protocol.Hash, version int) (*keyring.UserState, error) {
 	if pin != id.User.Pin() {
 		return nil, keyring.ErrUnknownUser
 	}
@@ -174,7 +174,7 @@ func (id *Identity) AddRunner(name string, key *mldsa.PublicKey, x hpke.PublicKe
 	if err != nil {
 		return err
 	}
-	if err := id.Org.Append(v, id.lookup); err != nil {
+	if err := id.Org.Append(v, id.Lookup); err != nil {
 		return err
 	}
 	// The policy goes to the disk before the chain. A runner reads the chain to find its
@@ -198,7 +198,7 @@ func (id *Identity) AddAdvisor(name string, key *mldsa.PublicKey, x hpke.PublicK
 	if err != nil {
 		return err
 	}
-	if err := id.Org.Append(v, id.lookup); err != nil {
+	if err := id.Org.Append(v, id.Lookup); err != nil {
 		return err
 	}
 	return id.Store.SaveOrgChain(id.Org)
@@ -223,7 +223,7 @@ func (id *Identity) ApplyOrg(changes []keyring.OrgChange) error {
 	if err != nil {
 		return err
 	}
-	if err := id.Org.Append(v, id.lookup); err != nil {
+	if err := id.Org.Append(v, id.Lookup); err != nil {
 		return err
 	}
 	return id.Store.SaveOrgChain(id.Org)
@@ -240,7 +240,7 @@ func (id *Identity) SetName(env, name string) error {
 	if err != nil {
 		return err
 	}
-	if err := id.Org.Append(v, id.lookup); err != nil {
+	if err := id.Org.Append(v, id.Lookup); err != nil {
 		return err
 	}
 	return id.Store.SaveOrgChain(id.Org)
@@ -266,7 +266,7 @@ func (id *Identity) SignPolicy(p *policy.Policy) error {
 	if err != nil {
 		return err
 	}
-	if _, err := policy.Verify(e, id.Org, id.lookup); err != nil {
+	if _, err := policy.Verify(e, id.Org, id.Lookup); err != nil {
 		return err
 	}
 	return id.Store.SavePolicy(id.Org.Pin(), p.Env, p.Version, e)

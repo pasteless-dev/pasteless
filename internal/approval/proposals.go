@@ -60,6 +60,7 @@ type item struct {
 	id, reason string
 	user       []keyring.UserChange
 	org        []keyring.OrgChange
+	create     string // the name of the organization that the item asks to create (ADR 0067). "": no
 	diff       []change
 	invalid    string // why the item cannot be chosen
 }
@@ -94,6 +95,13 @@ func (u *UI) loadProposal(a proposalAnswer) (items []*item, isUser bool, why str
 	orgs := slices.Clone(u.id.User.Latest().Orgs) // the labels in use: an item takes the labels of the items before it
 	for i := range p.Items {
 		items[i] = u.preview(isUser, &p.Items[i], orgs)
+		if items[i].create != "" {
+			if !a.l.e.IsServer() {
+				items[i].invalid, items[i].create, items[i].diff = "only a server can claim a new organization", "", nil
+			} else {
+				orgs = append(orgs, keyring.OrgRef{Name: items[i].create})
+			}
+		}
 		for _, c := range items[i].user {
 			if c.Add == "org" {
 				orgs = append(orgs, keyring.OrgRef{Pin: c.Pin, Name: c.Name})
@@ -109,6 +117,13 @@ func (u *UI) preview(isUser bool, p *protocol.ProposalItem, orgs []keyring.OrgRe
 	if p.ReasonTooLong() {
 		it.invalid = "the reason is longer than 500 bytes"
 		return it
+	}
+	if p.Create != nil {
+		if !isUser {
+			it.invalid = "only a proposal for the user keyring can create an organization"
+			return it
+		}
+		return u.previewCreate(it, *p.Create, orgs)
 	}
 	if isUser {
 		ch, err := keyring.ParseUserChanges(p.Changes)
@@ -143,14 +158,49 @@ func (u *UI) preview(isUser bool, p *protocol.ProposalItem, orgs []keyring.OrgRe
 	return it
 }
 
+// previewCreate shows an item that asks to create an organization (ADR 0067). The label is the
+// one that the user keyring gets, and the item shows it.
+func (u *UI) previewCreate(it *item, name string, orgs []keyring.OrgRef) *item {
+	switch err := keyring.CheckOrgName(name); {
+	case err != nil:
+		it.invalid = err.Error()
+	case len(orgs) >= keyring.MaxOrgs:
+		it.invalid = fmt.Sprintf("the user keyring lists %d organizations already", keyring.MaxOrgs)
+	default:
+		// The pin is not known before the signature: the label is computed with a stand-in.
+		label := keyring.LabelOrgs([]keyring.UserChange{{Add: "org", Pin: protocol.Hash("sha256:" + strings.Repeat("0", 64)), Name: name}}, orgs)[0].Name
+		it.create = label
+		it.diff = []change{{text: fmt.Sprintf("new organization %s: you are the only admin", safe(label)), authority: true}}
+	}
+	return it
+}
+
 // signAccepted signs one version with the changes of the accepted items, in the order of the list,
 // and sends it to the relays. It refuses when the items do not apply together.
-func (u *UI) signAccepted(isUser bool, accepted []*item) error {
+func (u *UI) signAccepted(a proposalAnswer, isUser bool, accepted []*item) error {
 	var err error
 	if isUser {
 		var ch []keyring.UserChange
 		for _, it := range accepted {
+			if it.create != "" {
+				u.createOrg(a.l, it.create)
+				continue
+			}
 			ch = append(ch, it.user...)
+		}
+		claimed, done := u.settleOrgs()
+		ch = append(ch, claimed...)
+		defer func() {
+			if err == nil {
+				for _, pin := range done {
+					if e := u.st.DropPendingOrg(pin, false); e != nil {
+						u.printf("I could not update the record of an organization: %v\n", e)
+					}
+				}
+			}
+		}()
+		if len(ch) == 0 {
+			return nil
 		}
 		have := u.id.User.Version()
 		if err = u.id.ApplyUser(ch); err == nil {

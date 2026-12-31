@@ -34,10 +34,13 @@ type ProposalBase struct {
 }
 
 // ProposalItem is one or more changes that go together. Changes is a JSON list in the
-// encoding of the versions of the keyring (ADR 0006). Each item applies alone on the base.
+// encoding of the versions of the keyring (ADR 0006). Each item applies alone on the base. An
+// item of a user keyring can instead ask the signer to create an organization with the name
+// in Create, and then it has no changes (ADR 0067).
 type ProposalItem struct {
 	ID      string          `json:"id"`
-	Changes json.RawMessage `json:"changes"`
+	Changes json.RawMessage `json:"changes,omitempty"`
+	Create  *string         `json:"create,omitempty"`
 	Reason  string          `json:"reason"`
 }
 
@@ -71,8 +74,8 @@ func ParseProposal(text string) (*Proposal, error) {
 			return nil, fmt.Errorf("proposal: id %q twice", it.ID)
 		}
 		seen[it.ID] = true
-		if len(it.Changes) == 0 {
-			return nil, errors.New("proposal: an item has no changes")
+		if (len(it.Changes) == 0) == (it.Create == nil) {
+			return nil, errors.New("proposal: an item has changes or a name to create, and not both")
 		}
 	}
 	return &p, nil
