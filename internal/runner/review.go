@@ -111,6 +111,9 @@ func (c *Core) approvers(it *Item) ([]device, error) {
 		if err != nil {
 			continue // a member whose keyring we cannot read gets nothing
 		}
+		if !us.ListsOrg(c.Keys.Org().Pin()) {
+			continue // the user did not join (ADR 0068)
+		}
 		for _, d := range us.Devices {
 			id := d.Key.ID()
 			if m.KeyAllowed(id) && !seen[id] {

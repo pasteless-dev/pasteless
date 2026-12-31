@@ -230,7 +230,7 @@ func (c *Core) deciderKeys(decided []protocol.KeyID, max int) ([]hpke.PublicKey,
 	seen := map[protocol.KeyID]bool{}
 	for _, m := range c.Keys.Org().Latest().Members {
 		us, err := c.Keys.UserLatest(m.User)
-		if err != nil {
+		if err != nil || !us.ListsOrg(c.Keys.Org().Pin()) {
 			continue
 		}
 		mine := false

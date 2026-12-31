@@ -260,6 +260,9 @@ func (s *keyStore) reindex() {
 				continue
 			}
 			ust := u.Latest()
+			if !ust.ListsOrg(pin) {
+				continue // the user did not join (ADR 0068)
+			}
 			for _, d := range ust.Devices {
 				if m.KeyAllowed(d.Key.ID()) && routes(m.User, d.Key) {
 					put(d.Key, d.Enc, protocol.RoleDevice, pin)
