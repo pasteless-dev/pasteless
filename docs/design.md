@@ -1646,8 +1646,8 @@ A server can suggest changes of a keyring. It cannot sign them. The signer decid
 
 **The format.** A proposal is a JSON object with `base` (the version and the hash of the head
 that the server used), `items` and `expires`. Each item has an `id`, the `changes` in the
-encoding of a version, and a `reason`. The limits are 50 items, 500 bytes for a reason and
-64 KB for the proposal.
+encoding of a version, and a `reason`. An item of the kind `create` has the field `create`
+and no `changes`. The limits are 50 items, 500 bytes for a reason and 64 KB for the proposal.
 
 **The relay.** The host of the relay gives the text of the proposal to the relay core with
 `SetProposal`. A device asks with the `proposal` question, and the relay answers with a
@@ -1674,6 +1674,27 @@ The key `c` opens the proposals, one proposal after the other. For each item the
 
 An item `add member` has the name of the member, and the signer sees it. An item that gives no
 name, or the name of another member, does not apply (ADR 0066).
+
+An item `create` has the `name` of a new organization (ADR 0067). The UI shows "new organization
+NAME: you are the only admin". It is not valid when the name is empty or too long, or when the user
+keyring has 64 organizations already. When the proposal ends, the client does this for each
+accepted item `create`:
+
+1. It builds version 1 with this name, with the signer as the only member and admin, and signs it
+   with a device of the user. Its hash is the pin.
+2. It keeps version 1 in its store.
+3. It claims the organization on the server that sent the proposal (section 4.9). The answer `409`
+   is not an error: the server knows this version 1 from an earlier claim.
+4. It adds `add org` for the new pin to the one version of the user keyring that it signs for the
+   accepted items. The label follows section 4.11.
+
+A refusal of the claim (HTTP `403` or `400`) ends the item. The UI shows the text of the refusal,
+deletes version 1, and signs the other accepted items without the `add org`. Any other failure is
+retried from the store when the UI starts again. A server must not offer `create` again after its
+claim worked: if the user keyring does not list the pin, it proposes `add org` for the pin until
+it does. A server must not send again an item whose claim it refused. The members, the runners
+and the advisors of the new organization come in later proposals for it, and the UI asks only
+for the personal organization now.
 
 An item that does not apply to the keyring, that shows no change, or that has a reason of more
 than 500 bytes, is shown as not valid and cannot be chosen: the key `s` goes on. A proposal that ended is not

@@ -109,3 +109,5 @@ Note (2026-12-24): four statements above are out of date.
   relays when it starts and every 30 seconds (design 5.15).
 
 Note (2026-12-26): the last item of Consequences is out of date. The recovery of a user who lost every device needs no ADR in this repository. A server proposes two items of this ADR: the removal of the old pin, and the addition of the new pin as a member. Design 5.15 has the text for the admin.
+
+Note (2026-12-30): ADR 0067 (accepted) adds the item `create` to the proposal of a user keyring. It has the name of a new organization and no changes. Design 5.15 has the rules.

@@ -98,3 +98,5 @@ an organization of which it signed version 1, as soon as it has a link.
 
 Docs updated: the index of the ADRs and `docs/todo.md`. Design 4.9 and 5.10
 change when the code is written.
+
+Note (2026-12-30): ADR 0067 (accepted) says what asks the admin to sign version 1 of a shared organization: an item `create` in a proposal of the user keyring. The client claims the organization as this ADR says.
