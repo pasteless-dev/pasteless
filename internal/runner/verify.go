@@ -118,6 +118,9 @@ func (v *Verifier) Check(s *protocol.Sealed) (*Verified, *Refusal) {
 	if _, err := latest.Requester(key); err != nil {
 		return nil, refuse(protocol.ErrUnknownKey, "the key was removed from the keyring")
 	}
+	if !latest.ListsOrg(v.Keys.Org().Pin()) {
+		return nil, refuse(protocol.ErrNotMember, "the user did not join the organization")
+	}
 	pub, err := rq.Key.PublicKey()
 	if err != nil {
 		return nil, refuse(protocol.ErrBadSignature, "bad key")

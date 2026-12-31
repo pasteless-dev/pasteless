@@ -64,6 +64,8 @@ func (c *Core) handleDecision(env protocol.Envelope) (*DecisionResult, error) {
 		return ignored("the user keyring is not known"), nil
 	} else if _, ok := latest.Device(key); !ok {
 		return ignored("the device was removed"), nil
+	} else if !latest.ListsOrg(org.Pin()) {
+		return ignored("the user is not a member"), nil
 	}
 	// 2. The organization keyring that the decision names (design 5.13).
 	if d.Org.Pin != org.Pin() || d.Org.Version > org.Version() {

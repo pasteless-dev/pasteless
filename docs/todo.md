@@ -34,7 +34,6 @@ programs.
 
 | Item | Where | When |
 |---|---|---|
-| `add member` names a user pin, and the user does not agree: a user can be added to an organization that they do not know | [ADR 0065](decisions/0065-a-key-proves-that-it-joins-a-keyring.md) (Consequences) | later |
 | Build `pasteless invite --member --org ORG --roles ROLES --name NAME`: `internal/invite` makes the invite and handles the join, and the approval UI and the programs have no such command | [design 5.8](design.md#58-invite-and-join), [ADR 0066](decisions/0066-the-admin-names-a-member.md) | v1 |
 | Show the name of the member in the audit log (`member=NAME`): a pin is not readable in `journalctl` | [ADR 0066](decisions/0066-the-admin-names-a-member.md) (Consequences) | later |
 | A guide for the admin who accepts a recovery: the check of the new member, a break-glass admin, a notice for an organization with one admin | [design 5.15](design.md#515-proposals) | later |

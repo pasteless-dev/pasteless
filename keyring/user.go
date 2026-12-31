@@ -583,6 +583,12 @@ func signVersion(m protocol.Message, signer crypto.Signer) (protocol.Envelope, e
 	return env, nil
 }
 
+// ListsOrg reports whether the user keyring lists the organization with this pin. A user counts as
+// a member of an organization only when this is true and the organization lists the user (ADR 0068).
+func (s *UserState) ListsOrg(pin protocol.Hash) bool {
+	return slices.ContainsFunc(s.Orgs, func(o OrgRef) bool { return o.Pin == pin })
+}
+
 // LabelOrgs gives each `add org` of the changes the label that it gets in the user keyring (design
 // 4.11). The label is the name that the admin gave, with each slash replaced by a hyphen. When a
 // label is in use, the label gets the smallest free suffix: acme-1, acme-2. An organization of

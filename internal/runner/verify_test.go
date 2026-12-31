@@ -324,8 +324,12 @@ type member struct {
 }
 
 // addMember adds a member with the role admin to the organization, with one
-// device and one requester.
-func (w *world) addMember(name string) *member {
+// device and one requester. The user keyring lists the organization (ADR 0068).
+func (w *world) addMember(name string) *member { return w.addUser(name, true) }
+
+// addUser lists a user in the organization. With joined, the user keyring lists the organization
+// too. Without it, the user did not join, and does not count as a member (ADR 0068).
+func (w *world) addUser(name string, joined bool) *member {
 	w.t.Helper()
 	st, err := store.Open(privateDir(w.t), true)
 	if err != nil {
@@ -337,8 +341,12 @@ func (w *world) addMember(name string) *member {
 	}
 	m := &member{chain: other.User, device: other.Device, req: newKey(w.t)}
 	qpub, qx := m.req.PublicKeys()
-	v, err := m.chain.Propose(m.device.Signer(), keyring.UserChange{Add: "requester",
-		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: name + " sandbox", Proof: prove(w.t, m.req, "requester", m.chain.Pin())})
+	changes := []keyring.UserChange{{Add: "requester",
+		Key: protocol.NewSigKey(qpub), Enc: protocol.NewEncKey(qx), Name: name + " sandbox", Proof: prove(w.t, m.req, "requester", m.chain.Pin())}}
+	if joined {
+		changes = append(changes, keyring.UserChange{Add: "org", Pin: w.id.Org.Pin(), Name: "acme"})
+	}
+	v, err := m.chain.Propose(m.device.Signer(), changes...)
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -386,5 +394,62 @@ func TestCheckRefusesARemovedRequesterAtAnOldVersion(t *testing.T) {
 		if ref == nil || ref.Code != protocol.ErrUnknownKey {
 			t.Errorf("a removed requester that names version %d: %v", version, ref)
 		}
+	}
+}
+
+// The organization lists a user that does not list the organization: the user does not count as a member
+// (ADR 0068). It is the same for a user that left. The runner refuses the request, ignores the decision, and
+// sends the user no review.
+func TestAUserThatDidNotJoinIsNoMember(t *testing.T) {
+	w := newWorld(t)
+	bob := w.addMember("bob")
+	eve := w.addUser("eve", false)
+	left := w.addMember("carol")
+	v, err := left.chain.Propose(left.device.Signer(), keyring.UserChange{Remove: "org", Pin: w.id.Org.Pin()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := left.chain.Append(v); err != nil {
+		t.Fatal(err)
+	}
+	if _, ref := w.verifier().Check(w.requestOf(bob, nil)); ref != nil {
+		t.Fatalf("a member: %v", ref)
+	}
+	for name, m := range map[string]*member{"did not join": eve, "left": left} {
+		if _, ref := w.verifier().Check(w.requestOf(m, nil)); ref == nil || ref.Code != protocol.ErrNotMember {
+			t.Errorf("%s: %v", name, ref)
+		}
+	}
+	c, _ := w.runnerCore()
+	a1, _ := c.HandleRequest(w.request(nil))
+	rv, _ := w.openReview(a1.Reviews[0], w.id.Device)
+	if len(rv.To) != 2 {
+		t.Errorf("the review goes to alice and bob only: %d devices", len(rv.To))
+	}
+	for _, m := range []*member{eve, left} {
+		if res := handle(t, c, w.declineBy(m.device, m.chain, a1.Entry.Hash)); res.Why != "ignored: the user is not a member" {
+			t.Errorf("a decision of a user that is no member: %q", res.Why)
+		}
+	}
+}
+
+// A user that decided and then left gets no output (ADR 0068).
+func TestAUserThatLeftIsNoDecider(t *testing.T) {
+	w := newWorld(t)
+	bob := w.addMember("bob")
+	c, _ := w.runnerCore()
+	decided := []protocol.KeyID{bob.device.KeyID()}
+	if xs, err := c.deciderKeys(decided, 10); err != nil || len(xs) == 0 {
+		t.Fatalf("a member: %d keys, %v", len(xs), err)
+	}
+	v, err := bob.chain.Propose(bob.device.Signer(), keyring.UserChange{Remove: "org", Pin: w.id.Org.Pin()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.chain.Append(v); err != nil {
+		t.Fatal(err)
+	}
+	if xs, err := c.deciderKeys(decided, 10); err != nil || len(xs) != 0 {
+		t.Errorf("a user that left: %d keys, %v", len(xs), err)
 	}
 }

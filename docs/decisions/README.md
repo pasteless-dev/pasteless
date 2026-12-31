@@ -77,3 +77,4 @@ wins.
 | [0065](0065-a-key-proves-that-it-joins-a-keyring.md) | A key proves that it joins a keyring | accepted |
 | [0066](0066-the-admin-names-a-member.md) | The admin names a member | accepted |
 | [0067](0067-a-proposal-creates-an-organization.md) | A proposal creates an organization | accepted |
+| [0068](0068-a-member-counts-when-the-user-lists-the-organization.md) | A member counts when the user lists the organization | accepted |

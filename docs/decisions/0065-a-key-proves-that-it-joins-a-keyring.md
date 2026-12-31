@@ -46,3 +46,5 @@ changes in one line of 256 KiB (measured 2026-12-26). `MaxChanges` goes from 32 
 
 Docs updated: design 4.5, 5.3, 5.4 and the message `join`, the test vectors, and the index of
 the ADRs. A note in ADR 0006 and ADR 0011 points to this ADR when it is accepted.
+
+Note 2026-12-31: ADR 0068 covers "not covered, later": a member counts only when the user keyring lists the organization.

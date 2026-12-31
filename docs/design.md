@@ -321,8 +321,8 @@ machines: it forwards messages that it cannot read, make or change.
   how a requester or a device that has no key in a keyring joins (ADR 0011).
 - **It routes inside one group.** A group is a keyring, named by its pin. A
   device or a requester is in the group of its user keyring, and in the group of
-  each organization that lists the user as a member, unless the organization
-  excludes the key. A runner or an advisor is in the group of its
+  each organization that lists the user as a member and that the latest user keyring
+  lists in `orgs` (ADR 0068), unless the organization excludes the key. A runner or an advisor is in the group of its
   organization. The relay forwards a frame only between connections that share
   a group. Thus the users of one machine do not see each other.
 - **It routes with the fields in clear** of the sealed envelope
@@ -1335,7 +1335,8 @@ When a request or a decision comes:
 
 1. The message names a user keyring pin and a version.
 2. The runner finds a member with this pin in the organization keyring.
-   If there is none: `rejected (not a member)`.
+   If there is none: `rejected (not a member)`. The latest user keyring that the runner
+   knows must also list the organization in `orgs`, or the answer is the same (ADR 0068).
 3. If the runner does not have this user keyring, it gets it, through
    pasteless.dev or through the relay. It verifies the chain from the pin,
    and keeps it.
