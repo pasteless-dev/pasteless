@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
@@ -145,5 +147,60 @@ func TestAnOrganizationFrameGoesOnItsLinks(t *testing.T) {
 	}
 	if c, err := h.m.u.chainOf(h.w.id, h.link); err != nil || c != h.w.id.Org {
 		t.Errorf("the personal chain: %v", err)
+	}
+}
+
+// A review that comes on the link of a shared organization is checked with the chain of that organization,
+// and the decision names it and goes back on the link (ADR 0053). The personal chain does not list the runner.
+func TestAReviewOfASharedOrganization(t *testing.T) {
+	h := newTUIHarness(t)
+	l2, got2 := h.secondLink()
+	id := h.w.id
+	v1, err := keyring.NewOrgKeyring(id.Device.Signer(), id.UserRef(), "acme", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := keyring.NewOrgChain(v1, id.Lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rk, err := store.NewKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, err := keyring.Prove(rk.Signer(), "runner", shared.Pin())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := shared.Propose(id.Device.Signer(), id.UserRef(),
+		keyring.OrgChange{Add: "runner", Key: rk.SigKey(), Enc: rk.EncKey(), Name: "prod", Proof: proof})
+	if err != nil || shared.Append(v2, id.Lookup) != nil {
+		t.Fatal(err)
+	}
+	l2.org = shared.Pin()
+	h.m.u.shared = map[protocol.Hash]*keyring.OrgChain{shared.Pin(): shared}
+	env := string(rk.KeyID())
+	review := h.w.review(rk, env, []protocol.KeyID{id.Device.KeyID()}, func(rv *protocol.Review) {
+		rv.Org = protocol.KeyringRef{Pin: shared.Pin(), Version: shared.Version()}
+		rv.Expires = h.now.Add(time.Hour)
+	})
+
+	h.update(h.frame(&protocol.Frame{Sealed: review})) // on the personal link: the runner is not in its keyring
+	if len(h.m.reviews) != 0 || !strings.Contains(h.m.notice, "ignored a review") {
+		t.Fatalf("a review of a shared runner on the personal link: %d reviews, notice %q", len(h.m.reviews), h.m.notice)
+	}
+	h.update(frameMsg{&protocol.Frame{Sealed: review}, l2})
+	if len(h.m.reviews) != 1 || h.m.reviews[0].Name != "prod" || h.m.reviews[0].from != l2 {
+		t.Fatalf("%d reviews", len(h.m.reviews))
+	}
+	h.m.active = env // the runner of the harness is online too, and the keys of two runners sort at random
+	h.key("a")
+	select {
+	case f := <-got2:
+		if d := h.decision(f); f.Decision == nil || d.Approve == nil || d.Org.Pin != shared.Pin() || d.Org.Version != shared.Version() {
+			t.Errorf("%+v", d)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("the decision did not go on the link of the review: notice %q, %d reviews", h.m.notice, len(h.m.reviews))
 	}
 }

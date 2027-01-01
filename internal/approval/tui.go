@@ -18,6 +18,7 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/runner"
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
@@ -401,7 +402,7 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 	case f.Sealed != nil && f.Sealed.Type == protocol.SealedRecord:
 		m.addResult(f.Sealed, from)
 	case f.Sealed != nil && f.Sealed.Type == protocol.SealedProgress:
-		m.addProgress(f.Sealed)
+		m.addProgress(f.Sealed, from)
 	case f.Sealed != nil && f.Sealed.Type == protocol.SealedBlob && f.Ref != nil:
 		m.gotOutput(*f.Ref, f.Sealed)
 	}
@@ -410,17 +411,16 @@ func (m *tuiModel) onFrame(f *protocol.Frame, from *link) {
 // addProgress shows the output of a running command (ADR 0058). A snapshot that is not newer than
 // the one on the screen is ignored: the runner sends a new one every 2 seconds. The UI tells
 // once when it cannot verify a snapshot.
-func (m *tuiModel) addProgress(s *protocol.Sealed) {
-	p, err := VerifyProgress(s, m.u.id.Device, m.u.id.Org)
+func (m *tuiModel) addProgress(s *protocol.Sealed, from *link) {
+	p, err := verifyOn(m.u, from, func(org *keyring.OrgChain) (*protocol.Progress, error) {
+		return VerifyProgress(s, m.u.id.Device, org)
+	})
 	if err != nil {
-		m.u.reload()
-		if p, err = VerifyProgress(s, m.u.id.Device, m.u.id.Org); err != nil {
-			if !m.liveWarned {
-				m.liveWarned = true
-				m.setNotice(fmt.Sprintf("I ignored the output of a running command that is not valid: %v", err))
-			}
-			return
+		if !m.liveWarned {
+			m.liveWarned = true
+			m.setNotice(fmt.Sprintf("I ignored the output of a running command that is not valid: %v", err))
 		}
+		return
 	}
 	old := m.live[p.Env]
 	if old != nil && old.p.ID == p.ID && old.p.Seq >= p.Seq {
@@ -450,11 +450,7 @@ func (m *tuiModel) keepEnd(change func()) {
 
 // addResult keeps the record of a request that settled, and asks for its output (ADR 0057).
 func (m *tuiModel) addResult(s *protocol.Sealed, from *link) {
-	r, err := VerifyRecord(s, m.u.id.Device, m.u.id.Org)
-	if err != nil {
-		m.u.reload()
-		r, err = VerifyRecord(s, m.u.id.Device, m.u.id.Org)
-	}
+	r, err := verifyOn(m.u, from, func(org *keyring.OrgChain) (*Result, error) { return VerifyRecord(s, m.u.id.Device, org) })
 	if err != nil {
 		m.setNotice(fmt.Sprintf("I ignored a record that is not valid: %v", err))
 		return
@@ -535,7 +531,7 @@ func (m *tuiModel) watchNew() {
 }
 
 func (m *tuiModel) addReview(s *protocol.Sealed, from *link) {
-	r, err := m.u.acceptReview(s)
+	r, err := m.u.acceptReview(s, from)
 	if err != nil {
 		m.setNotice(fmt.Sprintf("I ignored a review that is not valid: %v", err))
 		return

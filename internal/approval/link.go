@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
@@ -18,11 +19,12 @@ import (
 // organization (ADR 0053). The UI has one link for each entry, for the personal organization.
 // Each link connects, and connects again after a loss, alone.
 type link struct {
-	e      relaynet.Entry
-	org    protocol.Hash      // the pin of the organization of the link
-	label  string             // the name of a shared organization, for the lines. "": the personal one
-	cancel context.CancelFunc // stops the link of a shared organization
-	start  bool               // the UI starts the relay of this entry when none runs
+	e        relaynet.Entry
+	org      protocol.Hash      // the pin of the organization of the link
+	label    string             // the name of a shared organization, for the lines. "": the personal one
+	cancel   context.CancelFunc // stops the link of a shared organization
+	resynced time.Time          // when resync closed the connection
+	start    bool               // the UI starts the relay of this entry when none runs
 
 	wmu sync.Mutex
 	nc  net.Conn // nil: the link is down
@@ -58,6 +60,22 @@ func (l *link) send(f *protocol.Frame) error {
 	l.wmu.Lock()
 	defer l.wmu.Unlock()
 	return l.write(f)
+}
+
+// resyncAfter is how long a link waits between two resyncs: a review that is not valid would
+// otherwise make the link connect again and again.
+const resyncAfter = 5 * time.Minute
+
+// resync closes the connection of the link of a shared organization, so that it connects again and
+// gets the newest versions of the keyring. It does this once in resyncAfter.
+func (l *link) resync(now time.Time) {
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	if l.nc == nil || (!l.resynced.IsZero() && now.Sub(l.resynced) < resyncAfter) {
+		return
+	}
+	l.resynced = now
+	l.nc.Close()
 }
 
 // broadcastOrg sends a frame of the keyring of an organization on the links of this organization.
@@ -250,14 +268,22 @@ func (u *UI) session(ctx context.Context, l *link) error {
 		return err
 	}
 	if l.org != id.Org.Pin() {
-		// The relay answers a question only after hello. The link reads nothing else yet.
-		ch, err := syncOrg(l.send, nc, br, id, l.org)
+		// The relay answers a question only after hello. The frames that come meanwhile wait until
+		// the UI has the chain: it verifies a review with it.
+		ch, held, err := syncOrg(l.send, nc, br, id, l.org)
 		if err != nil {
 			return fmt.Errorf("the keyring of the organization: %w", err)
 		}
 		u.mu.Lock()
 		u.shared[l.org] = ch
 		u.mu.Unlock()
+		for _, f := range held {
+			select {
+			case u.frames <- frameMsg{f, l}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 	}
 	for {
 		line, err := protocol.ReadLine(br)
@@ -265,7 +291,7 @@ func (u *UI) session(ctx context.Context, l *link) error {
 			return fmt.Errorf("the connection to the relay closed: %w", err)
 		}
 		f, err := protocol.ParseFrame(line)
-		if err != nil || l.org != id.Org.Pin() { // the frames of a shared organization are not read yet
+		if err != nil {
 			continue
 		}
 		select {
@@ -284,7 +310,7 @@ func (u *UI) hello(id *store.Identity, l *link, send func(*protocol.Frame) error
 	if l.org == id.Org.Pin() {
 		h.Keyrings = append(h.Keyrings, id.OrgRef())
 	}
-	if u.review && l.org == id.Org.Pin() { // the reviews of a shared organization come later
+	if u.review {
 		_, x := id.Device.PublicKeys()
 		h.Keys = []protocol.EncID{protocol.NewEncID(x)}
 	}
@@ -297,9 +323,9 @@ func (u *UI) hello(id *store.Identity, l *link, send func(*protocol.Frame) error
 	return u.publishOrg(id, id.Org, send, 0)
 }
 
-// chainOf gives the chain of the organization of a link. Only the personal organization is known.
+// chainOf gives the chain of the organization of a link. A link with no organization is the personal one.
 func (u *UI) chainOf(id *store.Identity, l *link) (*keyring.OrgChain, error) {
-	if l.org == id.Org.Pin() {
+	if l == nil || l.org == id.Org.Pin() {
 		return id.Org, nil
 	}
 	u.mu.Lock()
