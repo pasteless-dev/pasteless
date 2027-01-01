@@ -308,7 +308,7 @@ func (u *UI) joinRunner(acc *invite.Accepted) bool {
 		u.printf("\nI could not sign the new version of your keyring: %v\n", err)
 		return false
 	}
-	if err := u.publishOrg(u.id, u.broadcast, have); err != nil {
+	if err := u.publishOrg(u.id, u.id.Org, u.broadcastOrg(u.id.Org.Pin()), have); err != nil {
 		u.printf("\nI signed the version, but I could not send it to the relay: %v\n", err)
 	}
 	u.printf("\nAdded the runner %s to your keyring (version %d).\n", titleWithID(string(protocol.NewSigKey(pub).ID()), acc.Join.Name), u.id.Org.Version())
@@ -338,7 +338,7 @@ func (u *UI) joinAdvisor(acc *invite.Accepted) bool {
 		u.printf("\nI could not sign the new version of your keyring: %v\n", err)
 		return false
 	}
-	if err := u.publishOrg(u.id, u.broadcast, have); err != nil {
+	if err := u.publishOrg(u.id, u.id.Org, u.broadcastOrg(u.id.Org.Pin()), have); err != nil {
 		u.printf("\nI signed the version, but I could not send it to the relay: %v\n", err)
 	}
 	u.printf("\nAdded the advisor %q to your keyring (version %d).\n", safe(acc.Join.Name), u.id.Org.Version())
@@ -357,7 +357,7 @@ func RunName(ctx context.Context, o Options, env, name string) error {
 	if err := u.id.SetName(env, name); err != nil {
 		return err
 	}
-	return u.publishOrg(u.id, u.broadcast, have)
+	return u.publishOrg(u.id, u.id.Org, u.broadcastOrg(u.id.Org.Pin()), have)
 }
 
 // RunInvite is `pasteless invite`: it makes an invite, prints it, and waits

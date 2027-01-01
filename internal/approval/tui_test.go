@@ -64,7 +64,7 @@ func newTUIHarness(t *testing.T) *tuiHarness {
 			}
 		}
 	}()
-	h.link = &link{nc: client}
+	h.link = &link{nc: client, org: w.id.Org.Pin()}
 	u := &UI{o: Options{Out: h.nb, Now: func() time.Time { return h.now }}, st: w.st, id: w.id, links: []*link{h.link},
 		inv: invite.NewInviter(func() time.Time { return h.now })}
 	h.m = newTUIModel(u, h.nb, h.out)

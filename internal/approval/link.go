@@ -10,14 +10,17 @@ import (
 
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
-// A link is the connection of the UI to one entry of the list of relays (ADR 0054). The UI has
-// one link for each entry. Each link connects, and connects again after a loss, alone.
+// A link is the connection of the UI to one entry of the list of relays (ADR 0054), for one
+// organization (ADR 0053). The UI has one link for each entry, for the personal organization.
+// Each link connects, and connects again after a loss, alone.
 type link struct {
 	e     relaynet.Entry
-	start bool // the UI starts the relay of this entry when none runs
+	org   protocol.Hash // the pin of the organization of the link
+	start bool          // the UI starts the relay of this entry when none runs
 
 	wmu sync.Mutex
 	nc  net.Conn // nil: the link is down
@@ -28,7 +31,9 @@ type link struct {
 	firstErr error
 }
 
-func newLink(e relaynet.Entry) *link { return &link{e: e, settled: make(chan struct{})} }
+func newLink(e relaynet.Entry, org protocol.Hash) *link {
+	return &link{e: e, org: org, settled: make(chan struct{})}
+}
 
 // settle records the result of the first try. Later calls do nothing.
 func (l *link) settle(err error) {
@@ -53,12 +58,25 @@ func (l *link) send(f *protocol.Frame) error {
 	return l.write(f)
 }
 
+// broadcastOrg sends a frame of the keyring of an organization on the links of this organization.
+// It fails only when no link took it.
+func (u *UI) broadcastOrg(pin protocol.Hash) func(*protocol.Frame) error {
+	return func(f *protocol.Frame) error { return u.sendOn(func(l *link) bool { return l.org == pin }, f) }
+}
+
 // broadcast sends a frame on every link that is up. It fails only when no link took it. A link
 // that is down gets the keyrings and the policies when it connects again (hello).
 func (u *UI) broadcast(f *protocol.Frame) error {
+	return u.sendOn(func(*link) bool { return true }, f)
+}
+
+func (u *UI) sendOn(want func(*link) bool, f *protocol.Frame) error {
 	var first error
 	sent := false
 	for _, l := range u.links {
+		if !want(l) {
+			continue
+		}
 		if err := l.send(f); err == nil {
 			sent = true
 		} else if first == nil {
@@ -78,7 +96,7 @@ func (u *UI) broadcast(f *protocol.Frame) error {
 func (u *UI) startLinks(ctx context.Context) error {
 	start := u.o.StartRelay
 	for _, e := range u.o.Relays {
-		l := newLink(e)
+		l := newLink(e, u.id.Org.Pin())
 		if start && !e.IsServer() {
 			l.start, start = true, false // the UI starts the first local relay only
 		}
@@ -141,7 +159,7 @@ func (u *UI) dial(l *link, id *store.Identity) (net.Conn, error) {
 		}
 	}
 	userChain := protocol.ChainFrames(id.User.Pin(), 1, id.User.Envelopes())
-	return relaynet.ConnectEntry(l.e, id.Org.Pin(), protocol.RoleDevice, id.Device.Signer(), userChain)
+	return relaynet.ConnectEntry(l.e, l.org, protocol.RoleDevice, id.Device.Signer(), userChain)
 }
 
 // session connects to the relay of the link, says hello, and reads the frames until the
@@ -164,7 +182,7 @@ func (u *UI) session(ctx context.Context, l *link) error {
 	// No other frame goes before hello: wmu is held until the hello and the keyrings are sent.
 	l.wmu.Lock()
 	l.nc = nc
-	err = u.hello(id, l.write)
+	err = u.hello(id, l, l.write)
 	l.wmu.Unlock()
 	defer func() {
 		l.wmu.Lock()
@@ -196,9 +214,13 @@ func (u *UI) session(ctx context.Context, l *link) error {
 // hello sends hello, and the organization chain and the policies that this device has. With
 // keys, the relay sends this connection the reviews for the device. A program that only makes an
 // invite connects without them.
-func (u *UI) hello(id *store.Identity, send func(*protocol.Frame) error) error {
+func (u *UI) hello(id *store.Identity, l *link, send func(*protocol.Frame) error) error {
+	org, err := u.chainOf(id, l)
+	if err != nil {
+		return err
+	}
 	h := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
-		Keyrings: []protocol.KeyringRef{id.UserRef(), id.OrgRef()}}
+		Keyrings: []protocol.KeyringRef{id.UserRef(), {Pin: org.Pin(), Version: org.Version()}}}
 	if u.review {
 		_, x := id.Device.PublicKeys()
 		h.Keys = []protocol.EncID{protocol.NewEncID(x)}
@@ -206,13 +228,20 @@ func (u *UI) hello(id *store.Identity, send func(*protocol.Frame) error) error {
 	if err := send(&protocol.Frame{Hello: h}); err != nil {
 		return err
 	}
-	return u.publishOrg(id, send, 0)
+	return u.publishOrg(id, org, send, 0)
+}
+
+// chainOf gives the chain of the organization of a link. Only the personal organization is known.
+func (u *UI) chainOf(id *store.Identity, l *link) (*keyring.OrgChain, error) {
+	if l.org != id.Org.Pin() {
+		return nil, fmt.Errorf("the UI has no keyring for the organization %s", l.org)
+	}
+	return id.Org, nil
 }
 
 // publishOrg sends the versions of the organization keyring after `have`, and the policy of each
 // environment.
-func (u *UI) publishOrg(id *store.Identity, send func(*protocol.Frame) error, have int) error {
-	org := id.Org
+func (u *UI) publishOrg(id *store.Identity, org *keyring.OrgChain, send func(*protocol.Frame) error, have int) error {
 	for _, f := range protocol.ChainFrames(org.Pin(), have+1, org.Envelopes()[have:]) {
 		if err := send(f); err != nil {
 			return err
