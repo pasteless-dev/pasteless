@@ -60,7 +60,6 @@ programs.
 | Decide if a keyring chain needs a signed checkpoint, because it only grows and a large organization can reach `maxChainBytes` | [ADR 0051](decisions/0051-flood-limits-at-the-relay.md) (Open questions) | later |
 | Finish ADR 0053 in the approval UI: the admin actions (invite, policy, add a runner) work on a shared organization. The approval UI now has a link, the chain, the reviews, the proposals and the runner names of each shared organization | [ADR 0053](decisions/0053-one-connection-for-each-organization.md), [design 5.15](design.md#515-proposals) | v1 |
 | Confine a requester to one organization: a policy does not limit one requester of a user | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) (Consequences) | later |
-| Build ADR 0053 in `couldyou`: `--on` finds the organization of an environment in the kept keyrings, and a miss fetches all organizations. A connection to a server names the pin of the invite now | [ADR 0053](decisions/0053-one-connection-for-each-organization.md) | v1 |
 
 ## Decisions to make
 
