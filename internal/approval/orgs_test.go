@@ -1,0 +1,208 @@
+package approval
+
+import (
+	"bufio"
+	"context"
+	"net"
+	"net/http"
+	"strings"
+	"testing"
+
+	"golang.org/x/net/websocket"
+
+	"github.com/pasteless-dev/pasteless/internal/relaynet"
+	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
+	"github.com/pasteless-dev/pasteless/protocol"
+	"github.com/pasteless-dev/pasteless/relay"
+)
+
+// The user keyring lists an organization that the UI has no chain for. The UI opens a link to the server for
+// it, gets the chain from the relay, verifies it from the pin, and keeps it (ADR 0053).
+func TestTheUIGetsTheChainOfASharedOrganization(t *testing.T) {
+	l := newLab(t)
+	st, err := store.Open(l.dataDir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.FirstStart(st, "alice", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1, err := keyring.NewOrgKeyring(id.Device.Signer(), id.UserRef(), "acme", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := keyring.NewOrgChain(v1, id.Lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The UI keeps version 1. Versions 2 and 3 are on the relay only: bob, a user that the UI does not know,
+	// signs version 3. The UI needs his user keyring for it (ADR 0062).
+	if err := st.SaveOrgChain(shared); err != nil {
+		t.Fatal(err)
+	}
+	stBob, err := store.Open(privateDir(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := store.FirstStart(stBob, "bob", "bob-laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := func(pin protocol.Hash, version int) (*keyring.UserState, error) {
+		for _, c := range []*keyring.UserChain{id.User, bob.User} {
+			if c.Pin() == pin && c.State(version) != nil {
+				return c.State(version), nil
+			}
+		}
+		return nil, keyring.ErrUnknownUser
+	}
+	v2, err := shared.Propose(id.Device.Signer(), id.UserRef(), keyring.OrgChange{Add: "member", User: bob.User.Pin(), Name: "bob", Roles: []string{keyring.RoleAdmin}})
+	if err != nil || shared.Append(v2, both) != nil {
+		t.Fatal(err)
+	}
+	v3, err := shared.Propose(bob.Device.Signer(), bob.UserRef(), keyring.OrgChange{Set: "name", Name: "acme corp"})
+	if err != nil || shared.Append(v3, both) != nil {
+		t.Fatal(err)
+	}
+	if err := id.ApplyUser([]keyring.UserChange{{Add: "org", Pin: shared.Pin(), Name: "acme"}}); err != nil {
+		t.Fatal(err)
+	}
+	var rel *relay.Relay
+	mux := http.NewServeMux()
+	for _, pin := range []protocol.Hash{id.Org.Pin(), shared.Pin()} {
+		mux.Handle("/v1/orgs/"+string(pin)+"/relay", websocket.Handler(func(ws *websocket.Conn) {
+			cs := &closeSignal{Conn: ws, done: make(chan struct{})}
+			rel.Accept(cs)
+			<-cs.done
+		}))
+	}
+	url, srv := tlsServer(t, mux)
+	var err2 error
+	if rel, err2 = relay.New(relay.Config{Hosts: []string{strings.TrimPrefix(srv.URL, "https://")}, Logf: t.Logf}); err2 != nil {
+		t.Fatal(err2)
+	}
+	t.Cleanup(rel.Close)
+
+	// The relay learns the organization from a device of the user.
+	upload := append(protocol.ChainFrames(id.User.Pin(), 1, id.User.Envelopes()), protocol.ChainFrames(bob.User.Pin(), 1, bob.User.Envelopes())...)
+	upload = append(upload, protocol.ChainFrames(shared.Pin(), 1, shared.Envelopes())...)
+	nc, err := relaynet.ConnectEntry(relaynet.MustParseList(url)[0], shared.Pin(), protocol.RoleDevice, id.Device.Signer(), upload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+
+	l.relays = l.addr + "," + url
+	l.start(l.options())
+	waitFor(t, "the chain of the shared organization", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.d == nil {
+			return false
+		}
+		l.d.m.u.mu.Lock()
+		defer l.d.m.u.mu.Unlock()
+		c := l.d.m.u.shared[shared.Pin()]
+		return c != nil && c.Version() == 3
+	})
+	kept := func(pin protocol.Hash, version int) (*keyring.UserState, error) {
+		c, err := st.LoadUserChain(pin)
+		if err != nil || c.State(version) == nil {
+			return nil, keyring.ErrUnknownUser
+		}
+		return c.State(version), nil
+	}
+	if c, err := st.LoadOrgChain(shared.Pin(), kept); err != nil || c.Version() != 3 {
+		t.Errorf("the chain is not kept: %v", err)
+	}
+}
+
+// syncLinks opens one link to each server for each organization that the user keyring lists, once, and
+// closes it when the keyring does not list the organization any more. A local relay has no such link.
+func TestSyncLinks(t *testing.T) {
+	h := newTUIHarness(t)
+	u := h.m.u
+	ctx, cancel := context.WithCancel(context.Background())
+	u.ctx, u.review = ctx, true
+	t.Cleanup(func() { cancel(); u.wg.Wait() })
+	u.o.Relays = relaynet.MustParseList("127.0.0.1:7777,https://127.0.0.1:1,https://127.0.0.2:1")
+	count := func() (n int) {
+		for _, l := range u.links {
+			if l.org != u.id.Org.Pin() {
+				n++
+			}
+		}
+		return n
+	}
+	shared := protocol.HashOf(protocol.TypeJob, []byte("shared"))
+	if err := u.id.ApplyUser([]keyring.UserChange{{Add: "org", Pin: shared, Name: "acme"}}); err != nil {
+		t.Fatal(err)
+	}
+	u.syncLinks()
+	u.syncLinks()
+	if n := count(); n != 2 {
+		t.Fatalf("%d shared links, want one for each server", n)
+	}
+	for _, l := range u.links {
+		if l.org == shared && (l.label != "acme" || l.e.ServerHost() == "") {
+			t.Errorf("link %s %q", l.e, l.label)
+		}
+	}
+	if err := u.id.ApplyUser([]keyring.UserChange{{Remove: "org", Pin: shared}}); err != nil {
+		t.Fatal(err)
+	}
+	u.syncLinks()
+	if n := count(); n != 0 {
+		t.Errorf("%d shared links after the organization left", n)
+	}
+	u.syncLinks()
+	cancel()
+	u.wg.Wait()
+}
+
+// The relay answers the question for a pin with the chain of another organization: the UI refuses it. The
+// pin is the anchor, and the chain must be the chain of that pin (ADR 0010).
+func TestSyncOrgRefusesAChainOfAnotherPin(t *testing.T) {
+	h := newTUIHarness(t)
+	id := h.w.id
+	other, err := keyring.NewOrgKeyring(id.Device.Signer(), id.UserRef(), "other", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oc, err := keyring.NewOrgChain(other, id.Lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wanted := protocol.HashOf(protocol.TypeJob, []byte("wanted"))
+	server, client := net.Pipe()
+	t.Cleanup(func() { server.Close(); client.Close() })
+	go func() {
+		br := bufio.NewReader(server)
+		line, err := protocol.ReadLine(br)
+		if err != nil {
+			return
+		}
+		q, err := protocol.ParseFrame(line)
+		if err != nil || q.Keyring == nil {
+			return
+		}
+		for _, f := range protocol.ChainFrames(wanted, 1, oc.Envelopes()) {
+			f.Ref = q.Ref
+			out, _ := f.Line()
+			protocol.WriteLineDeadline(server, out)
+		}
+	}()
+	send := func(f *protocol.Frame) error {
+		line, err := f.Line()
+		if err != nil {
+			return err
+		}
+		return protocol.WriteLineDeadline(client, line)
+	}
+	_, err = syncOrg(send, client, bufio.NewReader(client), id, wanted)
+	if err == nil || !strings.Contains(err.Error(), "does not match the pin") {
+		t.Errorf("%v", err)
+	}
+}

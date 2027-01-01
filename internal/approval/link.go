@@ -18,9 +18,11 @@ import (
 // organization (ADR 0053). The UI has one link for each entry, for the personal organization.
 // Each link connects, and connects again after a loss, alone.
 type link struct {
-	e     relaynet.Entry
-	org   protocol.Hash // the pin of the organization of the link
-	start bool          // the UI starts the relay of this entry when none runs
+	e      relaynet.Entry
+	org    protocol.Hash      // the pin of the organization of the link
+	label  string             // the name of a shared organization, for the lines. "": the personal one
+	cancel context.CancelFunc // stops the link of a shared organization
+	start  bool               // the UI starts the relay of this entry when none runs
 
 	wmu sync.Mutex
 	nc  net.Conn // nil: the link is down
@@ -102,22 +104,13 @@ func (u *UI) startLinks(ctx context.Context) error {
 		}
 		u.links = append(u.links, l)
 	}
-	var wg sync.WaitGroup
+	u.ctx = ctx
+	u.wg.Add(1) // the UI itself: the frames stay open while it runs, also when every link has stopped
+	context.AfterFunc(ctx, u.wg.Done)
 	for _, l := range u.links {
-		wg.Go(func() {
-			defer l.settle(errors.New("the link stopped"))
-			run := func(ctx context.Context) error { return u.session(ctx, l) }
-			if !u.review {
-				_ = run(ctx)
-				return
-			}
-			logf := func(format string, a ...any) { fmt.Fprintf(&u.linkNotes, format+"\n", a...) }
-			// A server that does not know the organization stops the link with no line: a user
-			// who did not log in has no organization there.
-			_ = relaynet.Keep(ctx, l.e, "pasteless", logf, run)
-		})
+		u.runLink(ctx, l)
 	}
-	go func() { wg.Wait(); close(u.frames) }()
+	go func() { u.wg.Wait(); close(u.frames) }()
 	wait := func(server bool) bool {
 		up := false
 		for _, l := range u.links {
@@ -129,6 +122,7 @@ func (u *UI) startLinks(ctx context.Context) error {
 		return up
 	}
 	if wait(false) || wait(true) {
+		u.syncLinks()
 		return nil
 	}
 	errs := make([]error, len(u.links))
@@ -136,6 +130,67 @@ func (u *UI) startLinks(ctx context.Context) error {
 		errs[i] = l.firstErr
 	}
 	return relaynet.NoRelay(u.o.Relays, errs)
+}
+
+// runLink runs a link until the context ends.
+func (u *UI) runLink(ctx context.Context, l *link) {
+	u.wg.Go(func() {
+		defer l.settle(errors.New("the link stopped"))
+		run := func(ctx context.Context) error { return u.session(ctx, l) }
+		if !u.review {
+			_ = run(ctx)
+			return
+		}
+		logf := func(format string, a ...any) {
+			if l.label != "" {
+				format = "organization " + l.label + ": " + format
+			}
+			fmt.Fprintf(&u.linkNotes, format+"\n", a...)
+		}
+		// A server that does not know the organization stops the link with no line: a user
+		// who did not log in has no organization there.
+		_ = relaynet.Keep(ctx, l.e, "pasteless", logf, run)
+	})
+}
+
+// syncLinks opens a link to each server for each organization that the user keyring lists, and
+// closes the links of the organizations that it does not list any more (ADR 0053). The local
+// relays have one link for all the organizations of their host. The caller is the loop of the TUI,
+// the only one that reads the links. Only a program that shows reviews has shared links.
+func (u *UI) syncLinks() {
+	if u.ctx == nil || u.ctx.Err() != nil || !u.review {
+		return
+	}
+	personal := u.id.Org.Pin()
+	listed := map[protocol.Hash]string{}
+	for _, o := range u.id.User.Latest().Orgs {
+		if o.Pin != personal {
+			listed[o.Pin] = o.Name
+		}
+	}
+	links := u.links[:0]
+	have := map[string]bool{}
+	for _, l := range u.links {
+		if _, ok := listed[l.org]; l.org != personal && !ok {
+			l.cancel()
+			continue
+		}
+		have[l.e.String()+" "+string(l.org)] = true
+		links = append(links, l)
+	}
+	u.links = links
+	for pin, name := range listed {
+		for _, e := range u.o.Relays {
+			if !e.IsServer() || have[e.String()+" "+string(pin)] {
+				continue
+			}
+			ctx, cancel := context.WithCancel(u.ctx)
+			l := newLink(e, pin)
+			l.label, l.cancel = name, cancel
+			u.links = append(u.links, l)
+			u.runLink(ctx, l)
+		}
+	}
 }
 
 // childRelay is the relay of the runner and the advisor that the UI starts (ADR 0055): the first
@@ -179,6 +234,7 @@ func (u *UI) session(ctx context.Context, l *link) error {
 	defer nc.Close()
 	stop := context.AfterFunc(ctx, func() { nc.Close() })
 	defer stop()
+	br := bufio.NewReaderSize(nc, 32<<10)
 	// No other frame goes before hello: wmu is held until the hello and the keyrings are sent.
 	l.wmu.Lock()
 	l.nc = nc
@@ -193,14 +249,23 @@ func (u *UI) session(ctx context.Context, l *link) error {
 	if err != nil {
 		return err
 	}
-	br := bufio.NewReaderSize(nc, 32<<10)
+	if l.org != id.Org.Pin() {
+		// The relay answers a question only after hello. The link reads nothing else yet.
+		ch, err := syncOrg(l.send, nc, br, id, l.org)
+		if err != nil {
+			return fmt.Errorf("the keyring of the organization: %w", err)
+		}
+		u.mu.Lock()
+		u.shared[l.org] = ch
+		u.mu.Unlock()
+	}
 	for {
 		line, err := protocol.ReadLine(br)
 		if err != nil {
 			return fmt.Errorf("the connection to the relay closed: %w", err)
 		}
 		f, err := protocol.ParseFrame(line)
-		if err != nil {
+		if err != nil || l.org != id.Org.Pin() { // the frames of a shared organization are not read yet
 			continue
 		}
 		select {
@@ -215,28 +280,34 @@ func (u *UI) session(ctx context.Context, l *link) error {
 // keys, the relay sends this connection the reviews for the device. A program that only makes an
 // invite connects without them.
 func (u *UI) hello(id *store.Identity, l *link, send func(*protocol.Frame) error) error {
-	org, err := u.chainOf(id, l)
-	if err != nil {
-		return err
+	h := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice, Keyrings: []protocol.KeyringRef{id.UserRef()}}
+	if l.org == id.Org.Pin() {
+		h.Keyrings = append(h.Keyrings, id.OrgRef())
 	}
-	h := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleDevice,
-		Keyrings: []protocol.KeyringRef{id.UserRef(), {Pin: org.Pin(), Version: org.Version()}}}
-	if u.review {
+	if u.review && l.org == id.Org.Pin() { // the reviews of a shared organization come later
 		_, x := id.Device.PublicKeys()
 		h.Keys = []protocol.EncID{protocol.NewEncID(x)}
 	}
 	if err := send(&protocol.Frame{Hello: h}); err != nil {
 		return err
 	}
-	return u.publishOrg(id, org, send, 0)
+	if l.org != id.Org.Pin() {
+		return nil // the UI does not upload the keyring of a shared organization
+	}
+	return u.publishOrg(id, id.Org, send, 0)
 }
 
 // chainOf gives the chain of the organization of a link. Only the personal organization is known.
 func (u *UI) chainOf(id *store.Identity, l *link) (*keyring.OrgChain, error) {
-	if l.org != id.Org.Pin() {
-		return nil, fmt.Errorf("the UI has no keyring for the organization %s", l.org)
+	if l.org == id.Org.Pin() {
+		return id.Org, nil
 	}
-	return id.Org, nil
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if ch := u.shared[l.org]; ch != nil {
+		return ch, nil
+	}
+	return nil, fmt.Errorf("the UI has no keyring for the organization %s", l.org)
 }
 
 // publishOrg sends the versions of the organization keyring after `have`, and the policy of each

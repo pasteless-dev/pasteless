@@ -23,6 +23,7 @@ type proposalView struct {
 
 // askProposals sends the questions to the relays. The answers come as frames.
 func (m *tuiModel) askProposals() {
+	m.u.syncLinks() // a new version of the user keyring can list other organizations
 	m.proposalAsked = m.u.sendProposalQuestions()
 	m.proposalAt = m.now()
 }
@@ -119,6 +120,9 @@ func (m *tuiModel) proposalKey(key string) {
 	}
 	// The proposal is settled: sign the accepted items, then tell the relay about the rejected ones.
 	signed := len(pv.accepted) == 0 || m.u.signAccepted(pv.a, pv.isUser, pv.accepted) == nil
+	if signed && pv.isUser {
+		m.u.syncLinks()
+	}
 	if signed && len(pv.rejected) > 0 {
 		m.u.sendReject(pv.a, pv.rejected)
 	}
