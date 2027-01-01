@@ -14,16 +14,9 @@ import (
 // of the other user keeps its role, also when the pin of the attacker sorts first.
 func TestRelayRefusesAKeyThatDoesNotProveItself(t *testing.T) {
 	_, addr := start(t)
-	alice := newWorld(t, addr, "alice")
-	var bob *world
-	for i := 0; ; i++ {
-		bob = newWorld(t, addr, "bob")
-		if bob.id.User.Pin() < alice.id.User.Pin() {
-			break
-		}
-		if i > 40 {
-			t.Fatal("no pin that sorts first")
-		}
+	alice, bob := newWorld(t, addr, "alice"), newWorld(t, addr, "bob")
+	if bob.id.User.Pin() > alice.id.User.Pin() {
+		alice, bob = bob, alice // the pin of the attacker sorts first
 	}
 	// bob signs a version of his keyring that lists the device key of alice as a requester. The
 	// proof is the proof of a key that bob holds: he cannot make the proof of the key of alice.
