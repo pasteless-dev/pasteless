@@ -1543,15 +1543,10 @@ func (m *tuiModel) header() string {
 }
 
 // titleOf is how the TUI shows a runner: the name and the ID, or the ID alone
-// (ADR 0038).
+// (ADR 0038). The name comes from the organization keyring of the user, or from
+// the keyring of a shared organization (ADR 0053).
 func (m *tuiModel) titleOf(env string) string {
-	name := ""
-	if m.u.id != nil {
-		if r, ok := m.u.id.Org.Latest().RunnerKey(protocol.KeyID(env)); ok {
-			name = r.Name
-		}
-	}
-	return title(env, name)
+	return title(env, m.u.runnerName(env))
 }
 
 // headerRight says which runner is on the screen, how to go to another one or to
