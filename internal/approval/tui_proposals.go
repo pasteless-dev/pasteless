@@ -56,7 +56,11 @@ func (m *tuiModel) proposalRelays() []string {
 	for _, l := range m.u.links {
 		for _, a := range m.proposalList {
 			if p, err := protocol.ParseProposal(a.text); a.l == l && err == nil && !p.Expired(m.now()) {
-				names = append(names, l.e.String())
+				name := l.e.String()
+				if l.label != "" {
+					name += " (" + safe(l.label) + ")"
+				}
+				names = append(names, name)
 				break
 			}
 		}
@@ -133,8 +137,11 @@ func (m *tuiModel) proposalLines() []string {
 	pv := m.pv
 	what := "your personal organization keyring"
 	version := m.u.id.Org.Version()
-	if pv.isUser {
+	switch {
+	case pv.isUser:
 		what, version = "your user keyring", m.u.id.User.Version()
+	case pv.a.l.label != "":
+		what, version = "the keyring of the organization "+safe(pv.a.l.label), m.u.versionOf(pv.a, false)
 	}
 	it := pv.items[pv.cur]
 	l := []string{

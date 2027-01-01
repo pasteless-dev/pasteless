@@ -1657,12 +1657,14 @@ user for a user keyring, a device of an admin for an organization keyring. After
 the device sends a `reject` frame with the signed message `proposal-reject`. The relay checks
 the signature and the signer, and gives the ids to its host.
 
-**The approval UI.** The UI asks each relay for the proposals of the user keyring and of the
-personal organization keyring when it starts, and every 30 seconds while it runs. An answer
-replaces what the UI knew from this relay about this keyring. When a relay has a proposal that
-has not ended, the header names the relay: "proposals for your keyrings at RELAY: press c".
-The header goes away when the relay has no proposal any more. The keyrings of other
-organizations are not covered.
+**The approval UI.** The UI asks the personal link of each relay for the proposals of the user
+keyring and of the personal organization keyring when it starts, and every 30 seconds while it
+runs. It asks the link of a shared organization for the proposals of the keyring of that
+organization, and only when the user is an admin there. An answer replaces what the UI knew from
+this link about this keyring. When a link has a proposal that has not ended, the header names the
+relay, and the organization for a shared one: "proposals for your keyrings at RELAY (ORG): press
+c". The header goes away when the link has no proposal any more. The UI signs a version of a shared
+organization with the chain of its link, and sends it on the links of this organization.
 
 **Which relay carries the proposal of the user keyring.** A user uploads the personal
 organization to each server that they use (`pasteless login` does it). The device asks a server
@@ -1701,8 +1703,8 @@ deletes version 1, and signs the other accepted items without the `add org`. Any
 retried from the store when the UI starts again. A server must not offer `create` again after its
 claim worked: if the user keyring does not list the pin, it proposes `add org` for the pin until
 it does. A server must not send again an item whose claim it refused. The members, the runners
-and the advisors of the new organization come in later proposals for it, and the UI asks only
-for the personal organization now.
+and the advisors of the new organization come in later proposals for it. The UI does not show an
+item `create` again while the claim of the first accept waits: it shows that the item is accepted.
 
 An item that does not apply to the keyring, that shows no change, or that has a reason of more
 than 500 bytes, is shown as not valid and cannot be chosen: the key `s` goes on. A proposal that ended is not

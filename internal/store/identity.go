@@ -216,17 +216,17 @@ func (id *Identity) ApplyUser(changes []keyring.UserChange) error {
 	return id.Store.SaveUserChain(id.User)
 }
 
-// ApplyOrg signs a version of the personal organization keyring with these changes, and keeps
-// it (ADR 0063).
-func (id *Identity) ApplyOrg(changes []keyring.OrgChange) error {
-	v, err := id.Org.Propose(id.Device.Signer(), id.UserRef(), changes...)
+// ApplyOrg signs a version of the keyring of an organization, where this user is an admin, and
+// keeps it (ADR 0063, ADR 0053).
+func (id *Identity) ApplyOrg(org *keyring.OrgChain, changes []keyring.OrgChange) error {
+	v, err := org.Propose(id.Device.Signer(), id.UserRef(), changes...)
 	if err != nil {
 		return err
 	}
-	if err := id.Org.Append(v, id.Lookup); err != nil {
+	if err := org.Append(v, id.Lookup); err != nil {
 		return err
 	}
-	return id.Store.SaveOrgChain(id.Org)
+	return id.Store.SaveOrgChain(org)
 }
 
 // SetName sets the name of the runner of this environment ID in the
