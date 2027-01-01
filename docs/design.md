@@ -1664,6 +1664,13 @@ has not ended, the header names the relay: "proposals for your keyrings at RELAY
 The header goes away when the relay has no proposal any more. The keyrings of other
 organizations are not covered.
 
+**Which relay carries the proposal of the user keyring.** A user uploads the personal
+organization to each server that they use (`pasteless login` does it). The device asks a server
+for the proposal of the user keyring on the connection of the personal organization, and on no
+other connection of this server. A server gives this proposal only there. The proposal of the
+keyring of another organization comes from the connection of that organization. A user who wants
+to keep work and private life apart makes a second account with another data directory.
+
 The key `c` opens the proposals, one proposal after the other. For each item the UI shows:
 
 - the difference between the keyring and the keyring with the changes, that the client
