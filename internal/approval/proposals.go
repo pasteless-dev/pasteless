@@ -26,6 +26,9 @@ type proposalQuestion struct {
 func (u *UI) sendProposalQuestions() map[uint64]proposalQuestion {
 	asked := map[uint64]proposalQuestion{}
 	for _, l := range u.links {
+		if l.org != u.id.Org.Pin() {
+			continue // the proposals of the user keyring come on the personal link (design 5.15)
+		}
 		for _, pin := range []protocol.Hash{u.id.User.Pin(), u.id.Org.Pin()} {
 			u.nextRef++
 			ref := u.nextRef

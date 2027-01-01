@@ -12,6 +12,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/term"
@@ -21,6 +22,7 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
@@ -57,8 +59,12 @@ type UI struct {
 	st *store.Store
 	id *store.Identity
 
-	links     []*link // one for each entry of the list of relays
-	review    bool    // the program shows reviews: its links send keys and connect again (open)
+	links     []*link // one for each entry of the list of relays, and for each server and shared organization (ADR 0053)
+	ctx       context.Context
+	wg        sync.WaitGroup
+	mu        sync.Mutex
+	shared    map[protocol.Hash]*keyring.OrgChain // the chains of the shared organizations, by pin
+	review    bool                                // the program shows reviews: its links send keys and connect again (open)
 	nextRef   uint64
 	frames    chan frameMsg
 	linkNotes noticeBuffer // what the links say: the TUI shows it
@@ -111,7 +117,7 @@ func open(ctx context.Context, o Options, review bool) (*UI, context.Context, fu
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	u := &UI{o: o, st: st, inv: invite.NewInviter(o.Now)}
+	u := &UI{o: o, st: st, inv: invite.NewInviter(o.Now), shared: map[protocol.Hash]*keyring.OrgChain{}}
 	if err := u.identity(); err != nil {
 		return nil, nil, nil, err
 	}
