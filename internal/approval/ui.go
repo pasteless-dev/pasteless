@@ -255,6 +255,24 @@ func (u *UI) offers() ([]*publicFile, error) {
 	return out, nil
 }
 
+// runnerName gives the name of the runner with this ID in the chain of the personal organization or
+// of a shared organization. It gives "" when no chain names it.
+func (u *UI) runnerName(env string) string {
+	if u.id != nil {
+		if r, ok := u.id.Org.Latest().RunnerKey(protocol.KeyID(env)); ok {
+			return r.Name
+		}
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for _, ch := range u.shared {
+		if r, ok := ch.Latest().RunnerKey(protocol.KeyID(env)); ok {
+			return r.Name
+		}
+	}
+	return ""
+}
+
 // dirOf gives the directory where the local runner with this ID started last,
 // for the screen. It gives "" for a runner of another host, and when there is
 // no file (ADR 0036).

@@ -194,6 +194,9 @@ func TestAReviewOfASharedOrganization(t *testing.T) {
 		t.Fatalf("%d reviews", len(h.m.reviews))
 	}
 	h.m.active = env // the runner of the harness is online too, and the keys of two runners sort at random
+	if got := h.m.titleOf(env); got != "prod" {
+		t.Errorf("the title of a shared runner is %q", got)
+	}
 	h.key("a")
 	select {
 	case f := <-got2:
