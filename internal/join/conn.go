@@ -10,14 +10,14 @@ import (
 	"net"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/keysync"
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
 
 var (
-	errTimeout        = errors.New("join: timeout")
-	errUnknownKeyring = errors.New("join: unknown keyring")
-	errNoUI           = errors.New("no approval UI is running")
+	errTimeout = errors.New("join: timeout")
+	errNoUI    = errors.New("no approval UI is running")
 )
 
 // conn is a connection to the socket of the requesters. A requester can send
@@ -102,9 +102,7 @@ func (c *conn) fetch(pin protocol.Hash, after int, timeout time.Duration) ([]pro
 		return nil, nil, err
 	}
 	deadline := time.Now().Add(timeout)
-	var out []protocol.Envelope
-	var pols []protocol.PolicyFrame
-	next := after + 1
+	ans := keysync.NewAnswer(pin, after)
 	for {
 		f, err := c.recv(deadline)
 		if err != nil {
@@ -119,21 +117,12 @@ func (c *conn) fetch(pin protocol.Hash, after int, timeout time.Duration) ([]pro
 		if *f.Ref != ref {
 			continue
 		}
-		if f.Error != nil {
-			if f.Error.Code == protocol.ErrUnknownKeyring {
-				return nil, nil, errUnknownKeyring
-			}
-			return nil, nil, fmt.Errorf("the relay said %s: %s", f.Error.Code, f.Error.Text)
+		done, err := ans.Add(f)
+		if err != nil {
+			return nil, nil, err
 		}
-		k := f.Keyrings
-		if k == nil || k.Pin != pin || k.From != next {
-			return nil, nil, errors.New("the relay gave an answer that does not fit the question")
-		}
-		out = append(out, k.Versions...)
-		pols = append(pols, k.Policies...)
-		next += len(k.Versions)
-		if !k.More {
-			return out, pols, nil
+		if done {
+			return ans.Versions, ans.Policies, nil
 		}
 	}
 }

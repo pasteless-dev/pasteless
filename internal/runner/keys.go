@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/keysync"
 	"github.com/pasteless-dev/pasteless/internal/policy"
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/keyring"
@@ -192,13 +193,7 @@ func (k *ChainKeys) RefreshOrg() bool {
 // extend adds the versions that came from the relay to a copy of the chain. Each one
 // is new to the runner: its signer must not be removed since (ADR 0062).
 func (k *ChainKeys) extend(cur *keyring.OrgChain, more []protocol.Envelope) (*keyring.OrgChain, error) {
-	next := cur.Clone()
-	for _, e := range more {
-		if err := next.AppendNew(e, k.lookup, k.UserLatest); err != nil {
-			return nil, err
-		}
-	}
-	return next, nil
+	return keysync.ExtendOrg(cur.Clone(), cur.Pin(), more, k.lookup, k.UserLatest)
 }
 
 // AcceptPolicies verifies policies for this environment, and keeps the newest.

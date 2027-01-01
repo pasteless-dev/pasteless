@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
+	"github.com/pasteless-dev/pasteless/internal/keysync"
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/keyring"
@@ -213,7 +214,7 @@ func (c *Client) askOnline(rf *store.RequesterFile, online map[string]bool) ([]*
 		} else if err != nil {
 			return nil, err
 		}
-		if _, err := c.refreshOrg(o.Pin); errors.Is(err, errUnknownKeyring) {
+		if _, err := c.refreshOrg(o.Pin); errors.Is(err, keysync.ErrUnknownKeyring) {
 			continue
 		} else if err != nil {
 			return nil, err

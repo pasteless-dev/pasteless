@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/keysync"
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/keyring"
@@ -162,8 +163,6 @@ func (c *Client) switchTo(pin protocol.Hash) error {
 
 // ---- chains ----
 
-var errUnknownKeyring = errors.New("unknown keyring")
-
 // fetch asks for the versions of a keyring after version `after`.
 func (c *Client) fetch(pin protocol.Hash, after int) ([]protocol.Envelope, error) {
 	if c.questions >= maxQuestions {
@@ -175,25 +174,22 @@ func (c *Client) fetch(pin protocol.Hash, after int) ([]protocol.Envelope, error
 		return nil, err
 	}
 	deadline := time.Now().Add(30 * time.Second)
-	var out []protocol.Envelope
-	next := after + 1
+	ans := keysync.NewAnswer(pin, after)
 	for {
 		f, err := c.conn.recvRef(ref, deadline)
 		var we *wireError
 		if errors.As(err, &we) && we.Code == protocol.ErrUnknownKeyring {
-			return nil, errUnknownKeyring
+			return nil, keysync.ErrUnknownKeyring
 		}
 		if err != nil {
 			return nil, err
 		}
-		k := f.Keyrings
-		if k == nil || k.Pin != pin || k.From != next {
-			return nil, fail("the relay sent a keyring answer that does not fit the question")
+		done, err := ans.Add(f)
+		if err != nil {
+			return nil, fail("%v", err)
 		}
-		out = append(out, k.Versions...)
-		next += len(k.Versions)
-		if !k.More {
-			return out, nil
+		if done {
+			return ans.Versions, nil
 		}
 	}
 }
@@ -212,7 +208,7 @@ func (c *Client) refreshUser(pin protocol.Hash) (*keyring.UserChain, error) {
 	}
 	envs, err := c.fetch(pin, after)
 	switch {
-	case errors.Is(err, errUnknownKeyring):
+	case errors.Is(err, keysync.ErrUnknownKeyring):
 		if ch == nil {
 			return nil, fail("the keyring %s is unknown", pin)
 		}
@@ -221,22 +217,8 @@ func (c *Client) refreshUser(pin protocol.Hash) (*keyring.UserChain, error) {
 	case err != nil:
 		return nil, err
 	}
-	for _, e := range envs {
-		if ch == nil {
-			if ch, err = keyring.NewUserChain(e); err != nil {
-				return nil, fail("bad user keyring: %v", err)
-			}
-			if ch.Pin() != pin {
-				return nil, fail("the relay sent a keyring that does not match the pin")
-			}
-			continue
-		}
-		if err := ch.Append(e); err != nil {
-			return nil, fail("the relay sent a keyring version that does not extend the chain: %v", err)
-		}
-	}
-	if ch == nil {
-		return nil, fail("the keyring %s is unknown", pin)
+	if ch, err = keysync.ExtendUser(ch, pin, envs); err != nil {
+		return nil, fail("%v", err)
 	}
 	if len(envs) > 0 {
 		if err := c.cache.SaveUserChain(ch); err != nil {
@@ -282,7 +264,7 @@ func (c *Client) refreshOrg(pin protocol.Hash) (*keyring.OrgChain, error) {
 	}
 	if c.entry.IsServer() && pin != c.pin { // the server has the keyring of its organization only
 		if ch == nil {
-			return nil, errUnknownKeyring
+			return nil, keysync.ErrUnknownKeyring
 		}
 		c.orgs[pin] = ch
 		return ch, nil
@@ -293,36 +275,21 @@ func (c *Client) refreshOrg(pin protocol.Hash) (*keyring.OrgChain, error) {
 	}
 	envs, err := c.fetch(pin, after)
 	switch {
-	case errors.Is(err, errUnknownKeyring):
+	case errors.Is(err, keysync.ErrUnknownKeyring):
 		if ch == nil {
-			return nil, errUnknownKeyring
+			return nil, keysync.ErrUnknownKeyring
 		}
 		c.orgs[pin] = ch
 		return ch, nil
 	case err != nil:
 		return nil, err
 	}
-	held := ch != nil // the chain is in the cache: the versions that the relay adds are new (ADR 0062)
-	for _, e := range envs {
-		if ch == nil {
-			if ch, err = keyring.NewOrgChain(e, c.userLookup); err != nil {
-				return nil, fail("bad organization keyring: %v", err)
-			}
-			if ch.Pin() != pin {
-				return nil, fail("the relay sent a keyring that does not match the pin")
-			}
-			continue
-		}
-		add := func() error { return ch.Append(e, c.userLookup) }
-		if held {
-			add = func() error { return ch.AppendNew(e, c.userLookup, c.userLatest) }
-		}
-		if err := add(); err != nil {
-			return nil, fail("the relay sent a keyring version that does not extend the chain: %v", err)
-		}
+	ch, err = keysync.ExtendOrg(ch, pin, envs, c.userLookup, c.userLatest)
+	if errors.Is(err, keysync.ErrUnknownKeyring) {
+		return nil, err
 	}
-	if ch == nil {
-		return nil, errUnknownKeyring
+	if err != nil {
+		return nil, fail("%v", err)
 	}
 	if len(envs) > 0 {
 		if err := c.cache.SaveOrgChain(ch); err != nil {
@@ -343,7 +310,7 @@ func (c *Client) syncChains(pin protocol.Hash) (*keyring.UserChain, []*keyring.O
 	var orgs []*keyring.OrgChain
 	for _, o := range user.Latest().Orgs {
 		oc, err := c.refreshOrg(o.Pin)
-		if errors.Is(err, errUnknownKeyring) {
+		if errors.Is(err, keysync.ErrUnknownKeyring) {
 			continue // nobody knows it now: the other organizations still work
 		}
 		if err != nil {
@@ -501,7 +468,7 @@ func (c *Client) fetchOrgs(user *keyring.UserChain) ([]*keyring.OrgChain, error)
 		} else if err != nil {
 			return nil, err
 		}
-		if _, err := c.refreshOrg(o.Pin); err != nil && !errors.Is(err, errUnknownKeyring) {
+		if _, err := c.refreshOrg(o.Pin); err != nil && !errors.Is(err, keysync.ErrUnknownKeyring) {
 			return nil, err
 		}
 	}
