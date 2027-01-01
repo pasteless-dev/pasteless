@@ -280,3 +280,96 @@ func TestResyncIsLimited(t *testing.T) {
 	}
 	(&link{}).resync(now) // a link that is down
 }
+
+// sharedProposalHarness is a proposal harness with a second link for a shared organization that alice
+// made, and where bob is an admin. The keyring of the organization has three versions, and alice is a
+// plain member in the third.
+func sharedProposalHarness(t *testing.T, aliceRoles []string) (*proposalHarness, *link, chan *protocol.Frame, *keyring.OrgChain) {
+	h := newProposalHarness(t)
+	l2, got2 := h.secondLink()
+	id := h.id()
+	stBob, err := store.Open(privateDir(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := store.FirstStart(stBob, "bob", "bob-laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1, err := keyring.NewOrgKeyring(id.Device.Signer(), id.UserRef(), "acme", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := keyring.NewOrgChain(v1, id.Lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := shared.Propose(id.Device.Signer(), id.UserRef(),
+		keyring.OrgChange{Add: "member", User: bob.User.Pin(), Name: "bob", Roles: []string{keyring.RoleAdmin}})
+	if err != nil || shared.Append(v2, id.Lookup) != nil {
+		t.Fatal(err)
+	}
+	v3, err := shared.Propose(id.Device.Signer(), id.UserRef(), keyring.OrgChange{Set: "roles", User: id.User.Pin(), Roles: aliceRoles})
+	if err != nil || shared.Append(v3, id.Lookup) != nil {
+		t.Fatal(err)
+	}
+	if err := id.Store.SaveOrgChain(shared); err != nil {
+		t.Fatal(err)
+	}
+	l2.org, l2.label = shared.Pin(), "acme"
+	h.m.u.shared = map[protocol.Hash]*keyring.OrgChain{shared.Pin(): shared}
+	return h, l2, got2, shared
+}
+
+// The UI asks the link of a shared organization about the keyring of the organization only when the user is an
+// admin there. The personal link is asked about the user keyring and the personal organization (design 5.15).
+func TestProposalPinsOfALink(t *testing.T) {
+	h, l2, _, shared := sharedProposalHarness(t, []string{keyring.RoleAdmin})
+	u := h.m.u
+	if pins := u.proposalPins(l2); len(pins) != 1 || pins[0] != shared.Pin() {
+		t.Errorf("an admin: %v", pins)
+	}
+	if pins := u.proposalPins(h.link); len(pins) != 2 {
+		t.Errorf("the personal link: %v", pins)
+	}
+	u.shared = nil
+	if pins := u.proposalPins(l2); len(pins) != 0 {
+		t.Errorf("a link with no chain: %v", pins)
+	}
+	h2, l3, _, _ := sharedProposalHarness(t, []string{"sre"})
+	if pins := h2.m.u.proposalPins(l3); len(pins) != 0 {
+		t.Errorf("a member that is no admin: %v", pins)
+	}
+}
+
+// A proposal for the keyring of a shared organization comes on the link of the organization. The UI shows it
+// with the name of the organization, checks it on the chain of the link, signs a version of that chain, and sends
+// it on the links of the organization (ADR 0053).
+func TestProposalForASharedOrganization(t *testing.T) {
+	h, l2, got2, shared := sharedProposalHarness(t, []string{keyring.RoleAdmin})
+	ref := uint64(900)
+	h.m.proposalAsked[ref] = proposalQuestion{l2, shared.Pin()}
+	text := h.proposal(shared.Version(), shared.Head(), proposalFar,
+		h.item("1", "rename", []keyring.OrgChange{{Set: "name", Name: "acme corp"}}))
+	h.update(frameMsg{&protocol.Frame{Ref: &ref, Proposal: &protocol.ProposalFrame{Pin: shared.Pin(), Proposal: text}}, l2})
+	h.mustContain("(acme)")
+	h.key("c")
+	h.mustContain("the keyring of the organization acme", "acme corp")
+	personal := h.id().Org.Version()
+	h.key("a")
+	select {
+	case f := <-got2:
+		if f.Keyrings == nil || f.Keyrings.Pin != shared.Pin() || f.Keyrings.From != 4 {
+			t.Errorf("%+v", f)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the version did not go on the link of the organization")
+	}
+	if shared.Version() != 4 || shared.Latest().Name != "acme corp" || h.id().Org.Version() != personal {
+		t.Errorf("version %d, name %q, personal version %d", shared.Version(), shared.Latest().Name, h.id().Org.Version())
+	}
+	kept := func(pin protocol.Hash, version int) (*keyring.UserState, error) { return h.id().Lookup(pin, version) }
+	if c, err := h.id().Store.LoadOrgChain(shared.Pin(), kept); err != nil || c.Version() != 4 {
+		t.Errorf("the version is not kept: %v", err)
+	}
+}

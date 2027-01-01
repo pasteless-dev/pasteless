@@ -112,6 +112,15 @@ func TestProposalCreateRefusedAndRetried(t *testing.T) {
 	if len(p) != 1 || len(h.id().User.Latest().Orgs) != 1 {
 		t.Fatalf("a failure: %v %v", p, h.id().User.Latest().Orgs)
 	}
+	// The server offers the same item again, and the user must not accept it twice: a second accept
+	// would make a second organization.
+	h.m.askProposals()
+	h.round()
+	h.answer(h.id().User.Pin(), "")
+	h.answer(h.id().User.Pin(), h.userProposal(proposalFar, createItem("2", "acme")))
+	h.key("c")
+	h.mustContain("you accepted this item, and the server did not claim the organization yet")
+	h.key("esc")
 	// The next start: the server works.
 	s.status = http.StatusCreated
 	h.m.u.signAccepted(proposalAnswer{}, true, nil)

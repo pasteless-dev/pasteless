@@ -16,6 +16,7 @@ import (
 type PendingOrg struct {
 	Server string `json:"server"` // the host of the server that claims it, with the port if there is one
 	Label  string `json:"label"`  // the label that the signer saw
+	Item   string `json:"item"`   // the id of the item of the proposal that asked for it
 }
 
 func (s *Store) pendingPath(pin protocol.Hash) (string, error) {

@@ -14,7 +14,7 @@ import (
 // createOrg does the steps 1 and 2 of ADR 0067 for an accepted item `create`: it builds version
 // 1 of an organization with the signer as the only member, and keeps it with a record that says
 // which server claims it. The claim is in settleOrgs.
-func (u *UI) createOrg(l *link, label string) {
+func (u *UI) createOrg(l *link, itemID, label string) {
 	v1, err := keyring.NewOrgKeyring(u.id.Device.Signer(), u.id.UserRef(), label, u.id.User.Latest().Name)
 	var org *keyring.OrgChain
 	if err == nil {
@@ -24,7 +24,7 @@ func (u *UI) createOrg(l *link, label string) {
 		err = u.st.SaveOrgChain(org)
 	}
 	if err == nil {
-		err = u.st.SavePendingOrg(org.Pin(), store.PendingOrg{Server: l.e.ServerHost(), Label: label})
+		err = u.st.SavePendingOrg(org.Pin(), store.PendingOrg{Server: l.e.ServerHost(), Label: label, Item: itemID})
 	}
 	if err != nil {
 		u.printf("I could not create the organization %s: %v\n", safe(label), err)

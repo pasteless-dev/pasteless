@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 )
@@ -26,10 +27,7 @@ type proposalQuestion struct {
 func (u *UI) sendProposalQuestions() map[uint64]proposalQuestion {
 	asked := map[uint64]proposalQuestion{}
 	for _, l := range u.links {
-		if l.org != u.id.Org.Pin() {
-			continue // the proposals of the user keyring come on the personal link (design 5.15)
-		}
-		for _, pin := range []protocol.Hash{u.id.User.Pin(), u.id.Org.Pin()} {
+		for _, pin := range u.proposalPins(l) {
 			u.nextRef++
 			ref := u.nextRef
 			if l.send(&protocol.Frame{Ref: &ref, Proposal: &protocol.ProposalFrame{Pin: pin}}) == nil {
@@ -38,6 +36,24 @@ func (u *UI) sendProposalQuestions() map[uint64]proposalQuestion {
 		}
 	}
 	return asked
+}
+
+// proposalPins gives the keyrings that the UI asks a link about (design 5.15). The personal link
+// gets the user keyring and the personal organization keyring. The link of a shared organization
+// gets the keyring of the organization, when this user is an admin there: the relay answers an
+// admin only.
+func (u *UI) proposalPins(l *link) []protocol.Hash {
+	if l.org == u.id.Org.Pin() {
+		return []protocol.Hash{u.id.User.Pin(), u.id.Org.Pin()}
+	}
+	org, err := u.chainOf(u.id, l)
+	if err != nil {
+		return nil
+	}
+	if m, ok := org.Latest().Member(u.id.User.Pin()); !ok || !m.HasRole(keyring.RoleAdmin) {
+		return nil
+	}
+	return []protocol.Hash{org.Pin()}
 }
 
 // change is one line of the difference between a keyring and the keyring with an item.
@@ -81,14 +97,22 @@ func (u *UI) loadProposal(a proposalAnswer) (items []*item, isUser bool, why str
 		return nil, false, fmt.Sprintf("the proposal of %s ended", a.l.e)
 	}
 	isUser = a.pin == u.id.User.Pin()
+	org, err := u.chainOf(u.id, a.l) // the keyring of an organization: the one of the link
+	if !isUser && (err != nil || org.Pin() != a.pin) {
+		return nil, false, fmt.Sprintf("the proposal of %s is for a keyring that the UI does not have", a.l.e)
+	}
 	head := func() (int, protocol.Hash) {
 		if isUser {
 			return u.id.User.Version(), u.id.User.Head()
 		}
-		return u.id.Org.Version(), u.id.Org.Head()
+		return org.Version(), org.Head()
 	}
 	if v, h := head(); v != p.Base.Version || h != p.Base.Hash {
 		u.reload()
+		if !isUser && a.l.org != u.id.Org.Pin() {
+			a.l.resync(u.now()) // the admin can have signed a version elsewhere
+		}
+		org, _ = u.chainOf(u.id, a.l)
 		if v, h = head(); v != p.Base.Version || h != p.Base.Hash {
 			return nil, false, fmt.Sprintf("the proposal of %s is out of date: it is for version %d of the keyring, and you have version %d",
 				a.l.e, p.Base.Version, v)
@@ -96,12 +120,19 @@ func (u *UI) loadProposal(a proposalAnswer) (items []*item, isUser bool, why str
 	}
 	items = make([]*item, len(p.Items))
 	orgs := slices.Clone(u.id.User.Latest().Orgs) // the labels in use: an item takes the labels of the items before it
+	pending, err := u.st.PendingOrgs()
+	if err != nil {
+		return nil, false, fmt.Sprintf("I could not read the organizations that wait: %v", err)
+	}
 	for i := range p.Items {
-		items[i] = u.preview(isUser, &p.Items[i], orgs)
+		items[i] = u.preview(isUser, org, &p.Items[i], orgs)
 		if items[i].create != "" {
-			if !a.l.e.IsServer() {
+			switch {
+			case !a.l.e.IsServer():
 				items[i].invalid, items[i].create, items[i].diff = "only a server can claim a new organization", "", nil
-			} else {
+			case waits(pending, a.l.e.ServerHost(), items[i].id):
+				items[i].invalid, items[i].create, items[i].diff = "you accepted this item, and the server did not claim the organization yet", "", nil
+			default:
 				orgs = append(orgs, keyring.OrgRef{Name: items[i].create})
 			}
 		}
@@ -115,7 +146,7 @@ func (u *UI) loadProposal(a proposalAnswer) (items []*item, isUser bool, why str
 }
 
 // preview computes the difference that the changes of an item make, with no signature.
-func (u *UI) preview(isUser bool, p *protocol.ProposalItem, orgs []keyring.OrgRef) *item {
+func (u *UI) preview(isUser bool, org *keyring.OrgChain, p *protocol.ProposalItem, orgs []keyring.OrgRef) *item {
 	it := &item{id: p.ID, reason: p.Reason}
 	if p.ReasonTooLong() {
 		it.invalid = "the reason is longer than 500 bytes"
@@ -148,8 +179,8 @@ func (u *UI) preview(isUser bool, p *protocol.ProposalItem, orgs []keyring.OrgRe
 	ch, err := keyring.ParseOrgChanges(p.Changes)
 	if err == nil {
 		var st *keyring.OrgState
-		if st, err = u.id.Org.Preview(ch...); err == nil {
-			it.org, it.diff = ch, diffOrg(u.id.Org.Latest(), st)
+		if st, err = org.Preview(ch...); err == nil {
+			it.org, it.diff = ch, diffOrg(org.Latest(), st)
 			if len(it.diff) == 0 {
 				err = errors.New("the item shows no change")
 			}
@@ -186,7 +217,7 @@ func (u *UI) signAccepted(a proposalAnswer, isUser bool, accepted []*item) error
 		var ch []keyring.UserChange
 		for _, it := range accepted {
 			if it.create != "" {
-				u.createOrg(a.l, it.create)
+				u.createOrg(a.l, it.id, it.create)
 				continue
 			}
 			ch = append(ch, it.user...)
@@ -218,24 +249,40 @@ func (u *UI) signAccepted(a proposalAnswer, isUser bool, accepted []*item) error
 		for _, it := range accepted {
 			ch = append(ch, it.org...)
 		}
-		have := u.id.Org.Version()
-		if err = u.id.ApplyOrg(ch); err == nil {
-			err = u.publishOrg(u.id, u.id.Org, u.broadcastOrg(u.id.Org.Pin()), have)
+		var org *keyring.OrgChain
+		if org, err = u.chainOf(u.id, a.l); err == nil {
+			have := org.Version()
+			if err = u.id.ApplyOrg(org, ch); err == nil {
+				err = u.publishOrg(u.id, org, u.broadcastOrg(org.Pin()), have)
+			}
 		}
 	}
 	if err != nil {
 		u.printf("\nI did not sign the accepted items: %v\n", err)
 		return err
 	}
-	u.printf("\nI signed version %d with %d accepted items and sent it to the relays.\n", u.versionOf(isUser), len(accepted))
+	u.printf("\nI signed version %d with %d accepted items and sent it to the relays.\n", u.versionOf(a, isUser), len(accepted))
 	return nil
 }
 
-func (u *UI) versionOf(isUser bool) int {
+func (u *UI) versionOf(a proposalAnswer, isUser bool) int {
 	if isUser {
 		return u.id.User.Version()
 	}
-	return u.id.Org.Version()
+	if org, err := u.chainOf(u.id, a.l); err == nil {
+		return org.Version()
+	}
+	return 0
+}
+
+// waits says whether an accepted item of this server waits for its claim.
+func waits(pending map[protocol.Hash]store.PendingOrg, server, item string) bool {
+	for _, p := range pending {
+		if p.Server == server && p.Item == item {
+			return true
+		}
+	}
+	return false
 }
 
 // sendReject tells the relay that gave the proposal which items the signer rejected.
