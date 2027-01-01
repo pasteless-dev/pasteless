@@ -402,19 +402,43 @@ func (u *UI) startAdvisor(ctx context.Context, model string) (func(), error) {
 // acceptReview opens and checks a sealed review. The review can name a newer
 // version of the keyring that another program signed, so it reads the keys again
 // when the first check fails.
-func (u *UI) acceptReview(s *protocol.Sealed) (*Review, error) {
-	r, err := VerifyReview(s, u.id.Device, u.id.Org)
-	if err != nil {
-		u.reload()
-		r, err = VerifyReview(s, u.id.Device, u.id.Org)
+func (u *UI) acceptReview(s *protocol.Sealed, l *link) (*Review, error) {
+	return verifyOn(u, l, func(org *keyring.OrgChain) (*Review, error) { return VerifyReview(s, u.id.Device, org) })
+}
+
+// verifyOn checks a sealed message with the chain of the organization of the link. When the
+// check fails, it gets the keys again and tries once more. The personal organization reads them
+// from the data directory. A shared organization gets them from its relay: the link connects again
+// and syncs (resync).
+func verifyOn[T any](u *UI, l *link, verify func(*keyring.OrgChain) (T, error)) (T, error) {
+	try := func() (T, error) {
+		org, err := u.chainOf(u.id, l)
+		if err != nil {
+			var zero T
+			return zero, err
+		}
+		return verify(org)
 	}
-	return r, err
+	v, err := try()
+	if err != nil {
+		if l == nil || l.org == u.id.Org.Pin() {
+			u.reload()
+		} else {
+			l.resync(u.now())
+		}
+		v, err = try()
+	}
+	return v, err
 }
 
 // decide signs the decision of the user, and sends it to the runner.
 func (u *UI) decide(r *Review, approve bool) error {
 	u.reload()
-	d := protocol.Decision{User: u.id.UserRef(), Org: u.id.OrgRef(), At: u.now().UTC().Truncate(time.Second)}
+	org, err := u.chainOf(u.id, r.from)
+	if err != nil {
+		return err
+	}
+	d := protocol.Decision{User: u.id.UserRef(), Org: protocol.KeyringRef{Pin: org.Pin(), Version: org.Version()}, At: u.now().UTC().Truncate(time.Second)}
 	word := "Declined"
 	if approve {
 		h := r.Hash

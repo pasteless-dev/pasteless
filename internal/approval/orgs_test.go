@@ -6,7 +6,9 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"golang.org/x/net/websocket"
 
@@ -201,8 +203,80 @@ func TestSyncOrgRefusesAChainOfAnotherPin(t *testing.T) {
 		}
 		return protocol.WriteLineDeadline(client, line)
 	}
-	_, err = syncOrg(send, client, bufio.NewReader(client), id, wanted)
+	_, _, err = syncOrg(send, client, bufio.NewReader(client), id, wanted)
 	if err == nil || !strings.Contains(err.Error(), "does not match the pin") {
 		t.Errorf("%v", err)
 	}
+}
+
+// A frame that is not the answer comes during the sync: the sync holds it for the link, in order.
+func TestSyncOrgHoldsTheOtherFrames(t *testing.T) {
+	h := newTUIHarness(t)
+	id := h.w.id
+	v1, err := keyring.NewOrgKeyring(id.Device.Signer(), id.UserRef(), "acme", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oc, err := keyring.NewOrgChain(v1, id.Lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, client := net.Pipe()
+	t.Cleanup(func() { server.Close(); client.Close() })
+	go func() {
+		br := bufio.NewReader(server)
+		line, err := protocol.ReadLine(br)
+		if err != nil {
+			return
+		}
+		q, err := protocol.ParseFrame(line)
+		if err != nil || q.Keyring == nil {
+			return
+		}
+		online, _ := (&protocol.Frame{Online: &protocol.OnlineFrame{Envs: []string{"dev"}}}).Line()
+		protocol.WriteLineDeadline(server, online)
+		for _, f := range protocol.ChainFrames(oc.Pin(), 1, oc.Envelopes()) {
+			f.Ref = q.Ref
+			out, _ := f.Line()
+			protocol.WriteLineDeadline(server, out)
+		}
+	}()
+	send := func(f *protocol.Frame) error {
+		line, err := f.Line()
+		if err != nil {
+			return err
+		}
+		return protocol.WriteLineDeadline(client, line)
+	}
+	ch, held, err := syncOrg(send, client, bufio.NewReader(client), id, oc.Pin())
+	if err != nil || ch.Pin() != oc.Pin() || len(held) != 1 || held[0].Online == nil {
+		t.Fatalf("%v, %d held frames", err, len(held))
+	}
+}
+
+// resync closes the connection once in five minutes: a review that is never valid must not make the link
+// connect again and again.
+func TestResyncIsLimited(t *testing.T) {
+	now := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	var closed atomic.Int32
+	mk := func() *link {
+		a, b := net.Pipe()
+		go func() { b.Read(make([]byte, 1)); closed.Add(1) }()
+		return &link{nc: a}
+	}
+	l := mk()
+	l.resync(now)
+	time.Sleep(50 * time.Millisecond)
+	l.nc = mk().nc
+	l.resync(now.Add(time.Minute))
+	time.Sleep(50 * time.Millisecond)
+	if closed.Load() != 1 {
+		t.Fatalf("%d closes", closed.Load())
+	}
+	l.resync(now.Add(resyncAfter + time.Second))
+	time.Sleep(50 * time.Millisecond)
+	if closed.Load() != 2 {
+		t.Errorf("%d closes after the wait", closed.Load())
+	}
+	(&link{}).resync(now) // a link that is down
 }
