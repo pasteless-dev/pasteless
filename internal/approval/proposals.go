@@ -217,7 +217,7 @@ func (u *UI) signAccepted(a proposalAnswer, isUser bool, accepted []*item) error
 		}
 		have := u.id.Org.Version()
 		if err = u.id.ApplyOrg(ch); err == nil {
-			err = u.publishOrg(u.id, u.broadcast, have)
+			err = u.publishOrg(u.id, u.id.Org, u.broadcastOrg(u.id.Org.Pin()), have)
 		}
 	}
 	if err != nil {

@@ -225,7 +225,7 @@ func (u *UI) addRunner(p *publicFile, name string) error {
 	if err := u.id.AddLocalRunner(name, key); err != nil {
 		return fmt.Errorf("the runner %s was not added: %w", p.Signing.ID(), err)
 	}
-	return u.publishOrg(u.id, u.broadcast, have)
+	return u.publishOrg(u.id, u.id.Org, u.broadcastOrg(u.id.Org.Pin()), have)
 }
 
 // offers gives the local runners that are in no keyring (design 2.1 and 5.9).
@@ -372,7 +372,7 @@ func (u *UI) startAdvisor(ctx context.Context, model string) (func(), error) {
 	if err := u.id.AddLocalAdvisor(name, key); err != nil {
 		return nil, fmt.Errorf("the advisor was not added: %w", err)
 	}
-	if err := u.publishOrg(u.id, u.broadcast, have); err != nil {
+	if err := u.publishOrg(u.id, u.id.Org, u.broadcastOrg(u.id.Org.Pin()), have); err != nil {
 		return nil, err
 	}
 	if err := runner.WriteOrgFile(ad, u.id.Org.Pin()); err != nil {

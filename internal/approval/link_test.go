@@ -32,7 +32,7 @@ func (h *tuiHarness) secondLink() (*link, chan *protocol.Frame) {
 			}
 		}
 	}()
-	l := &link{nc: client}
+	l := &link{nc: client, org: h.m.u.id.Org.Pin()}
 	h.m.u.links = append(h.m.u.links, l)
 	return l, got
 }
@@ -121,5 +121,29 @@ func TestOnlineThroughTwoLinks(t *testing.T) {
 	h.update(frameMsg{&protocol.Frame{Online: &protocol.OnlineFrame{}}, l2})
 	if len(h.m.online) != 1 || h.m.online[0] != h.w.dev {
 		t.Errorf("online %v", h.m.online)
+	}
+}
+
+// A frame of the keyring of an organization goes on the links of this organization only (ADR 0053).
+// The UI knows the keyring of the personal organization only.
+func TestAnOrganizationFrameGoesOnItsLinks(t *testing.T) {
+	h := newTUIHarness(t)
+	l2, got2 := h.secondLink()
+	other := protocol.HashOf(protocol.TypeJob, []byte("other"))
+	l2.org = other
+	f := protocol.ChainFrames(h.w.id.Org.Pin(), 1, h.w.id.Org.Envelopes())[0]
+	if err := h.m.u.broadcastOrg(h.w.id.Org.Pin())(f); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-got2:
+		t.Error("a frame of the personal organization went on a link of another organization")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if _, err := h.m.u.chainOf(h.w.id, l2); err == nil {
+		t.Error("the UI has no chain for a shared organization")
+	}
+	if c, err := h.m.u.chainOf(h.w.id, h.link); err != nil || c != h.w.id.Org {
+		t.Errorf("the personal chain: %v", err)
 	}
 }
