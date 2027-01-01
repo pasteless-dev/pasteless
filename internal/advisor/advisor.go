@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/keysync"
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
 	"github.com/pasteless-dev/pasteless/internal/store"
@@ -210,25 +211,17 @@ func (s *session) fetch(pin protocol.Hash, after int) ([]protocol.Envelope, []pr
 	if err := s.send(&protocol.Frame{Ref: &ref, Keyring: &protocol.KeyringQuestion{Pin: pin, After: after}}); err != nil {
 		return nil, nil, err
 	}
-	var versions []protocol.Envelope
-	var pols []protocol.PolicyFrame
-	next := after + 1
+	ans := keysync.NewAnswer(pin, after)
 	deadline := time.After(wait)
 	for {
 		select {
 		case f := <-ch:
-			if f.Error != nil {
-				return nil, nil, fmt.Errorf("%s: %s", f.Error.Code, f.Error.Text)
+			done, err := ans.Add(f)
+			if err != nil {
+				return nil, nil, err
 			}
-			k := f.Keyrings
-			if k == nil || k.Pin != pin || k.From != next {
-				return nil, nil, errors.New("the relay answered with other versions than we asked for")
-			}
-			versions = append(versions, k.Versions...)
-			pols = append(pols, k.Policies...)
-			next += len(k.Versions)
-			if !k.More {
-				return versions, pols, nil
+			if done {
+				return ans.Versions, ans.Policies, nil
 			}
 		case <-deadline:
 			return nil, nil, errors.New("no answer from the relay")

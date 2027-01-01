@@ -3,11 +3,11 @@ package approval
 import (
 	"bufio"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net"
 	"time"
 
+	"github.com/pasteless-dev/pasteless/internal/keysync"
 	"github.com/pasteless-dev/pasteless/internal/store"
 	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
@@ -19,8 +19,6 @@ const syncTime = 30 * time.Second
 // maxSyncQuestions limits the questions of one sync: the organization, and the user keyrings that
 // its versions name.
 const maxSyncQuestions = 256
-
-var errUnknownKeyring = errors.New("the relay does not know the keyring")
 
 // orgSync gets the chain of a shared organization from the relay of its link, and the user
 // chains that its versions name (ADR 0053). It uses the connection before the link reads it. The
@@ -63,8 +61,7 @@ func (s *orgSync) fetch(pin protocol.Hash, after int) ([]protocol.Envelope, erro
 	if err := s.send(&protocol.Frame{Ref: &ref, Keyring: &protocol.KeyringQuestion{Pin: pin, After: after}}); err != nil {
 		return nil, err
 	}
-	var out []protocol.Envelope
-	next := after + 1
+	ans := keysync.NewAnswer(pin, after)
 	for {
 		raw, err := protocol.ReadLine(s.br)
 		if err != nil {
@@ -81,20 +78,12 @@ func (s *orgSync) fetch(pin protocol.Hash, after int) ([]protocol.Envelope, erro
 			s.held = append(s.held, f)
 			continue
 		}
-		if f.Error != nil {
-			if f.Error.Code == protocol.ErrUnknownKeyring {
-				return nil, errUnknownKeyring
-			}
-			return nil, fmt.Errorf("the relay answered %s", f.Error.Code)
+		done, err := ans.Add(f)
+		if err != nil {
+			return nil, err
 		}
-		k := f.Keyrings
-		if k == nil || k.Pin != pin || k.From != next {
-			return nil, errors.New("the relay sent a keyring answer that does not fit the question")
-		}
-		out = append(out, k.Versions...)
-		next += len(k.Versions)
-		if !k.More {
-			return out, nil
+		if done {
+			return ans.Versions, nil
 		}
 	}
 }
@@ -111,27 +100,13 @@ func (s *orgSync) user(pin protocol.Hash) (*keyring.UserChain, error) {
 	}
 	envs, err := s.fetch(pin, after)
 	switch {
-	case errors.Is(err, errUnknownKeyring) && ch != nil:
+	case errors.Is(err, keysync.ErrUnknownKeyring) && ch != nil:
 		envs = nil
 	case err != nil:
 		return nil, err
 	}
-	for _, e := range envs {
-		if ch == nil {
-			if ch, err = keyring.NewUserChain(e); err != nil {
-				return nil, fmt.Errorf("bad user keyring: %w", err)
-			}
-			if ch.Pin() != pin {
-				return nil, errors.New("the relay sent a keyring that does not match the pin")
-			}
-			continue
-		}
-		if err := ch.Append(e); err != nil {
-			return nil, fmt.Errorf("the relay sent a user keyring version that does not extend the chain: %w", err)
-		}
-	}
-	if ch == nil {
-		return nil, fmt.Errorf("the user keyring %s is unknown", pin)
+	if ch, err = keysync.ExtendUser(ch, pin, envs); err != nil {
+		return nil, err
 	}
 	if len(envs) > 0 {
 		if err := s.st.SaveUserChain(ch); err != nil {
@@ -178,32 +153,13 @@ func (s *orgSync) org(pin protocol.Hash) (*keyring.OrgChain, error) {
 	}
 	envs, err := s.fetch(pin, after)
 	switch {
-	case errors.Is(err, errUnknownKeyring) && ch != nil:
+	case errors.Is(err, keysync.ErrUnknownKeyring) && ch != nil:
 		return ch, nil
 	case err != nil:
 		return nil, err
 	}
-	held := ch != nil // the versions that the relay adds are new to this verifier (ADR 0062)
-	for _, e := range envs {
-		if ch == nil {
-			if ch, err = keyring.NewOrgChain(e, s.lookup); err != nil {
-				return nil, fmt.Errorf("bad organization keyring: %w", err)
-			}
-			if ch.Pin() != pin {
-				return nil, errors.New("the relay sent a keyring that does not match the pin")
-			}
-			continue
-		}
-		add := func() error { return ch.Append(e, s.lookup) }
-		if held {
-			add = func() error { return ch.AppendNew(e, s.lookup, s.latest) }
-		}
-		if err := add(); err != nil {
-			return nil, fmt.Errorf("the relay sent a keyring version that does not extend the chain: %w", err)
-		}
-	}
-	if ch == nil {
-		return nil, errUnknownKeyring
+	if ch, err = keysync.ExtendOrg(ch, pin, envs, s.lookup, s.latest); err != nil {
+		return nil, err
 	}
 	if len(envs) > 0 {
 		if err := s.st.SaveOrgChain(ch); err != nil {

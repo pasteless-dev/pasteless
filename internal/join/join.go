@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pasteless-dev/pasteless/internal/invite"
+	"github.com/pasteless-dev/pasteless/internal/keysync"
 	"github.com/pasteless-dev/pasteless/internal/policy"
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/runner"
@@ -103,7 +104,7 @@ func sendJoin(c *conn, iv *invite.Invite, who invite.Joiner) error {
 }
 
 // poll runs try every o.every() until it returns true, an error, or the time
-// of the invite is over. A try that returns errUnknownKeyring or errTimeout is
+// of the invite is over. A try that returns keysync.ErrUnknownKeyring or errTimeout is
 // tried again: the approval UI has not answered yet.
 func (o *Options) poll(ctx context.Context, try func() (bool, error)) error {
 	deadline := time.Now().Add(o.wait())
@@ -112,7 +113,7 @@ func (o *Options) poll(ctx context.Context, try func() (bool, error)) error {
 		switch {
 		case done:
 			return nil
-		case err == nil, errors.Is(err, errUnknownKeyring), errors.Is(err, errTimeout):
+		case err == nil, errors.Is(err, keysync.ErrUnknownKeyring), errors.Is(err, errTimeout):
 		default:
 			return err
 		}
@@ -125,22 +126,6 @@ func (o *Options) poll(ctx context.Context, try func() (bool, error)) error {
 			return ctx.Err()
 		}
 	}
-}
-
-// appendUser adds versions to a user chain, or starts it.
-func appendUser(chain *keyring.UserChain, envs []protocol.Envelope) (*keyring.UserChain, error) {
-	var err error
-	for _, e := range envs {
-		if chain == nil {
-			chain, err = keyring.NewUserChain(e)
-		} else {
-			err = chain.Append(e)
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	return chain, nil
 }
 
 // ---- a device ----
@@ -189,11 +174,8 @@ func joinDevice(ctx context.Context, o *Options, iv *invite.Invite) error {
 			if err != nil {
 				return false, err
 			}
-			if chain, err = appendUser(chain, envs); err != nil {
+			if chain, err = keysync.ExtendUser(chain, iv.Pin, envs); err != nil {
 				return false, fmt.Errorf("the relay sent a keyring that does not verify: %w", err)
-			}
-			if chain.Pin() != iv.Pin {
-				return false, errors.New("the relay sent a keyring with another pin")
 			}
 			return invite.InUserChain(chain, iv, key.SigKey()), nil
 		})
@@ -242,7 +224,7 @@ func joinDevice(ctx context.Context, o *Options, iv *invite.Invite) error {
 // chain from its pin.
 func fetchOrg(c *conn, pin protocol.Hash, lookup keyring.UserLookup) (*keyring.OrgChain, []protocol.PolicyFrame, error) {
 	envs, pols, err := c.fetch(pin, 0, 10*time.Second)
-	if errors.Is(err, errUnknownKeyring) {
+	if errors.Is(err, keysync.ErrUnknownKeyring) {
 		return nil, nil, errors.New("the relay does not have the organization keyring: is pasteless running on the first machine?")
 	}
 	if err != nil {
@@ -283,7 +265,7 @@ func waitOrg(ctx context.Context, o *Options, c *conn, iv *invite.Invite, key *s
 			if err != nil {
 				return nil, keyring.ErrUnknownUser
 			}
-			if uc, err = appendUser(nil, envs); err != nil || uc.Pin() != pin {
+			if uc, err = keysync.ExtendUser(nil, pin, envs); err != nil {
 				return nil, keyring.ErrUnknownUser
 			}
 			users[pin] = uc
