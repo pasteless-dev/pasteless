@@ -188,29 +188,59 @@ func (c *Client) Environments() ([]EnvStatus, error) {
 }
 
 // askOnline asks the relay of c.entry which environments are connected, and adds them to
-// online. It returns the organizations of the user keyring.
+// online. A server has one relay for each organization, so it asks each of them (ADR 0053). It
+// returns the organizations of the user keyring.
 func (c *Client) askOnline(rf *store.RequesterFile, online map[string]bool) ([]*keyring.OrgChain, error) {
 	if err := c.connect(true); err != nil {
 		return nil, err
 	}
-	_, orgs, err := c.syncChains(rf.Pin)
+	user, orgs, err := c.syncChains(rf.Pin)
 	if err != nil {
 		return nil, err
 	}
+	if err := c.askEnvironments(online); err != nil {
+		return nil, err
+	}
+	if !c.entry.IsServer() {
+		return orgs, nil
+	}
+	for _, o := range user.Latest().Orgs {
+		if o.Pin == rf.Connect {
+			continue // asked above
+		}
+		if err := c.switchTo(o.Pin); relaynet.IsRefused(err) {
+			continue // the server does not know this organization
+		} else if err != nil {
+			return nil, err
+		}
+		if _, err := c.refreshOrg(o.Pin); errors.Is(err, errUnknownKeyring) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		if err := c.askEnvironments(online); err != nil {
+			return nil, err
+		}
+	}
+	return c.loaded(user), nil
+}
+
+// askEnvironments asks the relay of the connection which environments are connected.
+func (c *Client) askEnvironments(online map[string]bool) error {
 	ref := c.conn.nextRef()
 	if err := c.conn.send(&protocol.Frame{Ref: &ref, Environments: &protocol.Empty{}}); err != nil {
-		return nil, fail("the connection to pasteless closed")
+		return fail("the connection to pasteless closed")
 	}
 	for {
 		f, err := c.conn.recvRef(ref, time.Now().Add(10*time.Second))
 		if err != nil {
-			return nil, fail("no answer to the question about environments (%v)", err)
+			return fail("no answer to the question about environments (%v)", err)
 		}
 		if f.Online != nil {
 			for _, e := range f.Online.Envs {
 				online[e] = true
 			}
-			return orgs, nil
+			return nil
 		}
 	}
 }

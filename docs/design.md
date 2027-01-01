@@ -1066,11 +1066,18 @@ couldyou --help
   request. It must not skip any other entry. When all refuse, the error lists the
   answer of each relay. With one relay, the error is its answer. The sandbox must
   let `couldyou` reach them (section 3.5). `couldyou --environments` asks every
-  relay, and an environment is online when one relay says so.
+  relay, and an environment is online when one relay says so. A server has one
+  relay for each organization, so `couldyou --environments` asks each
+  organization of the user on a server.
 - Without `--on`, the request goes to the environment that the invite
   named when the requester joined. With `--on`, `couldyou` finds the
   organization of the environment in the keyrings that it keeps, and connects to
-  that organization on a server (ADR 0053).
+  that organization on a server (ADR 0053). When no kept keyring has the
+  environment, `couldyou` gets the keyrings of the other organizations of the user,
+  one connection at a time, and keeps them. Before it sends the request, it asks
+  the relay of the organization for the newer versions of the keyring, so a
+  runner that left gets no request. If no organization has the environment,
+  `couldyou` stops with an error.
 - `--on` takes the key ID of a runner, or its name. A key ID is unambiguous in all
   organizations. `couldyou` resolves a name to a key ID with the keyrings that it
   trusts, before it sends the request. A name never reaches the wire. If a name

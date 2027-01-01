@@ -39,11 +39,18 @@ type Client struct {
 
 // Failure is an error whose text is for the agent: couldyou prints it as
 // `couldyou: TEXT`.
-type Failure struct{ Text string }
+type Failure struct {
+	Text  string
+	cause error // what a caller can test with errors.Is
+}
 
 func (f *Failure) Error() string { return f.Text }
+func (f *Failure) Unwrap() error { return f.cause }
 
-func fail(format string, a ...any) error { return &Failure{fmt.Sprintf(format, a...)} }
+// errNoRunner is the cause of the failure when no kept keyring has the runner.
+var errNoRunner = errors.New("no runner")
+
+func fail(format string, a ...any) error { return &Failure{Text: fmt.Sprintf(format, a...)} }
 
 // rejected turns a failure before the request left this machine into the line `rejected (WHY)`.
 // A script that reads the first word of the line sees the same word as for a rejection by the
@@ -143,6 +150,14 @@ func (c *Client) connect(proof bool) error {
 	}
 	h := &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRequester, Keyrings: known}
 	return c.conn.send(&protocol.Frame{Hello: h})
+}
+
+// switchTo closes the connection and opens one to the relay of another organization on the server
+// of c.entry (ADR 0053). A connection has its own limit of questions.
+func (c *Client) switchTo(pin protocol.Hash) error {
+	c.pin = pin
+	c.questions = 0
+	return c.connect(true)
 }
 
 // ---- chains ----
@@ -375,7 +390,7 @@ func findRunner(on string, user *keyring.UserChain, orgs []*keyring.OrgChain) (*
 	}
 	switch len(found) {
 	case 0:
-		return nil, fail("unknown environment %q", on)
+		return nil, &Failure{Text: fmt.Sprintf("unknown environment %q", on), cause: errNoRunner}
 	case 1:
 		return found[0], nil
 	}
@@ -445,8 +460,61 @@ func (c *Client) prepare(env string) (*store.RequesterFile, *target, error) {
 		return nil, nil, err
 	}
 	t, err := findRunner(env, user, orgs)
+	if errors.Is(err, errNoRunner) && c.entry.IsServer() {
+		// A server has one organization for each connection. No kept keyring has the runner:
+		// get the keyrings of the other organizations, and keep them (ADR 0053).
+		if orgs, err = c.fetchOrgs(user); err != nil {
+			return nil, nil, err
+		}
+		t, err = findRunner(env, user, orgs)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
+	if c.entry.IsServer() && t.Org.Pin() != c.pin {
+		// The request goes to the relay of the organization of the runner. The kept keyring can be
+		// old: the runner must still be in the new one.
+		if err := c.switchTo(t.Org.Pin()); err != nil {
+			return nil, nil, err
+		}
+		oc, err := c.refreshOrg(t.Org.Pin())
+		if err != nil {
+			return nil, nil, err
+		}
+		if t, err = findRunner(t.Env, user, []*keyring.OrgChain{oc}); err != nil {
+			return nil, nil, err
+		}
+	}
 	return rf, t, nil
+}
+
+// fetchOrgs gets the keyring of each organization of the user that no kept keyring has, one
+// connection at a time, and keeps it. A server that does not know an organization is skipped.
+// It returns the keyrings of all the organizations that it has.
+func (c *Client) fetchOrgs(user *keyring.UserChain) ([]*keyring.OrgChain, error) {
+	for _, o := range user.Latest().Orgs {
+		if c.orgs[o.Pin] != nil {
+			continue
+		}
+		if err := c.switchTo(o.Pin); relaynet.IsRefused(err) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		if _, err := c.refreshOrg(o.Pin); err != nil && !errors.Is(err, errUnknownKeyring) {
+			return nil, err
+		}
+	}
+	return c.loaded(user), nil
+}
+
+// loaded gives the keyrings that the client has of the organizations of the user.
+func (c *Client) loaded(user *keyring.UserChain) []*keyring.OrgChain {
+	var out []*keyring.OrgChain
+	for _, o := range user.Latest().Orgs {
+		if ch := c.orgs[o.Pin]; ch != nil {
+			out = append(out, ch)
+		}
+	}
+	return out
 }

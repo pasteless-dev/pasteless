@@ -19,6 +19,7 @@ import (
 	"github.com/pasteless-dev/pasteless/internal/invite"
 	"github.com/pasteless-dev/pasteless/internal/relaynet"
 	"github.com/pasteless-dev/pasteless/internal/store"
+	"github.com/pasteless-dev/pasteless/keyring"
 	"github.com/pasteless-dev/pasteless/protocol"
 	"github.com/pasteless-dev/pasteless/relay"
 )
@@ -329,6 +330,58 @@ func (r *fakeRunner) connect() {
 		time.Sleep(10 * time.Millisecond)
 	}
 	r.w.t.Fatal("the relay did not list the runner")
+}
+
+// addOrg gives the user a second organization, with one runner that has this name. The runner is
+// not connected. Call it before w.join, so that the keyrings of the servers have the requester.
+func (w *world) addOrg(orgName, runnerName string) (*keyring.OrgChain, *fakeRunner) {
+	w.t.Helper()
+	signer, ref := w.id.Device.Signer(), w.id.UserRef()
+	v1, err := keyring.NewOrgKeyring(signer, ref, orgName, "alice")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	org, err := keyring.NewOrgChain(v1, w.id.Lookup)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	k, err := store.NewKeyPair()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	proof, err := keyring.Prove(k.Signer(), "runner", org.Pin())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	v2, err := org.Propose(signer, ref, keyring.OrgChange{Add: "runner", Key: k.SigKey(), Enc: k.EncKey(), Name: runnerName, Proof: proof})
+	if err == nil {
+		err = org.Append(v2, w.id.Lookup)
+	}
+	had := w.id.User.Version()
+	if err == nil {
+		err = w.id.ApplyUser([]keyring.UserChange{{Add: "org", Pin: org.Pin(), Name: orgName}})
+	}
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.publish(w.id.User.Pin(), had+1, w.id.User.Envelopes()[had:]) // the local relay has the new version
+	r := newFakeRunner(w)
+	r.key, r.env = k, string(k.KeyID())
+	return org, r
+}
+
+// connectTo connects the runner to the relay of an organization on a server (ADR 0053).
+func (r *fakeRunner) connectTo(e relaynet.Entry, pin protocol.Hash) {
+	r.w.t.Helper()
+	nc, err := relaynet.ConnectEntry(e, pin, protocol.RoleRunner, r.key.Signer(), nil)
+	if err != nil {
+		r.w.t.Fatal(err)
+	}
+	r.w.t.Cleanup(func() { nc.Close() })
+	r.nc = nc
+	r.send(&protocol.Frame{Hello: &protocol.Hello{Protocol: protocol.Versions, Role: protocol.RoleRunner,
+		Env: r.env, Keyrings: []protocol.KeyringRef{}}})
+	go r.serve(bufio.NewReader(nc))
 }
 
 func (w *world) online(env string) bool {
